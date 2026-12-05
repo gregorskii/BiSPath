@@ -1,0 +1,1411 @@
+-- BiS Path's window, drawn in Polestar's look (its Theme: palette, type
+-- ladder, 1px hairlines). Two tabs: Plan (the Optimize controls and the
+-- picks) and Guide (the class's quick-read guide).
+
+local ADDON, ns = ...
+local BP = ns.BP
+
+local W, H = 620, 680
+local PAD = 16
+local ROW_H = 40
+
+local frame, tabs, pages = nil, {}, {}
+local controls = {}
+local rows = {}
+local plan
+local showDetails -- the details flyout (set further down)
+
+---------------------------------------------------------------------------
+-- Small widgets
+---------------------------------------------------------------------------
+
+local function tex(parent, layer, colorName, alphaMul)
+	local t = parent:CreateTexture(nil, layer or "BACKGROUND")
+	local r, g, b, a = BP.Color(colorName)
+	t:SetColorTexture(r, g, b, (a or 1) * (alphaMul or 1))
+	return t
+end
+
+local function text(parent, role, colorName, justify)
+	local fs = parent:CreateFontString(nil, "OVERLAY")
+	BP.Font(fs, role or "body")
+	fs:SetTextColor(BP.Color(colorName or "text"))
+	fs:SetJustifyH(justify or "LEFT")
+	fs:SetWordWrap(false)
+	return fs
+end
+
+-- A pill button: filled with the accent when `on`, a hairline otherwise.
+local function pill(parent, label, onClick, width)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetHeight(24)
+	b.bg = tex(b, "BACKGROUND", "panelAlt")
+	b.bg:SetAllPoints()
+	b.label = text(b, "label", "textDim", "CENTER")
+	b.label:SetPoint("CENTER")
+	b.label:SetText(label)
+	b:SetWidth(width or (b.label:GetStringWidth() + 18))
+	BP.Border(b, 1, 1, 1, 0.12)
+	function b:SetOn(on)
+		self.on = on
+		if on then
+			local r, g, bb = BP.Color("accent")
+			self.bg:SetColorTexture(r, g, bb, 0.16)
+			self.label:SetTextColor(r, g, bb)
+			BP.Border(self, r, g, bb, 0.7)
+		else
+			local r, g, bb = BP.Color("panelAlt")
+			self.bg:SetColorTexture(r, g, bb, 1)
+			self.label:SetTextColor(BP.Color("textDim"))
+			BP.Border(self, 1, 1, 1, 0.12)
+		end
+	end
+	b:SetScript("OnEnter", function(self)
+		if not self.on then self.label:SetTextColor(BP.Color("text")) end
+		if self.tooltip then
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			self.tooltip(GameTooltip)
+			GameTooltip:Show()
+		end
+	end)
+	b:SetScript("OnLeave", function(self)
+		if not self.on then self.label:SetTextColor(BP.Color("textDim")) end
+		GameTooltip:Hide()
+	end)
+	b:SetScript("OnClick", onClick)
+	b:SetOn(false)
+	return b
+end
+
+-- The big accent button.
+local function primary(parent, label, onClick, width)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(width or 140, 32)
+	b.bg = tex(b, "BACKGROUND", "accent")
+	b.bg:SetAllPoints()
+	b.label = text(b, "heading", "onAccent", "CENTER")
+	b.label:SetPoint("CENTER")
+	b.label:SetText(label)
+	b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+	b.hl:SetAllPoints()
+	b.hl:SetColorTexture(1, 1, 1, 0.12)
+	b:SetScript("OnClick", onClick)
+	function b:SetBusy(busy, busyLabel)
+		self:SetEnabled(not busy)
+		self.label:SetText(busy and (busyLabel or "Working…") or label)
+		self.bg:SetAlpha(busy and 0.55 or 1)
+	end
+	return b
+end
+
+local function caption(parent, s)
+	local fs = text(parent, "caption", "textMuted")
+	fs:SetText(string.upper(s))
+	return fs
+end
+
+---------------------------------------------------------------------------
+-- Popup menu (a row's right-click)
+---------------------------------------------------------------------------
+
+local menu, catcher
+local function hideMenu() if menu then menu:Hide(); catcher:Hide() end end
+
+local function showMenu(anchor, items)
+	if not menu then
+		catcher = CreateFrame("Button", nil, UIParent)
+		catcher:SetAllPoints(UIParent)
+		catcher:SetFrameStrata("FULLSCREEN")
+		catcher:SetScript("OnClick", hideMenu)
+		menu = CreateFrame("Frame", nil, UIParent)
+		menu:SetFrameStrata("FULLSCREEN_DIALOG")
+		menu.bg = tex(menu, "BACKGROUND", "bg")
+		menu.bg:SetAllPoints()
+		BP.Border(menu, 1, 1, 1, 0.14)
+		menu.buttons = {}
+	end
+	for _, b in ipairs(menu.buttons) do b:Hide() end
+	local width, y = 200, -6
+	for i, it in ipairs(items) do
+		local b = menu.buttons[i]
+		if not b then
+			b = CreateFrame("Button", nil, menu)
+			b:SetHeight(22)
+			b.label = text(b, "label", "text")
+			b.label:SetPoint("LEFT", 10, 0)
+			b.label:SetPoint("RIGHT", -10, 0)
+			b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+			b.hl:SetAllPoints()
+			b.hl:SetColorTexture(1, 1, 1, 0.08)
+			menu.buttons[i] = b
+		end
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", 0, y)
+		b:SetPoint("TOPRIGHT", 0, y)
+		b.label:SetText(it.text)
+		b.label:SetTextColor(BP.Color(it.header and "textMuted" or (it.color or "text")))
+		b:SetEnabled(not it.header)
+		b:SetScript("OnClick", function() hideMenu(); if it.func then it.func() end end)
+		b:Show()
+		width = math.max(width, b.label:GetStringWidth() + 24)
+		y = y - 22
+	end
+	menu:SetSize(width, -y + 6)
+	menu:ClearAllPoints()
+	local x, cy = GetCursorPosition()
+	local s = UIParent:GetEffectiveScale()
+	menu:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / s, cy / s)
+	catcher:Show()
+	menu:Show()
+end
+
+---------------------------------------------------------------------------
+-- Item helpers
+---------------------------------------------------------------------------
+
+local MEDIA = "Interface\\AddOns\\Polestar\\Media\\UI\\"
+local KIND_ICON = { quests = "icon-accept", dungeons = "icon-dungeon", raids = "icon-elite", farming = "icon-kill", crafting = "icon-craft", vendors = "icon-vendor", pvp = "flag" }
+local function inlineIcon(name, size, colorName)
+	local r, g, b = BP.Color(colorName or "textDim")
+	return string.format("|T%s%s:%d:%d:0:0:64:64:0:64:0:64:%d:%d:%d|t", MEDIA, name, size, size, r * 255, g * 255, b * 255)
+end
+BP.InlineIcon = inlineIcon
+
+local KIND_LABEL = { quests = "Quest", dungeons = "Dungeon", raids = "Raid", farming = "Farm", crafting = "Craft", vendors = "Vendor", pvp = "PvP" }
+local KIND_COLOR = { quests = "quest", dungeons = "npc", raids = "danger", farming = "place", crafting = "item", vendors = "textDim", pvp = "danger" }
+
+local function itemName(id)
+	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+	if not name then
+		local C = Polestar and Polestar.Codex
+		name = C and C.Name and C.Name("item", id)
+	end
+	return name or ("Item " .. id)
+end
+
+local function itemColor(id)
+	local q = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
+	local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+	if c then return c.r, c.g, c.b end
+	return BP.Color("text")
+end
+
+local function itemIcon(id)
+	return (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)) or (GetItemIcon and GetItemIcon(id)) or 134400
+end
+
+local function colored(colorName, s) return "|c" .. BP.Hex(colorName) .. s .. "|r" end
+
+local function sourceText(src)
+	if not src then return "" end
+	local row = src.row or {}
+	local color = KIND_COLOR[src.kind] or "text"
+	local parts = { (KIND_ICON[src.kind] and (inlineIcon(KIND_ICON[src.kind], 12, color) .. " ") or "") .. "|c" .. BP.Hex(color) .. (KIND_LABEL[src.kind] or src.kind) .. "|r" }
+	if row.label then parts[#parts + 1] = row.label end
+	if row.chance and row.chance > 0 and row.type ~= "quest" then parts[#parts + 1] = string.format("%.0f%%", row.chance) end
+	if src.kind == "pvp" then
+		local need, mine = src.rank or 0, BP.PvPRank()
+		parts[#parts + 1] = (mine >= need) and colored("success", "rank " .. need .. ": you have it")
+			or colored("warning", "rank " .. need .. " needed (you: " .. (mine > 0 and mine or "none") .. ")  ·  " .. BP.PvPPace(src.seconds or 0) .. " of PvP")
+		if row.label then parts[#parts + 1] = row.label end
+		return table.concat(parts, "  ·  ")
+	end
+	if src.kind == "crafting" then
+		-- The zone of a craft is only where its trainer happens to be: say
+		-- instead whether you can make it yourself.
+		local prof = row.label and row.label:match("^(%a[%a ]-)%s*%d*$")
+		if prof and not BP.HasProfession(prof) then
+			parts[#parts + 1] = "|c" .. BP.Hex("textMuted") .. "not yours: a " .. prof:lower() .. " or the AH|r"
+		end
+		return table.concat(parts, "  ·  ")
+	end
+	local where = row.zone
+	if not where and row.detail then where = row.detail:match("·%s*(.+)$") or nil end
+	if where and where ~= row.label then parts[#parts + 1] = where end
+	return table.concat(parts, "  ·  ")
+end
+
+---------------------------------------------------------------------------
+-- Plan rows
+---------------------------------------------------------------------------
+
+local Refresh -- forward
+
+local function rowMenu(entry)
+	local s = BP.Settings()
+	local items = { { text = itemName(entry.pick.id), header = true } }
+	if s.pins[entry.slot.key] == entry.pick.id then
+		items[#items + 1] = { text = "Unpin from " .. entry.slot.label, func = function() s.pins[entry.slot.key] = nil; BP.RunOptimize() end }
+	else
+		items[#items + 1] = { text = "Pin to " .. entry.slot.label, func = function() s.pins[entry.slot.key] = entry.pick.id; BP.RunOptimize() end }
+	end
+	items[#items + 1] = { text = "Skip this item", color = "danger", func = function() s.skips[entry.pick.id] = true; s.pins[entry.slot.key] = nil; BP.RunOptimize() end }
+	if entry.alts and #entry.alts > 0 then
+		items[#items + 1] = { text = "Pick instead", header = true }
+		for _, alt in ipairs(entry.alts) do
+			local pct = entry.ref > 0 and math.floor(alt.score / entry.ref * 100 + 0.5) or 100
+			items[#items + 1] = {
+				text = string.format("%s  (%d%%, %s)", itemName(alt.id), pct, BP.EffortText(alt.src and alt.src.seconds)),
+				func = function() s.pins[entry.slot.key] = alt.id; BP.RunOptimize() end,
+			}
+		end
+	end
+	showMenu(nil, items)
+end
+
+local function chip(parent)
+	local f = CreateFrame("Frame", nil, parent)
+	f:SetHeight(18)
+	f.bg = tex(f, "BACKGROUND", "panelAlt")
+	f.bg:SetAllPoints()
+	f.label = text(f, "caption", "textDim", "CENTER")
+	f.label:SetPoint("CENTER")
+	function f:Set(s, colorName, fill)
+		self.label:SetText(s)
+		self:SetWidth(self.fixed or (self.label:GetStringWidth() + 14))
+		local r, g, b = BP.Color(colorName or "textDim")
+		self.label:SetTextColor(r, g, b)
+		self.bg:SetColorTexture(r, g, b, fill or 0.14)
+		self:Show()
+	end
+	return f
+end
+
+local function makeRow(parent, i)
+	local r = CreateFrame("Button", nil, parent)
+	r:SetHeight(ROW_H)
+	r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	r.stripe = tex(r, "BACKGROUND", "panelAlt", 0.55)
+	r.stripe:SetAllPoints()
+	r.stripe:SetShown(i % 2 == 0)
+	r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+	r.hl:SetAllPoints()
+	r.hl:SetColorTexture(1, 1, 1, 0.05)
+	r.slot = text(r, "small", "textMuted")
+	r.slot:SetPoint("LEFT", 10, 0)
+	r.slot:SetWidth(66)
+	r.icon = r:CreateTexture(nil, "ARTWORK")
+	r.icon:SetSize(26, 26)
+	r.icon:SetPoint("LEFT", 80, 0)
+	r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	r.name = text(r, "body", "text")
+	r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 10, 1)
+	r.name:SetPoint("RIGHT", -278, 0)
+	r.src = text(r, "small", "textDim")
+	r.src:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 10, -1)
+	r.src:SetPoint("RIGHT", -278, 0)
+	r.gain = text(r, "number", "success", "RIGHT")
+	r.gain:SetPoint("RIGHT", -10, 0)
+	r.gain:SetWidth(52)
+	r.effort = chip(r)
+	r.effort.fixed = 112
+	r.effort:SetPoint("RIGHT", r.gain, "LEFT", -8, 0)
+	r.pct = chip(r)
+	r.pct.fixed = 62
+	r.pct:SetPoint("RIGHT", r.effort, "LEFT", -6, 0)
+	r.flag = text(r, "caption", "accent", "RIGHT")
+	r.flag:SetPoint("RIGHT", r.pct, "LEFT", -6, 0)
+	r:SetScript("OnEnter", function(self)
+		local e = self.entry
+		if not (e and e.pick) then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetItemByID(e.pick.id)
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("|c" .. BP.Hex("accent") .. "BiS Path|r")
+		GameTooltip:AddLine(sourceText(e.src), 1, 1, 1, true)
+		if e.src then GameTooltip:AddDoubleLine("Effort", BP.EFFORT_LABEL[BP.EffortTier(e.src.seconds)] .. "  " .. BP.EffortText(e.src.seconds), 0.7, 0.7, 0.7, 1, 1, 1) end
+		GameTooltip:AddDoubleLine("Share of slot's best", string.format("%d%%", math.floor((e.pct or 1) * 100 + 0.5)), 0.7, 0.7, 0.7, 1, 1, 1)
+		if plan and plan.lines and #plan.lines > 1 then
+			for li, line in ipairs(plan.lines) do
+				local share = e.pick.linePct and e.pick.linePct[li]
+				local gn = e.gains and e.gains[li]
+				GameTooltip:AddDoubleLine("  " .. line.label, string.format("%s%s", share and (math.floor(share * 100 + 0.5) .. "% of best") or "",
+					gn and (gn > 0 and string.format("  ·  +%.1f", gn) or "  ·  have") or ""), 0.7, 0.7, 0.7, 1, 1, 1)
+			end
+		end
+		if e.perHour then
+			GameTooltip:AddDoubleLine("Value", string.format("#%d  ·  +%.1f gain per hour", e.order or 0, e.perHour), 0.7, 0.7, 0.7, 1, 1, 1)
+		end
+		if plan and not plan.exact then
+			GameTooltip:AddLine("Scored with Forever Leveling BiS's level " .. plan.target .. " weights (an estimate: FLBiS itself scores only for your level).", 0.6, 0.6, 0.6, true)
+		end
+		if e.why == "wish" then GameTooltip:AddLine("On your Forever Leveling BiS wish list", BP.Color("accent")) end
+		if e.why == "pinned" then GameTooltip:AddLine("Pinned to this slot", BP.Color("accent")) end
+		if e.why == "bundled" then GameTooltip:AddLine("Picked because it shares runs with your other picks", BP.Color("npc")) end
+		if e.bundle then
+			local b = e.bundle
+			GameTooltip:AddLine(string.format("Bundled with %d more from %s: %s together (%s one by one)",
+				#b.members - 1, b.name or "the same place", BP.EffortText(b.seconds), BP.EffortText(b.alone)), BP.Color("npc"))
+		end
+		if not e.pick.src then GameTooltip:AddLine("No source fits your content and effort: shown for reference.", BP.Color("warning")) end
+		GameTooltip:AddLine("Click: details and directions  ·  Right-click: pin, skip, or pick another", 0.6, 0.6, 0.6)
+		GameTooltip:Show()
+	end)
+	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	r:SetScript("OnClick", function(self, button)
+		local e = self.entry
+		if not (e and e.pick) then return end
+		if button == "RightButton" then rowMenu(e)
+		elseif IsModifiedClick("CHATLINK") then
+			local _, link = (C_Item and C_Item.GetItemInfo or GetItemInfo)(e.pick.id)
+			if link then ChatEdit_InsertLink(link) end
+		elseif showDetails then
+			showDetails(e)
+		end
+	end)
+	return r
+end
+
+local function fillRow(r, e)
+	r.entry = e
+	r:SetAlpha(1)
+	r.slot:SetText(e.slot.label)
+	r.effort:Hide(); r.pct:Hide(); r.flag:SetText(""); r.gain:SetText("")
+	if not e.pick then
+		r.icon:SetTexture(136813) -- empty slot art
+		r.icon:SetDesaturated(true)
+		r.name:SetText(e.empty and "Not used with your weapon setup" or "Nothing fits these choices")
+		r.name:SetTextColor(BP.Color("textMuted"))
+		r.src:SetText("")
+		return
+	end
+	local id = e.pick.id
+	r.icon:SetTexture(itemIcon(id))
+	r.icon:SetDesaturated(e.pick.src == nil)
+	r.name:SetText(itemName(id))
+	r.name:SetTextColor(itemColor(id))
+	local extra = ""
+	if e.src and e.src.group then extra = extra .. "  ·  |c" .. BP.Hex("warning") .. "Group|r" end
+	if e.bundle then
+		extra = extra .. "  ·  " .. BP.InlineIcon("layers", 12, "npc") .. " |c" .. BP.Hex("npc") .. "with " .. (#e.bundle.members - 1) .. " more|r"
+	end
+	r.src:SetText(sourceText(e.src) .. extra)
+	local pct = math.floor((e.pct or 1) * 100 + 0.5)
+	local pctText = pct .. "%"
+	if e.pick.linePct and #e.pick.linePct > 1 then
+		local parts = {}
+		for _, v in ipairs(e.pick.linePct) do parts[#parts + 1] = tostring(math.floor(v * 100 + 0.5)) end
+		pctText = table.concat(parts, " · ")
+	end
+	r.pct:Set(pctText, pct >= BP.Settings().minPct and "success" or "warning")
+	if e.src then
+		local secs = e.added or e.src.seconds
+		local tier = BP.EffortTier(secs)
+		local label = e.added and ("+" .. BP.EffortText(secs):gsub("^~", "") .. " shared") or (BP.EFFORT_LABEL[tier] .. "  " .. BP.EffortText(secs))
+		r.effort:Set(label, tier == "low" and "success" or tier == "medium" and "warning" or "danger")
+	end
+	if e.have then
+		r.gain:SetText("have"); r.gain:SetTextColor(BP.Color("textMuted"))
+	elseif (e.value or 0) > 0 and e.gains and e.gain ~= nil then
+		r.gain:SetText(string.format("+%.1f", e.value)); r.gain:SetTextColor(BP.Color("success"))
+	end
+	if e.why == "wish" then r.flag:SetText(inlineIcon("star", 14, "accent"))
+	elseif e.why == "pinned" then r.flag:SetText(inlineIcon("lock", 13, "accent"))
+	elseif e.order then r.flag:SetText(colored("textMuted", "#" .. e.order)) end
+	local later = plan and plan.session and e.order == nil and not e.have
+	r:SetAlpha(later and 0.45 or 1)
+	if later then r.effort:Set("Another day", "textMuted") end
+	-- Names arrive late for uncached items.
+	if not (C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) and Item and Item.CreateFromItemID then
+		Item:CreateFromItemID(id):ContinueOnItemLoad(function()
+			if r.entry == e then r.name:SetText(itemName(id)); r.name:SetTextColor(itemColor(id)); r.icon:SetTexture(itemIcon(id)) end
+		end)
+	end
+end
+
+---------------------------------------------------------------------------
+-- Scroll area (wheel + a thin thumb, Polestar style)
+---------------------------------------------------------------------------
+
+local function scrollArea(parent)
+	local sf = CreateFrame("ScrollFrame", nil, parent)
+	local child = CreateFrame("Frame", nil, sf)
+	child:SetSize(1, 1)
+	sf:SetScrollChild(child)
+	sf.child = child
+	local thumb = sf:CreateTexture(nil, "OVERLAY")
+	thumb:SetColorTexture(1, 1, 1, 0.18)
+	thumb:SetWidth(3)
+	sf.thumb = thumb
+	function sf:UpdateThumb()
+		local h, ch = self:GetHeight(), child:GetHeight()
+		if ch <= h + 1 then thumb:Hide() return end
+		local th = math.max(24, h * h / ch)
+		local y = (h - th) * (self:GetVerticalScroll() / (ch - h))
+		thumb:SetHeight(th)
+		thumb:ClearAllPoints()
+		thumb:SetPoint("TOPRIGHT", self, "TOPRIGHT", -2, -y)
+		thumb:Show()
+	end
+	sf:EnableMouseWheel(true)
+	sf:SetScript("OnMouseWheel", function(self, d)
+		local max = math.max(0, child:GetHeight() - self:GetHeight())
+		self:SetVerticalScroll(math.min(max, math.max(0, self:GetVerticalScroll() - d * 48)))
+		self:UpdateThumb()
+	end)
+	sf:SetScript("OnSizeChanged", function(self, w) child:SetWidth(w); self:UpdateThumb() end)
+	return sf
+end
+
+---------------------------------------------------------------------------
+-- Checklist tab: what the plan takes (Checklist.lua), then the class's
+-- hand-written notes, when there are any (guides/<CLASS>.md)
+---------------------------------------------------------------------------
+
+local function inline(s)
+	s = s:gsub("%*%*(.-)%*%*", "|c" .. BP.Hex("text") .. "%1|r")
+	s = s:gsub("%*(.-)%*", "|c" .. BP.Hex("quest") .. "%1|r")
+	s = s:gsub("`(.-)`", "|c" .. BP.Hex("npc") .. "%1|r")
+	return s
+end
+
+local function money(copper)
+	copper = math.floor(copper or 0)
+	local f = GetCoinTextureString or GetMoneyString
+	if f then return f(copper) end
+	return string.format("%dg %ds %dc", copper / 10000, (copper / 100) % 100, copper % 100)
+end
+
+local function icon(id, size)
+	return "|T" .. tostring(itemIcon(id)) .. ":" .. (size or 14) .. ":" .. (size or 14) .. ":0:0:64:64:5:59:5:59|t"
+end
+
+local function standingLabel(v)
+	if type(v) == "number" then return _G["FACTION_STANDING_LABEL" .. v] or tostring(v) end
+	return tostring(v or "")
+end
+
+local function renderGuide(page)
+	local child = page.scroll.child
+	for _, r in ipairs(page.regions or {}) do r:Hide() end
+	for _, r in ipairs(page.shop or {}) do r:Hide() end
+	page.regions = {}
+	local width = page.scroll:GetWidth() - 16
+	local y = -4
+	local function add(role, color, s, indent, gap)
+		local fs = child:CreateFontString(nil, "OVERLAY")
+		BP.Font(fs, role)
+		fs:SetTextColor(BP.Color(color))
+		fs:SetJustifyH("LEFT")
+		fs:SetWordWrap(true)
+		fs:SetWidth(width - (indent or 0))
+		fs:SetPoint("TOPLEFT", indent or 0, y - (gap or 0))
+		fs:SetText(s)
+		y = y - (gap or 0) - fs:GetStringHeight() - 4
+		page.regions[#page.regions + 1] = fs
+		return fs
+	end
+	local function rule()
+		local t = child:CreateTexture(nil, "ARTWORK")
+		t:SetColorTexture(1, 1, 1, 0.08)
+		t:SetHeight(1)
+		t:SetPoint("TOPLEFT", 0, y - 8)
+		t:SetWidth(width)
+		y = y - 18
+		page.regions[#page.regions + 1] = t
+	end
+	local function section(title) add("title", "accent", title, 0, 14) end
+	local function line(s, indent) return add("note", "textDim", s, 8 + (indent or 0), 1) end
+
+	-------------------------------------------------------------------
+	-- The plan's checklist
+	local data = BP.Checklist(plan)
+	if not data then
+		add("display", "text", "Nothing to check yet", 0, 16)
+		add("note", "textDim", "Press Optimize on the Plan tab: this page then lists the money, materials, reputations, professions and dungeons your picks take.", 0, 4)
+	elseif #data.items == 0 then
+		add("display", "text", "Nothing left to chase", 0, 16)
+		add("note", "textDim", "Every slot is already as good as these choices allow. Try a higher target level, more effort or more kinds of content.", 0, 4)
+	else
+		local m = data.money
+		add("display", "text", "Checklist", 0, 4)
+		add("note", "textMuted", string.format("%d items  ·  %s  ·  level %d  ·  %s effort", #data.items, BP.EffortText(plan.seconds or data.seconds), plan.target, BP.EFFORT_LABEL[plan.effort] or plan.effort), 0, 0)
+
+		section("Money")
+		local total = m.vendor + m.ah
+		line(colored("text", "Known so far: ") .. money(total))
+		if m.vendor > 0 then line("Vendors: " .. money(m.vendor), 12) end
+		if m.ah > 0 then line("Auction House: " .. money(m.ah) .. colored("textMuted", "  (Polestar's prices from your searches or Auctionator)"), 12) end
+		if m.unpriced > 0 then
+			line(colored("warning", m.unpriced .. (m.unpriced == 1 and " item has" or " items have") .. " no price yet") .. colored("textMuted", ": search them once at the Auction House and Polestar remembers the price."), 12)
+		end
+		if total == 0 and m.unpriced == 0 then line(colored("success", "No gold needed beyond repairs.")) end
+
+		-- The shopping list: one section per way of getting things, rows you
+		-- can tick, ticked by themselves once your bags, bank and mail hold enough.
+		BP.RefreshMaterials(data)
+		local M = Polestar and Polestar.Materials
+		local ahOpen = M and M.CanSearch and pcall(M.CanSearch) and M.CanSearch()
+		local LISTS = {
+			{ key = "ah", title = "Auction House", empty = nil, hint = "Nothing drops or sells these: buy them, or gather or craft them yourself." },
+			{ key = "vendor", title = "Vendors", hint = nil },
+			{ key = "loot", title = "Picked up along the way", hint = "These drop while you do the quests and runs: no need to buy them." },
+		}
+		page.shopN = 0
+		local function shopRow(mat, listKey)
+			page.shopN = page.shopN + 1
+			page.shop = page.shop or {}
+			local r = page.shop[page.shopN]
+			if not r then
+				r = CreateFrame("Button", nil, child)
+				r:SetHeight(26)
+				r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+				r.hl:SetAllPoints()
+				r.hl:SetColorTexture(1, 1, 1, 0.05)
+				r.box = CreateFrame("Frame", nil, r)
+				r.box:SetSize(14, 14)
+				r.box:SetPoint("LEFT", 4, 0)
+				r.boxBg = tex(r.box, "BACKGROUND", "panelAlt")
+				r.boxBg:SetAllPoints()
+				BP.Border(r.box, 1, 1, 1, 0.25)
+				r.check = r.box:CreateTexture(nil, "ARTWORK")
+				r.check:SetSize(12, 12)
+				r.check:SetPoint("CENTER")
+				r.check:SetTexture(MEDIA .. "check")
+				r.icon = r:CreateTexture(nil, "ARTWORK")
+				r.icon:SetSize(18, 18)
+				r.icon:SetPoint("LEFT", r.box, "RIGHT", 8, 0)
+				r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+				r.name = text(r, "body", "text")
+				r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
+				r.name:SetPoint("RIGHT", -210, 0)
+				r.price = text(r, "small", "textDim", "RIGHT")
+				r.price:SetPoint("RIGHT", -64, 0)
+				r.price:SetWidth(90)
+				r.count = text(r, "number", "warning", "RIGHT")
+				r.count:SetPoint("RIGHT", r.price, "LEFT", -8, 0)
+				r.count:SetWidth(54)
+				r.search = pill(r, "Search", function(self)
+					local m = self:GetParent().mat
+					if m and M and M.Search then M.Search(m.item, m.left) end
+				end, 56)
+				r.search:SetHeight(20)
+				r.search:SetPoint("RIGHT", 0, 0)
+				r:RegisterForClicks("LeftButtonUp")
+				r:SetScript("OnClick", function(self)
+					local m = self.mat
+					if not m then return end
+					if IsModifiedClick("CHATLINK") then
+						local _, link = (C_Item and C_Item.GetItemInfo or GetItemInfo)(m.item)
+						if link then ChatEdit_InsertLink(link) end
+						return
+					end
+					local s2 = BP.Settings()
+					s2.shopDone = s2.shopDone or {}
+					s2.shopDone[m.item] = (not s2.shopDone[m.item]) or nil
+					renderGuide(page)
+				end)
+				r:SetScript("OnEnter", function(self)
+					local m = self.mat
+					if not m then return end
+					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+					GameTooltip:SetItemByID(m.item)
+					GameTooltip:AddLine(" ")
+					GameTooltip:AddDoubleLine("You hold", string.format("%d of %d", math.min(m.have, m.count), m.count), 0.7, 0.7, 0.7, 1, 1, 1)
+					if m.ahEach then GameTooltip:AddDoubleLine("Auction House", money(m.ahEach) .. " each", 0.7, 0.7, 0.7, 1, 1, 1) end
+					GameTooltip:AddLine(m.ticked and "Ticked by hand: click to untick" or "Click to tick it off by hand", 0.6, 0.6, 0.6)
+					GameTooltip:Show()
+				end)
+				r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+				page.shop[page.shopN] = r
+			end
+			r.mat = mat
+			r:ClearAllPoints()
+			r:SetPoint("TOPLEFT", 0, y)
+			r:SetPoint("RIGHT", child, "RIGHT", -6, 0)
+			r.check:SetShown(mat.done)
+			r.check:SetVertexColor(BP.Color("success"))
+			r.icon:SetTexture(itemIcon(mat.item))
+			r.icon:SetDesaturated(mat.done)
+			r.name:SetText(mat.name or itemName(mat.item))
+			r.name:SetTextColor(BP.Color(mat.done and "textMuted" or "text"))
+			r.count:SetText(string.format("%d / %d", math.min(mat.have, mat.count), mat.count))
+			r.count:SetTextColor(BP.Color(mat.done and "success" or "warning"))
+			local priceText = ""
+			if mat.cost and mat.cost > 0 and not mat.done then priceText = money(mat.cost)
+			elseif listKey == "loot" and mat.ahEach and not mat.done then priceText = colored("textMuted", "or " .. money(mat.ahEach * mat.left))
+			elseif not mat.done and listKey ~= "loot" then priceText = colored("textMuted", "no price yet") end
+			r.price:SetText(priceText)
+			r.search:SetShown(listKey ~= "vendor" and not mat.done and ahOpen and true or false)
+			r:Show()
+			y = y - 26
+		end
+
+		local any = false
+		for _, list in ipairs(LISTS) do
+			local mats, left, cost = {}, 0, 0
+			for _, m in ipairs(data.materials) do
+				if m.list == list.key then
+					mats[#mats + 1] = m
+					if not m.done then left = left + 1; cost = cost + (m.cost or 0) end
+				end
+			end
+			if #mats > 0 then
+				any = true
+				local summary = (left == 0) and colored("success", "all set")
+					or (left .. " of " .. #mats .. " to get" .. ((cost > 0 and list.key ~= "loot") and ("  ·  " .. money(cost)) or ""))
+				add("title", "accent", list.title, 0, 14)
+				add("small", "textMuted", summary .. (list.hint and ("   " .. list.hint) or ""), 0, 0)
+				if list.key == "ah" and left > 0 and M and M.ToAuctionator and Auctionator then
+					local b = page.auctionator
+					if not b then
+						b = pill(child, "Auctionator shopping list", function()
+							local d = BP.Checklist(plan)
+							local out = {}
+							for _, m in ipairs(d and d.materials or {}) do
+								if m.list == "ah" and not m.done then out[#out + 1] = { item = m.item, name = m.name or itemName(m.item), count = m.left } end
+							end
+							if M.ToAuctionator("BiS Path", out) then BP.Print("Sent " .. #out .. " items to Auctionator's shopping list \"BiS Path\".") end
+						end)
+						page.auctionator = b
+					end
+					b:ClearAllPoints()
+					b:SetPoint("TOPLEFT", 0, y - 2)
+					b:Show()
+					page.regions[#page.regions + 1] = b
+					y = y - 30
+				end
+				y = y - 2
+				for _, m in ipairs(mats) do shopRow(m, list.key) end
+			end
+		end
+		if not any then
+			section("Shopping list")
+			line("Nothing to buy or gather: the quests and drops cover it.")
+		end
+		for i = page.shopN + 1, #(page.shop or {}) do page.shop[i]:Hide() end
+
+		if #data.reps > 0 then
+			section("Reputation")
+			for _, r in ipairs(data.reps) do
+				local cur = ""
+				if r.faction and GetFactionInfoByID then
+					local _, _, standing = GetFactionInfoByID(r.faction)
+					if standing then cur = colored("textMuted", "  (you: " .. standingLabel(standing) .. ")") end
+				end
+				line(colored("text", (r.name or "?") .. ": " .. standingLabel(r.standing)) .. cur .. colored("textMuted", "  for ") .. itemName(r.id))
+			end
+		end
+
+		local profs = {}
+		for _, p in pairs(data.profs) do profs[#profs + 1] = p end
+		if #profs > 0 then
+			section("Professions")
+			for _, p in ipairs(profs) do
+				local mine = p.name and BP.HasProfession(p.name)
+				local tail = mine and colored("success", "  yours") or colored("textMuted", "  not yours: ask a crafter, or buy the item on the Auction House")
+				line(colored("text", (p.name or "?") .. (p.level > 0 and (" " .. p.level) or "")) .. tail)
+			end
+		end
+
+		local groups = {}
+		for _, g in pairs(data.groups) do groups[#groups + 1] = g end
+		table.sort(groups, function(a, b) return a.name < b.name end)
+		if plan.bundles and #plan.bundles > 0 then
+			section("Bundled runs")
+			for _, b in ipairs(plan.bundles) do
+				local names = {}
+				for _, en in ipairs(b.members) do names[#names + 1] = itemName(en.pick.id) end
+				local unit = b.kills and "kills" or "runs"
+				line(colored("text", b.name or "?") .. colored("textMuted", string.format("  ·  %d items  ·  ~%d %s together (~%d one by one)  ·  ", #b.members, math.ceil(b.runs), unit, math.ceil(b.runsAlone)))
+					.. colored("success", BP.EffortText(b.seconds)) .. colored("textMuted", " instead of " .. BP.EffortText(b.alone)))
+				line(colored("textMuted", table.concat(names, ", ")), 12)
+			end
+		end
+		if #groups > 0 or #data.elites > 0 then
+			section("Groups to find")
+			for _, g in ipairs(groups) do
+				local names = {}
+				for _, id in ipairs(g.items) do names[#names + 1] = itemName(id) end
+				local kind = g.kind == "raid" and colored("danger", "raid") or colored("npc", "dungeon")
+				line(colored("text", g.name) .. "  " .. kind .. colored("textMuted", "  ·  " .. table.concat(names, ", ")))
+			end
+			local seenElite = {}
+			for _, el in ipairs(data.elites) do
+				local k = el.id .. tostring(el.title)
+				if not seenElite[k] then
+					seenElite[k] = true
+					line(colored("warning", "Elite: ") .. tostring(el.title or "?") .. colored("textMuted", "  for ") .. itemName(el.id))
+				end
+			end
+		end
+
+		section("Items")
+		local KIND = { quests = "icon-accept", dungeons = "icon-dungeon", raids = "icon-elite", farming = "icon-kill", crafting = "icon-craft", vendors = "icon-vendor", pvp = "flag" }
+		for _, it in ipairs(data.items) do
+			local bits = { BP.EffortText(it.seconds) }
+			if it.quests > 0 then bits[#bits + 1] = it.quests .. (it.quests == 1 and " quest" or " quests") end
+			if it.steps > 0 then bits[#bits + 1] = it.steps .. (it.steps == 1 and " step" or " steps") end
+			if it.learn then bits[#bits + 1] = "learn " .. it.learn end
+			local kindIcon = KIND[it.kind] and (BP.InlineIcon(KIND[it.kind], 12, "textDim") .. " ") or ""
+			local s = icon(it.id, 16) .. " " .. colored("text", itemName(it.id)) .. colored("textMuted", "  " .. it.slot) .. "\n" .. kindIcon .. colored("textMuted", table.concat(bits, "  ·  "))
+			if it.failed then s = s .. colored("warning", "  ·  Polestar has no guide (" .. tostring(it.failed) .. ")") end
+			line(s)
+		end
+	end
+
+	child:SetHeight(-y + 20)
+	page.scroll:UpdateThumb()
+end
+
+---------------------------------------------------------------------------
+-- Details flyout: one pick in full, with directions (Polestar) and the way
+-- to Forever Leveling BiS and Polestar's own item page
+---------------------------------------------------------------------------
+
+local OWNER = "BiSPath"
+local flyout
+
+local function zoneName(map)
+	local info = map and C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+	return info and info.name or nil
+end
+
+local function codex() return Polestar and Polestar.Codex end
+
+local function npcName(id)
+	local C = codex()
+	local n = id and C and C.Npc(id)
+	return n and n.name or (id and ("NPC " .. id)) or "?"
+end
+
+-- The next place to go for this source: the giver of the chain's next quest,
+-- else the source's own place (Polestar's row: giver, vendor, mob, entrance).
+local function nextPlace(e)
+	local row = e.src and e.src.row or {}
+	local L, C = Polestar and Polestar.Lookup, codex()
+	if row.type == "quest" and row.src and row.src.quest and L and L.ChainProgress and C then
+		local ok, prog = pcall(L.ChainProgress, row.src.quest)
+		local step = ok and prog and prog.quests and prog.quests[prog.step]
+		if step and step.id ~= row.src.quest then
+			local q = C.Quest(step.id)
+			local ends = q and ((step.state == "log") and q["end"] or q.start)
+			local okE, at = pcall(L.QuestEnd, ends, Polestar.PlayerPoint and Polestar.PlayerPoint() or nil, nil, true)
+			if okE and at and at.spawn then
+				return at.spawn.map, at.spawn.x, at.spawn.y, (at.name or "?") .. " (" .. (step.title or "quest") .. ")"
+			end
+		end
+	end
+	if row.map and row.x and row.y then return row.map, row.x, row.y, row.label end
+end
+
+local function buildFlyout()
+	flyout = CreateFrame("Frame", "BiSPathDetails", frame)
+	flyout:SetSize(340, H)
+	flyout:SetPoint("TOPLEFT", frame, "TOPRIGHT", 6, 0)
+	flyout:EnableMouse(true)
+	local bg = tex(flyout, "BACKGROUND", "bg")
+	bg:SetAllPoints()
+	BP.Border(flyout, 1, 1, 1, 0.12)
+	local head = CreateFrame("Frame", nil, flyout)
+	head:SetPoint("TOPLEFT"); head:SetPoint("TOPRIGHT"); head:SetHeight(64)
+	local band = tex(head, "BACKGROUND", "sidebar")
+	band:SetAllPoints()
+	flyout.icon = head:CreateTexture(nil, "ARTWORK")
+	flyout.icon:SetSize(36, 36)
+	flyout.icon:SetPoint("LEFT", 14, 0)
+	flyout.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	flyout.title = text(head, "title", "text")
+	flyout.title:SetPoint("TOPLEFT", flyout.icon, "TOPRIGHT", 10, -1)
+	flyout.title:SetPoint("RIGHT", -36, 0)
+	flyout.sub = text(head, "small", "textMuted")
+	flyout.sub:SetPoint("BOTTOMLEFT", flyout.icon, "BOTTOMRIGHT", 10, 1)
+	flyout.sub:SetPoint("RIGHT", -36, 0)
+	local close = CreateFrame("Button", nil, head)
+	close:SetSize(22, 22)
+	close:SetPoint("TOPRIGHT", -8, -8)
+	close.x = close:CreateTexture(nil, "ARTWORK")
+	close.x:SetSize(12, 12)
+	close.x:SetPoint("CENTER")
+	close.x:SetTexture(MEDIA .. "close")
+	close.x:SetVertexColor(BP.Color("textMuted"))
+	close:SetScript("OnClick", function() flyout:Hide() end)
+	local hair = tex(head, "ARTWORK", "text", 0.08)
+	hair:SetPoint("BOTTOMLEFT"); hair:SetPoint("BOTTOMRIGHT"); hair:SetHeight(1)
+
+	-- Actions.
+	local bar = CreateFrame("Frame", nil, flyout)
+	bar:SetPoint("TOPLEFT", 12, -74); bar:SetPoint("TOPRIGHT", -12, -74); bar:SetHeight(58)
+	flyout.go = primary(bar, "Take me there", function()
+		local e = flyout.entry
+		local map, x, y, title = e and nextPlace(e)
+		local Nav = Polestar and Polestar.Nav and Polestar.Nav.API
+		if map and Nav and Nav.Navigate and Nav.Navigate(OWNER, map, x, y, title or itemName(e.pick.id)) then
+			BP.Print("Polestar's arrow: " .. tostring(title or "?") .. (zoneName(map) and (", " .. zoneName(map)) or ""))
+		else
+			BP.Print("No place to point to for this one.")
+		end
+	end, 150)
+	flyout.go:SetHeight(26)
+	flyout.go:SetPoint("TOPLEFT")
+	flyout.guide = pill(bar, "Guide for this item", function()
+		local e = flyout.entry
+		local L = Polestar and Polestar.Lookup
+		if not (e and L and L.Guide) then return end
+		local gid, why = L.Guide("item", e.pick.id, e.src and e.src.row)
+		if not gid then BP.Print("Polestar has no guide for it (" .. tostring(why) .. ").") end
+	end)
+	flyout.guide:SetPoint("LEFT", flyout.go, "RIGHT", 6, 0)
+	flyout.lookup = pill(bar, "Polestar Lookup", function()
+		local e = flyout.entry
+		local L = Polestar and Polestar.Lookup
+		if e and L and L.Show then L.Show(itemName(e.pick.id), "item", e.pick.id) end
+	end)
+	flyout.lookup:SetPoint("TOPLEFT", flyout.go, "BOTTOMLEFT", 0, -6)
+	flyout.flb = pill(bar, "Open Forever Leveling BiS", function()
+		local open = SlashCmdList and SlashCmdList.FOREVERLEVELINGBIS
+		if open then open("") end
+	end)
+	flyout.flb:SetPoint("LEFT", flyout.lookup, "RIGHT", 6, 0)
+	flyout.flb.tooltip = function(tt)
+		tt:AddLine("Open Forever Leveling BiS")
+		tt:AddLine("Its API cannot open the window on one item yet: find it under its slot.", 0.7, 0.7, 0.7, true)
+	end
+
+	flyout.scroll = scrollArea(flyout)
+	flyout.scroll:SetPoint("TOPLEFT", 16, -140)
+	flyout.scroll:SetPoint("BOTTOMRIGHT", -12, 12)
+	flyout.regions = {}
+end
+
+local STATE = {
+	done = { "check", "success", "done" },
+	log = { "icon-accept", "npc", "in your log" },
+	open = { "icon-accept", "accent", "ready to take" },
+	later = { "hourglass", "textMuted", "later" },
+}
+
+function showDetails(e)
+	if not (e and e.pick) then return end
+	if not flyout then buildFlyout() end
+	flyout.entry = e
+	local id = e.pick.id
+	flyout.icon:SetTexture(itemIcon(id))
+	flyout.title:SetText(itemName(id))
+	flyout.title:SetTextColor(itemColor(id))
+	local pct = math.floor((e.pct or 1) * 100 + 0.5)
+	local bits = { e.slot.label, pct .. "% of best" }
+	if e.src then bits[#bits + 1] = BP.EffortText(e.added or e.src.seconds) end
+	if e.value and e.value > 0 and not e.have then bits[#bits + 1] = string.format("+%.1f", e.value) end
+	flyout.sub:SetText(table.concat(bits, "  ·  "))
+
+	local child = flyout.scroll.child
+	for _, r in ipairs(flyout.regions) do r:Hide() end
+	flyout.regions = {}
+	local width = flyout.scroll:GetWidth() - 10
+	local y = 0
+	local function add(role, color, s, indent, gap)
+		local fs = child:CreateFontString(nil, "OVERLAY")
+		BP.Font(fs, role)
+		fs:SetTextColor(BP.Color(color))
+		fs:SetJustifyH("LEFT")
+		fs:SetWordWrap(true)
+		fs:SetWidth(width - (indent or 0))
+		fs:SetPoint("TOPLEFT", indent or 0, y - (gap or 0))
+		fs:SetText(s)
+		y = y - (gap or 0) - fs:GetStringHeight() - 4
+		flyout.regions[#flyout.regions + 1] = fs
+	end
+	local function head(s) add("caption", "textMuted", string.upper(s), 0, 12) end
+
+	local row = e.src and e.src.row or {}
+	local C, L = codex(), Polestar and Polestar.Lookup
+	head("Where it comes from")
+	add("note", "textDim", sourceText(e.src), 0, 2)
+	local mapId, _, _, placeTitle = nextPlace(e)
+	if mapId then add("note", "textDim", BP.InlineIcon("icon-goto", 12, "place") .. " Next stop: " .. colored("text", tostring(placeTitle or "?")) .. (zoneName(mapId) and colored("textMuted", ", " .. zoneName(mapId)) or ""), 0, 2) end
+
+	if row.type == "quest" and row.src and row.src.quest then
+		local qid = row.src.quest
+		local ok, prog = false, nil
+		if L and L.ChainProgress then ok, prog = pcall(L.ChainProgress, qid) end
+		if ok and prog and prog.quests then
+			head(string.format("Quest chain  ·  step %d of %d", math.min(prog.step or 1, prog.total or #prog.quests), prog.total or #prog.quests))
+			for i, q in ipairs(prog.quests) do
+				local st = STATE[q.state] or STATE.later
+				local why = (q.state == "later" and q.why) and colored("textMuted", "  (" .. tostring(q.why) .. ")") or ""
+				local mark = (i == prog.step) and colored("accent", "  next") or ""
+				local name = q.skipped and colored("textMuted", (q.title or "?") .. " (skipped)") or colored(q.state == "done" and "textMuted" or "text", q.title or ("Quest " .. q.id))
+				add("note", "textDim", BP.InlineIcon(st[1], 12, st[2]) .. " " .. name .. why .. mark, 4, 1)
+			end
+		else
+			head("Quest")
+			local q = C and C.Quest(qid)
+			add("note", "text", q and q.title or ("Quest " .. qid), 4, 1)
+		end
+		local q = C and C.Quest(qid)
+		if q and q.objectives and #q.objectives > 0 then
+			head("What the reward quest asks")
+			for _, o in ipairs(q.objectives) do
+				local what
+				if o.type == "kill" then what = "Kill " .. npcName(o.id)
+				elseif o.type == "item" then what = "Collect " .. itemName(o.id)
+				elseif o.type == "object" then
+					local ob = C.Object and C.Object(o.id)
+					what = "Use " .. (ob and ob.name or "an object")
+				else what = o.text or "Event" end
+				add("note", "textDim", "- " .. what .. ((o.count or 1) > 1 and colored("textMuted", "  x" .. o.count) or ""), 8, 1)
+			end
+		end
+		local qs = q and q.start
+		if qs and qs.npc and qs.npc[1] then
+			add("small", "textMuted", "Given by " .. npcName(qs.npc[1]) .. ((q["end"] and q["end"].npc and q["end"].npc[1] and q["end"].npc[1] ~= qs.npc[1]) and ("  ·  handed in to " .. npcName(q["end"].npc[1])) or ""), 0, 6)
+		end
+	elseif row.type == "drop" then
+		head("Drop")
+		local chance = row.chance or (row.src and row.src.chance)
+		add("note", "textDim", "From " .. colored("text", npcName(row.src and row.src.npc)) .. (chance and string.format("  ·  %.1f%% chance", chance) or ""), 4, 1)
+		if chance and chance > 0 then
+			local runs = 100 / chance
+			add("note", "textDim", string.format("About %d %s on average", math.ceil(runs), row.instance and "runs" or "kills"), 4, 1)
+		end
+	elseif row.type == "vendor" or row.type == "rep" then
+		head("Vendor")
+		add("note", "textDim", colored("text", tostring(row.label or "?")) .. (row.zone and colored("textMuted", "  ·  " .. row.zone) or ""), 4, 1)
+		local cost = row.price or (row.src and row.src.cost)
+		if cost and cost > 0 then add("note", "textDim", "Costs " .. ((GetCoinTextureString or GetMoneyString or tostring)(cost)), 4, 1) end
+		if row.whyText then add("note", "warning", row.whyText, 4, 1) end
+	elseif row.type == "craft" then
+		head("Craft")
+		add("note", "textDim", tostring(row.label or "Crafted") .. (row.whyText and colored("warning", "  ·  " .. row.whyText) or ""), 4, 1)
+		local reag = BP.Reagents and BP.Reagents(id, row.src and row.src.spell)
+		for _, r in ipairs(reag or {}) do
+			add("note", "textDim", "- " .. itemName(r.item) .. colored("textMuted", "  x" .. (r.count or 1)), 8, 1)
+		end
+	end
+	if e.bundle then
+		head("Bundled")
+		local names = {}
+		for _, m in ipairs(e.bundle.members) do if m ~= e then names[#names + 1] = itemName(m.pick.id) end end
+		add("note", "textDim", "Shares runs in " .. tostring(e.bundle.name) .. " with " .. table.concat(names, ", "), 4, 1)
+	end
+	if e.alts and #e.alts > 0 then
+		head("Other choices for " .. e.slot.label)
+		for _, alt in ipairs(e.alts) do
+			local p2 = e.ref > 0 and math.floor(alt.score / e.ref * 100 + 0.5) or 100
+			add("note", "textDim", icon(alt.id) .. " " .. itemName(alt.id) .. colored("textMuted", string.format("  %d%%  ·  %s  (right-click the row to switch)", p2, BP.EffortText(alt.src and alt.src.seconds))), 4, 1)
+		end
+	end
+	child:SetHeight(-y + 10)
+	flyout.scroll:UpdateThumb()
+	flyout:Show()
+end
+BP.ShowDetails = function(e) if frame then showDetails(e) end end
+
+---------------------------------------------------------------------------
+-- The window
+---------------------------------------------------------------------------
+
+local function selectTab(key)
+	for k, t in pairs(tabs) do
+		local on = k == key
+		t.label:SetTextColor(BP.Color(on and "text" or "textMuted"))
+		t.line:SetShown(on)
+		pages[k]:SetShown(on)
+	end
+	if key == "guide" then renderGuide(pages.guide) end
+end
+
+local function subtitle()
+	local FLB = BP.FLB()
+	local spec = FLB and FLB.GetSpec() or nil
+	local _, classFile = UnitClass("player")
+	local className = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[classFile]) or classFile or ""
+	local specName = spec and (spec:gsub("^%l", string.upper)) or ""
+	local level, target = UnitLevel("player") or 0, BP.TargetLevel()
+	if BP.Settings().specMode == "both" and plan and plan.lines and #plan.lines > 1 then
+		local names = {}
+		for _, l in ipairs(plan.lines) do names[#names + 1] = l.label end
+		specName = table.concat(names, " + ")
+	end
+	local base = string.format("%s %s  ·  level %d", specName, className, level)
+	if target ~= level then base = base .. "  ·  |c" .. BP.Hex("accent") .. "planning for " .. target .. "|r" end
+	if BP.Settings().content.pvp then
+		local rank, name = BP.PvPRank()
+		base = base .. "  ·  PvP " .. (rank > 0 and ((name or "rank") .. " " .. rank) or "unranked")
+	end
+	return base
+end
+
+local function syncControls()
+	local s = BP.Settings()
+	controls.level:SetText(tostring(BP.TargetLevel()))
+	controls.now:SetOn(s.target == nil or s.target == UnitLevel("player"))
+	controls.prebis:SetOn(BP.TargetLevel() == 60)
+	for _, e in ipairs(BP.EFFORTS) do controls.effort[e]:SetOn(s.effort == e) end
+	local hours = BP.EFFORT_HOURS[s.effort]
+	controls.effortHint:SetText(hours == math.huge and "anything, however long" or ("up to ~" .. hours .. " h per item"))
+	for _, c in ipairs(BP.CONTENT) do controls.content[c.key]:SetOn(s.content[c.key]) end
+	controls.wish:SetOn(s.useWishLists)
+	for h, b in pairs(controls.session) do b:SetOn((s.session or 0) == h) end
+	controls.specMain:SetOn(s.specMode ~= "both")
+	controls.specBoth:SetOn(s.specMode == "both")
+	controls.hide:SetOn(s.hideHave)
+	frame.subtitle:SetText(subtitle())
+	local n = 0
+	for _ in pairs(s.skips) do n = n + 1 end
+	controls.resetSkips:SetText(n > 0 and ("Reset " .. n .. " skipped") or "")
+end
+
+function Refresh()
+	if not frame then return end
+	syncControls()
+	local list = pages.plan.scroll.child
+	for _, r in ipairs(rows) do r:Hide() end
+	if not plan then
+		pages.plan.empty:Show()
+		list:SetHeight(1)
+		frame.summary:SetText("")
+		return
+	end
+	pages.plan.empty:Hide()
+	local s = BP.Settings()
+	local y, n, count = 0, 0, 0
+	local ordered = plan.slots
+	if plan.session then
+		ordered = {}
+		for _, e in ipairs(plan.slots) do ordered[#ordered + 1] = e end
+		table.sort(ordered, function(a, b)
+			local oa, ob = a.order or 999, b.order or 999
+			if oa ~= ob then return oa < ob end
+			return false
+		end)
+	end
+	for _, e in ipairs(ordered) do
+		local have = e.have
+		if not (s.hideHave and have) then
+			n = n + 1
+			local r = rows[n] or makeRow(list, n)
+			rows[n] = r
+			r:ClearAllPoints()
+			r:SetPoint("TOPLEFT", 0, -y)
+			r:SetPoint("TOPRIGHT", 0, -y)
+			r.stripe:SetShown(n % 2 == 0)
+			fillRow(r, e)
+			r:Show()
+			y = y + ROW_H
+		end
+		if e.pick and e.src and not have then count = count + 1 end
+	end
+	list:SetHeight(math.max(1, y))
+	pages.plan.scroll:UpdateThumb()
+	local together, alone = plan.seconds or 0, plan.alone or 0
+	local saved = (alone - together > 600) and string.format("  |c%s(%s one by one)|r", BP.Hex("textMuted"), BP.EffortText(alone)) or ""
+	if plan.session then
+		frame.summary:SetText(string.format("|c%sTonight:|r %d picks  ·  %s  ·  +%.0f gain   |c%s%d upgrades in all, %s|r",
+			BP.Hex("accent"), plan.sessionCount or 0, BP.EffortText(plan.sessionSeconds or 0), plan.sessionValue or 0,
+			BP.Hex("textMuted"), count, BP.EffortText(together)))
+	else
+		frame.summary:SetText(string.format("%d upgrades to chase  ·  %s in all%s", count, BP.EffortText(together), saved))
+	end
+	if pages.guide and pages.guide:IsShown() then renderGuide(pages.guide) end
+end
+
+function BP.RunOptimize()
+	if BP.IsOptimizing() then return end
+	controls.go:SetBusy(true, "Optimizing…")
+	controls.bar:Show()
+	controls.barFill:SetWidth(1)
+	BP.Optimize(function(f, msg)
+		controls.barFill:SetWidth(math.max(1, (controls.bar:GetWidth()) * f))
+		controls.status:SetText(msg or "")
+	end, function(p, err)
+		controls.go:SetBusy(false)
+		controls.bar:Hide()
+		local l = BP.LastLog
+		local done = l and string.format("Done in %.1f s  ·  /bis log for details", (l.totalMs or 0) / 1000) or ""
+		controls.status:SetText(err and ("|c" .. BP.Hex("danger") .. err .. "|r") or done)
+		if p then plan = p end
+		Refresh()
+	end)
+end
+
+local function build()
+	frame = CreateFrame("Frame", "BiSPathFrame", UIParent)
+	frame:SetSize(W, H)
+	frame:SetFrameStrata("HIGH")
+	frame:SetToplevel(true)
+	frame:SetClampedToScreen(true)
+	frame:SetMovable(true)
+	frame:EnableMouse(true)
+	local pos = BP.Account().window
+	if pos.point then frame:SetPoint(pos.point, UIParent, pos.rel or pos.point, pos.x or 0, pos.y or 0) else frame:SetPoint("CENTER") end
+	tinsert(UISpecialFrames, "BiSPathFrame")
+
+	local bg = tex(frame, "BACKGROUND", "bg")
+	bg:SetAllPoints()
+	BP.Border(frame, 1, 1, 1, 0.12)
+
+	-- Header band.
+	local header = CreateFrame("Frame", nil, frame)
+	header:SetPoint("TOPLEFT"); header:SetPoint("TOPRIGHT"); header:SetHeight(64)
+	local band = tex(header, "BACKGROUND", "sidebar")
+	band:SetAllPoints()
+	local glow = header:CreateTexture(nil, "BORDER")
+	glow:SetAllPoints()
+	glow:SetColorTexture(1, 1, 1, 1)
+	local ar, ag, ab = BP.Color("accent")
+	if glow.SetGradient and CreateColor then
+		glow:SetGradient("VERTICAL", CreateColor(ar, ag, ab, 0), CreateColor(ar, ag, ab, 0.10))
+	else
+		glow:SetColorTexture(ar, ag, ab, 0.05)
+	end
+	header:EnableMouse(true)
+	header:RegisterForDrag("LeftButton")
+	header:SetScript("OnDragStart", function() frame:StartMoving() end)
+	header:SetScript("OnDragStop", function()
+		frame:StopMovingOrSizing()
+		local p, _, rel, x, y = frame:GetPoint()
+		local w = BP.Account().window
+		w.point, w.rel, w.x, w.y = p, rel, x, y
+	end)
+	local star = header:CreateTexture(nil, "ARTWORK")
+	star:SetSize(22, 22)
+	star:SetPoint("TOPLEFT", PAD, -14)
+	star:SetTexture(MEDIA .. "star")
+	star:SetVertexColor(BP.Color("accent"))
+	local title = text(header, "title", "text")
+	title:SetPoint("LEFT", star, "RIGHT", 8, 0)
+	title:SetText("BiS Path")
+	frame.subtitle = text(header, "small", "textMuted")
+	frame.subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+	local close = CreateFrame("Button", nil, header)
+	close:SetSize(24, 24)
+	close:SetPoint("TOPRIGHT", -10, -10)
+	close.x = close:CreateTexture(nil, "ARTWORK")
+	close.x:SetSize(14, 14)
+	close.x:SetPoint("CENTER")
+	close.x:SetTexture(MEDIA .. "close")
+	close.x:SetVertexColor(BP.Color("textMuted"))
+	close:SetScript("OnEnter", function(self) self.x:SetVertexColor(BP.Color("text")) end)
+	close:SetScript("OnLeave", function(self) self.x:SetVertexColor(BP.Color("textMuted")) end)
+	close:SetScript("OnClick", function() frame:Hide() end)
+	local hair = tex(header, "ARTWORK", "text", 0.08)
+	hair:SetPoint("BOTTOMLEFT"); hair:SetPoint("BOTTOMRIGHT"); hair:SetHeight(1)
+
+	-- Tabs on the header's foot.
+	local tx = PAD
+	for _, def in ipairs({ { "plan", "Plan" }, { "guide", "Checklist" } }) do
+		local t = CreateFrame("Button", nil, header)
+		t:SetHeight(22)
+		t.label = text(t, "label", "textMuted", "CENTER")
+		t.label:SetPoint("CENTER")
+		t.label:SetText(def[2])
+		t:SetWidth(t.label:GetStringWidth() + 20)
+		t:SetPoint("BOTTOMLEFT", tx, 0)
+		t.line = tex(t, "ARTWORK", "accent")
+		t.line:SetPoint("BOTTOMLEFT"); t.line:SetPoint("BOTTOMRIGHT"); t.line:SetHeight(2)
+		t:SetScript("OnClick", function() selectTab(def[1]) end)
+		tabs[def[1]] = t
+		tx = tx + t:GetWidth() + 4
+		local page = CreateFrame("Frame", nil, frame)
+		page:SetPoint("TOPLEFT", 0, -64)
+		page:SetPoint("BOTTOMRIGHT", 0, 0)
+		pages[def[1]] = page
+	end
+	-- Tabs sit over the header's lower edge: lift the title block a little.
+	header:SetHeight(84)
+	pages.plan:SetPoint("TOPLEFT", 0, -84)
+	pages.guide:SetPoint("TOPLEFT", 0, -84)
+
+	-----------------------------------------------------------------------
+	-- Plan page: controls card
+	local p = pages.plan
+	local card = CreateFrame("Frame", nil, p)
+	card:SetPoint("TOPLEFT", PAD, -PAD)
+	card:SetPoint("TOPRIGHT", -PAD, -PAD)
+	card:SetHeight(196)
+	local cbg = tex(card, "BACKGROUND", "panel")
+	cbg:SetAllPoints()
+	BP.Border(card, 1, 1, 1, 0.08)
+
+	local s = BP.Settings()
+	local LABEL_X, CTRL_X = 14, 130
+
+	local c1 = caption(card, "Target level")
+	c1:SetPoint("TOPLEFT", LABEL_X, -18)
+	local minus = pill(card, "-", function() s.target = math.max(1, BP.TargetLevel() - 1); syncControls() end, 26)
+	minus:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -22)
+	controls.level = text(card, "title", "text", "CENTER")
+	controls.level:SetWidth(36)
+	controls.level:SetPoint("LEFT", minus, "RIGHT", 4, 0)
+	local plus = pill(card, "+", function() s.target = math.min(60, BP.TargetLevel() + 1); syncControls() end, 26)
+	plus:SetPoint("LEFT", controls.level, "RIGHT", 4, 0)
+	controls.now = pill(card, "Now", function() s.target = nil; syncControls() end)
+	controls.now:SetPoint("LEFT", plus, "RIGHT", 12, 0)
+	controls.prebis = pill(card, "Pre-BiS 60", function() s.target = 60; syncControls() end)
+	controls.prebis:SetPoint("LEFT", controls.now, "RIGHT", 6, 0)
+
+	local c2 = caption(card, "Effort")
+	c2:SetPoint("TOPLEFT", LABEL_X, -56)
+	controls.effort = {}
+	local prev
+	for _, e in ipairs(BP.EFFORTS) do
+		local b = pill(card, BP.EFFORT_LABEL[e], function() s.effort = e; syncControls() end, 74)
+		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -60) end
+		controls.effort[e] = b
+		prev = b
+	end
+	controls.effortHint = text(card, "small", "textMuted")
+	controls.effortHint:SetPoint("LEFT", prev, "RIGHT", 12, 0)
+
+	local c3 = caption(card, "Spend time in")
+	c3:SetPoint("TOPLEFT", LABEL_X, -94)
+	controls.content = {}
+	prev = nil
+	for _, c in ipairs(BP.CONTENT) do
+		local b = pill(card, c.label, function() s.content[c.key] = not s.content[c.key]; syncControls() end)
+		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -98) end
+		controls.content[c.key] = b
+		prev = b
+	end
+	controls.content.pvp.tooltip = function(tt)
+		local rank, name, progress = BP.PvPRank()
+		tt:AddLine("PvP rank gear")
+		if rank > 0 then
+			tt:AddLine(string.format("You: %s (rank %d), %d%% to the next", name or "?", rank, math.floor((progress or 0) * 100 + 0.5)), 1, 1, 1)
+		else
+			tt:AddLine("You: no PvP rank yet", 1, 1, 1)
+		end
+		tt:AddLine("Gear you already have the rank for costs only the trip to the vendor. Higher ranks are counted from where you stand: ranks 1-5 take days, 6-9 weeks, 10-14 months.", 0.7, 0.7, 0.7, true)
+	end
+
+	local c4 = caption(card, "Help it pick")
+	c4:SetPoint("TOPLEFT", LABEL_X, -132)
+	controls.wish = pill(card, "Use FLBiS wish lists", function() s.useWishLists = not s.useWishLists; syncControls() end)
+	controls.wish:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -136)
+	controls.hide = pill(card, "Only show upgrades", function() s.hideHave = not s.hideHave; Refresh() end)
+	controls.hide:SetPoint("LEFT", controls.wish, "RIGHT", 6, 0)
+
+	local c5 = caption(card, "Tonight")
+	c5:SetPoint("TOPLEFT", LABEL_X, -170)
+	controls.session = {}
+	prev = nil
+	for _, h in ipairs({ 0, 1, 2, 4 }) do
+		local b = pill(card, h == 0 and "Any" or (h .. " h"), function() s.session = (h > 0) and h or nil; syncControls() end, h == 0 and 44 or 40)
+		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -174) end
+		controls.session[h] = b
+		prev = b
+	end
+	local c6 = caption(card, "Specs")
+	c6:SetPoint("LEFT", prev, "RIGHT", 22, 0)
+	controls.specMain = pill(card, "Main", function() s.specMode = "main"; syncControls() end, 50)
+	controls.specMain:SetPoint("LEFT", c6, "RIGHT", 10, 0)
+	controls.specBoth = pill(card, "Both", function() s.specMode = "both"; syncControls() end, 50)
+	controls.specBoth:SetPoint("LEFT", controls.specMain, "RIGHT", 6, 0)
+	controls.specBoth.tooltip = function(tt)
+		tt:AddLine("Both specs")
+		tt:AddLine("Scores every spec line you set up in Forever Leveling BiS (Settings, spec lines) and prefers items good for all of them.", 0.7, 0.7, 0.7, true)
+	end
+
+	-- Optimize + progress, under the card.
+	controls.go = primary(card, "Optimize", function() BP.RunOptimize() end, 128)
+	controls.go:SetHeight(28)
+	controls.go:SetPoint("RIGHT", card, "TOPRIGHT", -14, -136)
+	controls.bar = CreateFrame("Frame", nil, card)
+	controls.bar:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 1, 1)
+	controls.bar:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -1, 1)
+	controls.bar:SetHeight(2)
+	controls.status = text(p, "small", "textMuted")
+	controls.status:SetPoint("TOPLEFT", card, "BOTTOMLEFT", 2, -7)
+	controls.status:SetPoint("RIGHT", card, "BOTTOMRIGHT", -150, 0)
+	local track = tex(controls.bar, "BACKGROUND", "text", 0.08)
+	track:SetAllPoints()
+	controls.barFill = tex(controls.bar, "ARTWORK", "accent")
+	controls.barFill:SetPoint("TOPLEFT"); controls.barFill:SetPoint("BOTTOMLEFT")
+	controls.barFill:SetWidth(1)
+	controls.bar:Hide()
+	controls.resetSkips = text(p, "small", "npc", "RIGHT")
+	controls.resetSkips:SetPoint("TOPRIGHT", card, "BOTTOMRIGHT", -2, -7)
+	local rs = CreateFrame("Button", nil, p)
+	rs:SetAllPoints(controls.resetSkips)
+	rs:SetScript("OnClick", function() wipe(s.skips); BP.RunOptimize() end)
+
+	-- Results list.
+	local listTop = -(PAD + 196 + 28)
+	local listHead = CreateFrame("Frame", nil, p)
+	listHead:SetPoint("TOPLEFT", PAD, listTop)
+	listHead:SetPoint("TOPRIGHT", -PAD, listTop)
+	listHead:SetHeight(20)
+	local h1 = caption(listHead, "Slot"); h1:SetPoint("LEFT", 10, 0)
+	local h2 = caption(listHead, "Pick"); h2:SetPoint("LEFT", 116, 0)
+	local h3 = caption(listHead, "Gain"); h3:SetPoint("RIGHT", -10, 0)
+	local h4 = caption(listHead, "Effort"); h4:SetPoint("CENTER", listHead, "RIGHT", -126, 0)
+	local h5 = caption(listHead, "Of best"); h5:SetPoint("CENTER", listHead, "RIGHT", -219, 0)
+	local lhair = tex(listHead, "ARTWORK", "text", 0.08)
+	lhair:SetPoint("BOTTOMLEFT"); lhair:SetPoint("BOTTOMRIGHT"); lhair:SetHeight(1)
+
+	p.scroll = scrollArea(p)
+	p.scroll:SetPoint("TOPLEFT", listHead, "BOTTOMLEFT", 0, -2)
+	p.scroll:SetPoint("BOTTOMRIGHT", -PAD, 58)
+	p.empty = text(p, "note", "textMuted", "CENTER")
+	p.empty:SetPoint("TOP", p.scroll, "TOP", 0, -40)
+	p.empty:SetWidth(W - 120)
+	p.empty:SetWordWrap(true)
+	p.empty:SetText("Pick a target level, effort and what you like to do, then press Optimize.\nStar items in Forever Leveling BiS to have them chosen first.")
+
+	-- Footer.
+	local foot = CreateFrame("Frame", nil, p)
+	foot:SetPoint("BOTTOMLEFT"); foot:SetPoint("BOTTOMRIGHT"); foot:SetHeight(52)
+	local fbg = tex(foot, "BACKGROUND", "footer")
+	fbg:SetAllPoints()
+	local fhair = tex(foot, "ARTWORK", "text", 0.08)
+	fhair:SetPoint("TOPLEFT"); fhair:SetPoint("TOPRIGHT"); fhair:SetHeight(1)
+	frame.summary = text(foot, "small", "textDim")
+	frame.summary:SetPoint("LEFT", PAD, 0)
+	local routeBtn = primary(foot, "Build Polestar route", function()
+		local id, n = BP.BuildRoute(plan)
+		if id then BP.Print(string.format("Route ready in Polestar's guide window: %d items.", n))
+		else BP.Print("|c" .. BP.Hex("danger") .. tostring(n) .. "|r") end
+	end, 190)
+	routeBtn:SetPoint("RIGHT", -PAD, 0)
+
+	-----------------------------------------------------------------------
+	-- Guide page
+	local g = pages.guide
+	g.scroll = scrollArea(g)
+	g.scroll:SetPoint("TOPLEFT", PAD + 4, -PAD)
+	g.scroll:SetPoint("BOTTOMRIGHT", -PAD, PAD)
+
+	plan = BP.LastPlan
+	selectTab("plan")
+	Refresh()
+end
+
+do
+	local pending = false
+	local watch = CreateFrame("Frame")
+	for _, ev in ipairs({ "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "MAIL_INBOX_UPDATE", "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED" }) do
+		pcall(watch.RegisterEvent, watch, ev)
+	end
+	watch:SetScript("OnEvent", function()
+		if pending or not (pages.guide and pages.guide:IsShown()) then return end
+		pending = true
+		C_Timer.After(0.3, function()
+			pending = false
+			if pages.guide and pages.guide:IsShown() then renderGuide(pages.guide) end
+		end)
+	end)
+end
+
+function BP.Toggle(tab)
+	if not frame then build() end
+	if frame:IsShown() and not tab then frame:Hide() return end
+	frame:Show()
+	if tab then selectTab(tab) end
+	syncControls()
+end
+
+-- Not /bis: that is Forever Leveling BiS's own command.
+SLASH_BISPATH1 = "/bispath"
+SLASH_BISPATH2 = "/bpath"
+SlashCmdList.BISPATH = function(msg)
+	msg = (msg or ""):lower()
+	if msg == "guide" or msg == "checklist" or msg == "list" then BP.Toggle("guide")
+	elseif msg == "log" then BP.PrintLog()
+	elseif msg == "reset" then BP.ClearCache(); BP.Print("Caches cleared.")
+	elseif msg == "go" or msg == "optimize" then BP.Toggle("plan"); BP.RunOptimize()
+	else BP.Toggle() end
+end
+
+function BiSPath_OnCompartmentClick() BP.Toggle() end

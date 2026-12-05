@@ -1,0 +1,848 @@
+-- The Optimize button: for the target level, effort and kinds of content the
+-- player picked, the best item per slot.
+--
+--   1. Candidates: every item in Polestar's Codex (quality green+) that
+--      Polestar's ItemDB knows as gear the class wears at the target level.
+--      Each is put in its slot's group, and per kind of content it can come
+--      from, ranked roughly with Forever Leveling BiS's weights for the
+--      target level (GetWeights): only to prune.
+--   2. The best few per group are scored exactly by Forever Leveling BiS
+--      (ScoreItem: its own score, as its tooltips show) and asked of
+--      Polestar's Lookup.Sources for where they come from and how long that
+--      takes (its effort estimate, in seconds).
+--   3. Per slot: an item on one of the player's FLBiS wish lists or pinned
+--      here wins its slot; else the best scoring item with a source the
+--      player's content and effort allow. Blacklisted (FLBiS) and skipped
+--      items, bosses and dungeons are out.
+--
+-- BP.Optimize(onProgress(frac, text), onDone(plan)); BP.LastPlan
+
+local ADDON, ns = ...
+local BP = ns.BP
+
+local PER_GROUP_CATEGORY = 6 -- rough-ranked items kept per group and content kind
+local EXACT_PER_GROUP = 10   -- items per group scored exactly and sourced
+local BUDGET_MS = 8          -- work per frame
+
+local DUNGEON_RUN, RAID_RUN = 2400, 7200 -- seconds, as Polestar's Lookup
+
+---------------------------------------------------------------------------
+-- Rough score: Polestar ItemDB stats x Forever Leveling BiS weights
+---------------------------------------------------------------------------
+
+local SCHOOL = { spFire = "firsplpwr", spFrost = "frosplpwr", spShadow = "shasplpwr", spArcane = "arcsplpwr", spNature = "natsplpwr", spHoly = "holsplpwr" }
+
+local function rough(rec, w)
+	local s = rec.stats or {}
+	local t = 0
+	for _, k in ipairs({ "str", "agi", "sta", "int", "spi", "armor" }) do t = t + (s[k] or 0) * (w[k] or 0) end
+	t = t + (s.ap or 0) * (w.atkpwr or 0) + (s.rap or 0) * (w.rgdatkpwr or 0)
+	t = t + (s.sp or 0) * math.max(w.splpwr or 0, w.spldmg or 0)
+	t = t + (s.heal or 0) * (w.splheal or 0)
+	for tok, key in pairs(SCHOOL) do t = t + (s[tok] or 0) * (w[key] or 0) end
+	t = t + math.max(s.crit or 0, s.spellCrit or 0) * (w.critPct or 0)
+	t = t + math.max(s.hit or 0, s.spellHit or 0) * (w.hitPct or 0)
+	t = t + (s.mp5 or s.mpr or 0) * (w.manargn or 0) + (s.hp5 or s.hpr or 0) * (w.healthrgn or 0)
+	t = t + (s.defense or 0) * (w.defrtng or 0) + (s.dodge or 0) * (w.dodgePct or 0) + (s.parry or 0) * (w.parryPct or 0)
+	t = t + (s.block or 0) * (w.blockPct or 0) + (s.blockValue or 0) * (w.block or 0)
+	if s.dps then
+		local ranged = rec.inv == 15 or rec.inv == 26 or rec.inv == 25
+		t = t + s.dps * ((ranged and w.rangedDps) or w.dps or 0)
+	end
+	return t
+end
+
+---------------------------------------------------------------------------
+-- Sources: content kind and effort
+---------------------------------------------------------------------------
+
+local function codex() return Polestar and Polestar.Codex end
+
+local function instanceKind(key)
+	local C = codex()
+	local inst = key and C and C.Instance(key)
+	if not inst then return nil end
+	return inst.kind == "raid" and "raids" or "dungeons", inst
+end
+
+local function npcInstance(npcId)
+	local C = codex()
+	local npc = npcId and C and C.Npc(npcId)
+	if npc and npc.instance then return instanceKind(npc.instance) end
+end
+
+-- The kind of content a Codex source is, cheaply (no travel): for candidates.
+local function sourceKind(src)
+	local t = src.type
+	if t == "drop" then
+		local kind = src.instance and instanceKind(src.instance) or npcInstance(src.npc)
+		return kind or "farming"
+	elseif t == "quest" then return "quests"
+	elseif t == "object" then return "farming"
+	elseif t == "craft" then return "crafting"
+	elseif t == "vendor" or t == "gift" or t == "rep" then return "vendors"
+	elseif t == "pvp" then return "pvp"
+	end
+	return nil -- anything unknown: never offered
+end
+
+-- A quest's real kind: a quest whose objectives are inside a dungeon or raid
+-- is that, with a run added to its effort; an elite objective marks a group.
+local function questKind(questId)
+	local C = codex()
+	local q = questId and C and C.Quest(questId)
+	if not q then return "quests", 0, false end
+	local kind, extra, group, where = "quests", 0, false, nil
+	for _, o in ipairs(q.objectives or {}) do
+		if o.type == "kill" and o.id then
+			local npc = C.Npc(o.id)
+			if npc then
+				if npc.elite then group = true end
+				local k, inst = nil, nil
+				if npc.instance then k, inst = instanceKind(npc.instance) end
+				if k then kind, where = k, inst end
+			end
+		elseif o.type == "item" and o.id then
+			local it = C.Item(o.id)
+			for _, s in ipairs(it and it.sources or {}) do
+				if s.type == "drop" then
+					local k, inst
+					if s.instance then k, inst = instanceKind(s.instance) else k, inst = npcInstance(s.npc) end
+					if k then kind, where = k, inst end
+					local npc = s.npc and C.Npc(s.npc)
+					if npc and npc.elite then group = true end
+				end
+			end
+		end
+	end
+	if kind == "dungeons" then extra = DUNGEON_RUN elseif kind == "raids" then extra = RAID_RUN end
+	return kind, extra, group, where
+end
+
+-- Reputations earned only inside a raid: Zandalar Tribe (Zul'Gurub),
+-- Brood of Nozdormu (Ahn'Qiraj), Hydraxian Waterlords (Molten Core).
+local RAID_REP = { [270] = true, [910] = true, [749] = true }
+
+-- The faction an item's vendor asks a standing with (Codex: item.repFaction),
+-- or the faction of a reputation source.
+local function repFaction(row, itemId)
+	local src = row.src or {}
+	if src.faction then return src.faction end
+	local C = codex()
+	local item = itemId and C and C.Item(itemId)
+	if item and item.repFaction then return item.repFaction end
+	local L = Polestar and Polestar.Lookup
+	if L and L.PurchaseRep and item then
+		local ok, f = pcall(L.PurchaseRep, item, src.npc)
+		if ok then return f end
+	end
+end
+
+local OK_WHY = { level = true, profession = true, reputation = true, skill = true }
+
+-- A Lookup.Sources row -> { kind, seconds, group, label, row } or nil when the
+-- character can never use it.
+-- Polestar records only the first reason a source is blocked: one blocked
+-- for level first never gets its faction, race or class checked. Check them
+-- here for every source, whatever Polestar says.
+local function player()
+	local L = Polestar and Polestar.Lookup
+	local ok, p = pcall(L.PlayerInfo)
+	return ok and p or nil
+end
+
+local function npcSideOK(npcId, p)
+	local C = codex()
+	local npc = npcId and C and C.Npc(npcId)
+	if not npc then return true end
+	-- Only ever standing in the other faction's capital: hostile, whatever its
+	-- faction flag says (Polestar's data marks some city vendors "AH": Lady
+	-- Palanseer, Orgrimmar's officer quartermaster).
+	local bad = BP.EnemyCapitals()
+	local spawns = type(npc.spawns) == "table" and npc.spawns or {}
+	if #spawns > 0 then
+		local elsewhere = false
+		for _, sp in ipairs(spawns) do
+			if not bad[sp.map] then elsewhere = true; break end
+		end
+		if not elsewhere then return false end
+	end
+	local code = npc.faction
+	if type(code) ~= "string" or code == "AH" or not (p and p.code) then return true end
+	return code:find(p.code, 1, true) ~= nil
+end
+
+-- PvP rank gear: an item the Codex lists with a PvP rank source. Its vendor
+-- sells it only at that rank, so none of its sources count.
+local function isPvpItem(itemId)
+	local C = codex()
+	local rec = itemId and C and C.Item(itemId)
+	for _, src in ipairs(rec and rec.sources or {}) do
+		if src.type == "pvp" then return true end
+	end
+	return false
+end
+
+local BLOCKS = { faction = true, race = true, class = true }
+local function rowFitsCharacter(row, p)
+	local src = row.src or {}
+	if row.type == "quest" then
+		local C, L = codex(), Polestar.Lookup
+		local q = src.quest and C and C.Quest(src.quest)
+		if q and L.QuestBlock and p then
+			local ok, why = pcall(L.QuestBlock, q, p)
+			if ok and BLOCKS[why] then return false end
+		end
+		-- Every giver hostile (and no object starts it): not for you.
+		local starts = q and type(q.start) == "table" and q.start or nil
+		if starts and type(starts.npc) == "table" and #starts.npc > 0 and not (starts.object and #starts.object > 0) then
+			local friendly = false
+			for _, id in ipairs(starts.npc) do
+				if npcSideOK(id, p) then friendly = true; break end
+			end
+			if not friendly then return false end
+		end
+	elseif src.npc and not npcSideOK(src.npc, p) then
+		return false
+	end
+	return true
+end
+
+local function judgeRow(row, target, bl, itemId, p)
+	-- PvP rank gear comes only through its rank (the "pvp" source), and only
+	-- with PvP switched on; its vendor's own row is not a way to get it.
+	local pvpItem = isPvpItem(itemId)
+	if pvpItem and row.type ~= "pvp" then return nil end
+	if row.type == "pvp" then
+		if row.available == false and BLOCKS[row.why] then return nil end
+		if not rowFitsCharacter(row, p) then return nil end
+		local need = (row.src and row.src.rank) or 0
+		local secs = BP.PvPSeconds(need) -- not Polestar's flat 20 h: rank 13 is months
+		return { kind = "pvp", seconds = secs, rank = need, row = row }
+	end
+	if row.available == false and not OK_WHY[row.why] then return nil end
+	if not rowFitsCharacter(row, p) then return nil end
+	if row.why == "level" and target <= (UnitLevel("player") or 1) then return nil end
+	local src = row.src or {}
+	if src.npc and bl.boss[src.npc] then return nil end
+	local kind, extra, group = nil, 0, false
+	local bundle -- { key, name, runSec, p, base }: runs shared with other picks
+	if row.type == "quest" then
+		local where
+		kind, extra, group, where = questKind(src.quest)
+		if where and extra > 0 then
+			-- The quest's dungeon run is shared; its own errands are not.
+			bundle = { key = "i:" .. tostring(where.key), name = where.name, runSec = extra, p = 1, base = row.effort or 0 }
+		end
+	elseif row.type == "drop" then
+		local k, inst
+		if row.instance then k, inst = instanceKind(row.instance) else k, inst = npcInstance(src.npc) end
+		if inst and inst.name and bl.dungeon[inst.name] then return nil end
+		-- Out in the world, a drop with no known chance gets Polestar's 10%
+		-- guess: a BoE world drop at a fraction of a percent would look like
+		-- minutes of farming. Leave those out.
+		if not inst and not ((src.chance or 0) > 0) then return nil end
+		kind = k or "farming"
+		local chance = (src.chance and src.chance > 0) and math.min(src.chance, 100) or 10
+		if inst then
+			bundle = { key = "i:" .. tostring(inst.key), name = inst.name, runSec = (inst.kind == "raid") and RAID_RUN or DUNGEON_RUN, p = chance / 100, base = 0 }
+		elseif src.npc then
+			local perKill = (row.effort or 0) * chance / 100
+			local C = codex()
+			local npc = C and C.Npc(src.npc)
+			bundle = { key = "n:" .. src.npc, name = npc and npc.name or row.label, runSec = perKill, p = chance / 100, base = 0, kills = true }
+		end
+	elseif (row.type == "vendor" or row.type == "rep") and RAID_REP[repFaction(row, itemId)] then
+		kind = "raids" -- reputation earned only in a raid
+	else
+		kind = sourceKind(row)
+	end
+	if not kind then return nil end
+	return { kind = kind, seconds = (row.effort or 0) + extra, group = group, row = row, bundle = bundle }
+end
+
+---------------------------------------------------------------------------
+-- Bundles: picks that share runs (one dungeon, one raid, one mob to farm)
+---------------------------------------------------------------------------
+
+-- Expected runs until every one of the drops (chances p[i] per run) is in:
+-- the expected maximum of geometric waits, sum over t of P(not all in by t).
+local function runsForAll(ps)
+	if #ps == 0 then return 0 end
+	if #ps == 1 then return 1 / ps[1] end
+	local total, t = 0, 0
+	while t < 5000 do
+		local all = 1
+		for _, p in ipairs(ps) do all = all * (1 - (1 - p) ^ t) end
+		local term = 1 - all
+		total = total + term
+		if term < 1e-4 then break end
+		t = t + 1
+	end
+	return total
+end
+BP.RunsForAll = runsForAll
+
+-- Seconds a set of sources takes together: each bundle's runs once (enough
+-- for all of its drops), plus every source's own time outside the runs.
+function BP.TogetherSeconds(srcs)
+	local total, groups = 0, {}
+	for _, j in ipairs(srcs) do
+		local b = j.bundle
+		if b and b.runSec and b.runSec > 0 then
+			local g = groups[b.key]
+			if not g then g = { runSec = 0, ps = {} }; groups[b.key] = g end
+			if b.runSec > g.runSec then g.runSec = b.runSec end
+			g.ps[#g.ps + 1] = b.p
+			total = total + (b.base or 0)
+		else
+			total = total + (j.seconds or 0)
+		end
+	end
+	for _, g in pairs(groups) do total = total + g.runSec * runsForAll(g.ps) end
+	return total
+end
+
+function BP.EffortTier(seconds)
+	local h = (seconds or 0) / 3600
+	if h <= BP.EFFORT_HOURS.low then return "low" elseif h <= BP.EFFORT_HOURS.medium then return "medium" end
+	return "high"
+end
+
+function BP.EffortText(seconds)
+	local m = math.floor((seconds or 0) / 60 + 0.5)
+	if m < 60 then return string.format("~%d min", math.max(m, 5)) end
+	local h = m / 60
+	if h < 10 then return string.format("~%.1f h", h) end
+	return string.format("~%d h", math.floor(h + 0.5))
+end
+
+---------------------------------------------------------------------------
+-- Exact score from Forever Leveling BiS (waits for item data)
+---------------------------------------------------------------------------
+
+---------------------------------------------------------------------------
+-- Session caches (cleared when FLBiS's answers or the level change)
+---------------------------------------------------------------------------
+
+local cache = { scores = {}, rows = {}, scan = nil, ids = nil }
+local function clearAnswers() cache.scores = {}; cache.rows = {}; cache.scan = nil end
+BP.On("LOGIN", function()
+	local FLB = BP.FLB()
+	if FLB and FLB.OnChanged then FLB.OnChanged(function() cache.scores = {}; cache.scan = nil end) end
+	local f = CreateFrame("Frame")
+	f:RegisterEvent("PLAYER_LEVEL_UP")
+	f:SetScript("OnEvent", clearAnswers)
+end)
+function BP.ClearCache() clearAnswers(); cache.ids = nil end
+
+---------------------------------------------------------------------------
+-- The log: where a run spent its time (/bis log)
+---------------------------------------------------------------------------
+
+local log
+local function logStart()
+	log = { at = date and date("%H:%M:%S") or "", t0 = debugprofilestop(), phases = {}, counts = {}, slow = {} }
+end
+local function phase(name)
+	local now = debugprofilestop()
+	if log.cur then log.phases[#log.phases + 1] = { name = log.cur, ms = now - log.curAt } end
+	log.cur, log.curAt = name, now
+end
+local function count(k, n) log.counts[k] = (log.counts[k] or 0) + (n or 1) end
+local function logEnd(err)
+	phase(nil)
+	log.totalMs = debugprofilestop() - log.t0
+	log.err = err
+	table.sort(log.slow, function(a, b) return a.ms > b.ms end)
+	while #log.slow > 8 do log.slow[#log.slow] = nil end
+	BP.LastLog = log
+	BP.Account().lastLog = log
+end
+
+function BP.PrintLog()
+	local l = BP.LastLog or BP.Account().lastLog
+	if not l then BP.Print("No run yet.") return end
+	BP.Print(string.format("Last run %s: %.1f s%s", l.at or "", (l.totalMs or 0) / 1000, l.err and (" (" .. l.err .. ")") or ""))
+	for _, p in ipairs(l.phases or {}) do
+		BP.Print(string.format("  %-26s %6.0f ms", p.name, p.ms))
+	end
+	local keys = {}
+	for k in pairs(l.counts or {}) do keys[#keys + 1] = k end
+	table.sort(keys)
+	for _, k in ipairs(keys) do BP.Print(string.format("  %-26s %d", k, l.counts[k])) end
+	if l.slow and #l.slow > 0 then
+		BP.Print("  slowest source lookups:")
+		for _, x in ipairs(l.slow) do BP.Print(string.format("    item %d  %.0f ms", x.id, x.ms)) end
+	end
+end
+
+---------------------------------------------------------------------------
+-- The run
+---------------------------------------------------------------------------
+
+local function insertTop(list, entry, n)
+	local i = #list + 1
+	while i > 1 and list[i - 1].rough < entry.rough do i = i - 1 end
+	if i <= n then
+		table.insert(list, i, entry)
+		if #list > n then list[#list] = nil end
+	end
+end
+
+-- Yields when this frame's budget is spent.
+local budgetAt = 0
+local function tick()
+	if debugprofilestop() - budgetAt > BUDGET_MS then
+		coroutine.yield()
+		budgetAt = debugprofilestop()
+	end
+end
+
+local function run(progress)
+	local s = BP.Settings()
+	local FLB = BP.FLB()
+	local PS = Polestar
+	if not FLB then return nil, "Forever Leveling BiS's API is not there (version 4 or later needed)." end
+	if not (PS and PS.Codex and PS.ItemDB and PS.Lookup) then return nil, "Polestar is not loaded." end
+	phase("load Polestar data")
+	if not PS.Codex.Load() then return nil, "Polestar's Codex (Polestar_Codex) could not be loaded." end
+	PS.ItemDB.Load()
+	if not PS.ItemDB.IsLoaded() then return nil, "Polestar's item database (Polestar_ItemDB) could not be loaded." end
+
+	local _, classFile = UnitClass("player")
+	local spec, setup = FLB.GetSpec()
+	local target = BP.TargetLevel()
+	local bl = BP.Blacklist()
+	local wish = s.useWishLists and BP.WishItems() or {}
+	local cap = BP.EFFORT_HOURS[s.effort] * 3600
+	local pinned = {}
+	for _, id in pairs(s.pins) do pinned[id] = true end
+	local me = player()
+
+	-- The scan groups the slots use with this weapon setup, and how many picks each feeds.
+	local slotGroups = {}
+	for _, slot in ipairs(BP.SLOTS) do slotGroups[slot.key] = { slot.group or slot.key } end
+	local sg = BP.SETUP_GROUPS[setup] or BP.SETUP_GROUPS.twohand
+	slotGroups.mainhand = sg.mainhand or {}
+	slotGroups.offhand = sg.offhand or {}
+	local need = {}
+	for _, list in pairs(slotGroups) do
+		for _, g in ipairs(list) do need[g] = (need[g] or 0) + 1 end
+	end
+
+	-- The spec lines scored: the main spec, or with "Both specs" every line
+	-- the player set up in FLBiS (main first). Each has its own weights.
+	local lines = { { index = nil, spec = spec, setup = setup } }
+	if s.specMode == "both" and FLB.GetSpecLines then
+		local ok, got = pcall(FLB.GetSpecLines)
+		if ok and type(got) == "table" and #got > 1 then
+			lines = {}
+			for i, l in ipairs(got) do
+				if i > 3 then break end
+				lines[#lines + 1] = { index = (i == 1) and nil or i, spec = l.spec, setup = l.setup }
+			end
+		end
+	end
+	for _, l in ipairs(lines) do
+		l.weights = FLB.GetWeights(classFile, l.spec, target, l.setup) or {}
+		l.label = l.spec and (l.spec:gsub("^%l", string.upper)) or "?"
+	end
+	-- FLBiS scores exactly only at the character's own level; for another
+	-- target the score is its weights for that level over the item's stats.
+	local exact = (target == (UnitLevel("player") or target))
+
+	-- 1. Candidates (cached per class, spec lines and target level).
+	local keyParts = { classFile, target }
+	for _, l in ipairs(lines) do keyParts[#keyParts + 1] = tostring(l.spec) .. "/" .. tostring(l.setup) end
+	local key = table.concat(keyParts, "|")
+	local scan = cache.scan
+	if not (scan and scan.key == key) then
+		phase("read item catalogue")
+		progress(0, "Reading Polestar's item catalogue…")
+		if not cache.ids then
+			cache.ids = {}
+			PS.Codex.Each("item", function(id, _, quality, status)
+				if (quality or 0) >= 2 and status == nil then cache.ids[#cache.ids + 1] = id end
+			end)
+		end
+		local ids = cache.ids
+		phase("rank gear (rough)")
+		scan = { key = key, groups = {}, byId = {} }
+		budgetAt = debugprofilestop()
+		for i, id in ipairs(ids) do
+			local rec = PS.ItemDB.Get(id)
+			local group = rec and BP.INV_GROUP[rec.inv]
+			if group and need[group] and (rec.req or 0) <= target and BP.Usable(rec, classFile, target) then
+				local item = PS.Codex.Item(id)
+				local kinds = {}
+				for _, src in ipairs(item and item.sources or {}) do
+					local k = sourceKind(src)
+					if k then kinds[k] = true end
+				end
+				if next(kinds) then
+					local entry = { id = id, group = group, rough = rough(rec, lines[1].weights), req = rec.req or 0, unique = rec.unique, rec = rec }
+					scan.byId[id] = entry
+					local gk = scan.groups[group] or {}
+					scan.groups[group] = gk
+					for k in pairs(kinds) do
+						gk[k] = gk[k] or {}
+						insertTop(gk[k], entry, PER_GROUP_CATEGORY)
+					end
+					gk.any = gk.any or {}
+					insertTop(gk.any, entry, PER_GROUP_CATEGORY)
+					-- The off specs' own best, so an item only they want is not pruned.
+					for li = 2, #lines do
+						local name = "line" .. li
+						gk[name] = gk[name] or {}
+						insertTop(gk[name], { id = id, group = group, rough = rough(rec, lines[li].weights), req = entry.req, unique = entry.unique, rec = rec }, PER_GROUP_CATEGORY)
+					end
+				end
+			end
+			if debugprofilestop() - budgetAt > BUDGET_MS then
+				progress(0.4 * i / #ids, "Ranking gear for level " .. target .. "…")
+				coroutine.yield()
+				budgetAt = debugprofilestop()
+			end
+		end
+		cache.scan = scan
+		count("items in catalogue", #ids)
+	else
+		count("catalogue scan (cached)")
+	end
+
+	-- 2a. Pools: the rough best per group and content kind, plus wished and pinned items.
+	phase("load item data")
+	local pools, all = {}, {}
+	for g in pairs(need) do
+		local seen, pool = {}, {}
+		local function add(e)
+			if e and not seen[e.id] and not bl.item[e.id] and not s.skips[e.id] then
+				seen[e.id] = true; pool[#pool + 1] = e; all[#all + 1] = { e = e, off = (g == "woh") }
+			end
+		end
+		for _, list in pairs(scan.groups[g] or {}) do
+			for i, e in ipairs(list) do if i <= EXACT_PER_GROUP then add(e) end end
+		end
+		for id in pairs(wish) do local e = scan.byId[id]; if e and e.group == g then add(e) end end
+		for id in pairs(pinned) do local e = scan.byId[id]; if e and e.group == g then add(e) end end
+		pools[g] = pool
+	end
+	count("candidates scored", #all)
+
+	-- 2b. Scores per spec line: FLBiS's own (ScoreItem, per spec line) at the
+	-- character's level, else its weights for the target level.
+	local function scoreOf(e, off, line)
+		if not exact then
+			local rec = e.rec or (scan.byId[e.id] and scan.byId[e.id].rec)
+			return rec and rough(rec, line.weights) or false
+		end
+		local k = e.id .. (off and "o" or "") .. ":" .. tostring(line.index or 1)
+		local v = cache.scores[k]
+		if v ~= nil then return v end
+		local sc, loading = FLB.ScoreItem(e.id, off, line.index)
+		if loading then return nil, true end
+		cache.scores[k] = sc or false
+		return sc or false
+	end
+	if exact then
+		local waiting = {}
+		for _, x in ipairs(all) do
+			local _, loading = scoreOf(x.e, x.off, lines[1])
+			if loading then
+				waiting[#waiting + 1] = x
+				if C_Item and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(x.e.id) end
+			end
+		end
+		local deadline = GetTime() + 3
+		while #waiting > 0 and GetTime() < deadline do
+			progress(0.45, "Loading item data… (" .. #waiting .. " left)")
+			coroutine.yield()
+			local left = {}
+			for _, x in ipairs(waiting) do
+				local _, loading = scoreOf(x.e, x.off, lines[1])
+				if loading then left[#left + 1] = x end
+			end
+			waiting = left
+		end
+		count("items still loading after 3 s (skipped)", #waiting)
+	else
+		count("scored with level " .. target .. " weights (approximate)", #all)
+	end
+
+	-- 2c. Sources, best score first, until each group has its picks and alternatives.
+	phase("ask Polestar for sources")
+	local scored = {}
+	local gi, gn = 0, 0
+	for _ in pairs(pools) do gn = gn + 1 end
+	budgetAt = debugprofilestop()
+	for g, pool in pairs(pools) do
+		gi = gi + 1
+		progress(0.5 + 0.5 * gi / gn, "Asking Polestar where they come from… (" .. g .. ")")
+		-- Each line's score, then (with several lines) the average share of
+		-- each line's best in the group: an item good for both specs wins.
+		local list, best = {}, {}
+		for _, e in ipairs(pool) do
+			local per, any = {}, false
+			for li, line in ipairs(lines) do
+				local sc = scoreOf(e, g == "woh", line) or 0
+				per[li] = sc
+				if sc > 0 then any = true end
+				if sc > (best[li] or 0) then best[li] = sc end
+			end
+			if any then list[#list + 1] = { e = e, per = per } end
+		end
+		for _, x in ipairs(list) do
+			if #lines == 1 then
+				x.score = x.per[1]
+			else
+				local sum = 0
+				x.linePct = {}
+				for li in ipairs(lines) do
+					local pct = (best[li] or 0) > 0 and x.per[li] / best[li] or 0
+					x.linePct[li] = pct
+					sum = sum + pct
+				end
+				x.score = sum / #lines
+			end
+		end
+		table.sort(list, function(a, b) return a.score > b.score end)
+		local out, allowed = {}, 0
+		local want = (need[g] or 1) + 4
+		for _, x in ipairs(list) do
+			local e = x.e
+			local must = wish[e.id] or pinned[e.id]
+			if allowed >= want and #out > 0 and not must then break end
+			local rows = cache.rows[e.id]
+			if rows then
+				count("source lookups (cached)")
+			else
+				local t = debugprofilestop()
+				rows = PS.Lookup.Sources("item", e.id, true) or {}
+				local ms = debugprofilestop() - t
+				cache.rows[e.id] = rows
+				count("source lookups")
+				if ms > 15 then log.slow[#log.slow + 1] = { id = e.id, ms = ms } end
+			end
+			local bestSrc, bestAny, over
+			for _, row in ipairs(rows) do
+				local j = judgeRow(row, target, bl, e.id, me)
+				if j then
+					if not bestAny or j.seconds < bestAny.seconds then bestAny = j end
+					if s.content[j.kind] then
+						if j.seconds <= cap then
+							if not bestSrc or j.seconds < bestSrc.seconds then bestSrc = j end
+						elseif j.bundle and (not over or j.seconds < over.seconds) then
+							over = j
+						end
+					end
+				end
+			end
+			if bestAny then
+				out[#out + 1] = { id = e.id, group = g, score = x.score, linePct = x.linePct, req = e.req, unique = e.unique,
+					src = bestSrc, over = over, anySrc = bestAny, wish = wish[e.id], pinned = pinned[e.id] }
+				if bestSrc then allowed = allowed + 1 end
+			end
+			tick()
+		end
+		scored[g] = out
+	end
+
+	-- 3. Picks per slot.
+	phase("pick per slot")
+	local plan = { target = target, effort = s.effort, spec = spec, setup = setup, classFile = classFile, slots = {}, lines = lines, exact = exact }
+	-- FLBiS's gain over what is worn, per line; "have" only when no line gains.
+	local function gains(en, id)
+		en.gains, en.value = {}, 0
+		local known, up = false, false
+		for li, line in ipairs(lines) do
+			local gn = FLB.GetGain(id, line.index)
+			if gn == nil then gn = FLB.GetGain(id, line.index, { later = true }) end
+			en.gains[li] = gn
+			if gn ~= nil then
+				known = true
+				if gn > 0 then up = true; en.value = en.value + gn end
+			end
+		end
+		en.gain = en.gains[1]
+		en.have = known and not up
+		if not known then en.value = 0.5 end -- unknown gain: a small default, never zero
+	end
+	BP._gains = gains
+	local taken = {}
+	for _, slot in ipairs(BP.SLOTS) do
+		local pool, ref = {}, 0
+		for _, g in ipairs(slotGroups[slot.key]) do
+			for _, c in ipairs(scored[g] or {}) do
+				pool[#pool + 1] = c
+				if c.score > ref then ref = c.score end
+			end
+		end
+		table.sort(pool, function(a, b) return a.score > b.score end)
+		local function free(c) return not (taken[c.id] and (c.unique or c.group == "finger" or c.group == "trinket" or c.group == "w1h")) end
+		local pick, why
+		local pinId = s.pins[slot.key]
+		for _, c in ipairs(pool) do
+			if pinId and c.id == pinId and free(c) then pick, why = c, "pinned"; break end
+		end
+		if not pick then
+			for _, c in ipairs(pool) do
+				if c.wish and free(c) then pick, why = c, "wish"; break end
+			end
+		end
+		if not pick then
+			for _, c in ipairs(pool) do
+				if c.src and free(c) then pick, why = c, "best"; break end
+			end
+		end
+		local entry = { slot = slot, ref = ref, empty = (#slotGroups[slot.key] == 0) }
+		if pick then
+			taken[pick.id] = true
+			entry.pick, entry.why = pick, why
+			entry.pct = ref > 0 and pick.score / ref or 1
+			entry.src = pick.src or pick.anySrc
+			gains(entry, pick.id)
+			entry.alts = {}
+			for _, c in ipairs(pool) do
+				if c ~= pick and c.src and free(c) then entry.alts[#entry.alts + 1] = c end
+				if #entry.alts >= 4 then break end
+			end
+		end
+		entry.pool = pool
+		plan.slots[#plan.slots + 1] = entry
+	end
+
+	-- Bundling pass: a better item whose own source is over the effort cap
+	-- may cost little on top of runs the plan already makes (another drop in
+	-- a dungeon you run anyway). Take it when what it adds fits the cap.
+	phase("bundle runs")
+	local function chosen(except)
+		local list = {}
+		for _, en in ipairs(plan.slots) do
+			if en ~= except and en.pick and en.src and not en.have then list[#list + 1] = en.src end
+		end
+		return list
+	end
+	for _, en in ipairs(plan.slots) do
+		if (en.pick and en.why == "best") or (not en.pick and en.pool) then
+			local others = chosen(en)
+			local base = BP.TogetherSeconds(others)
+			local floor = en.pick and en.pick.score or 0
+			for _, c in ipairs(en.pool or {}) do
+				if c.score <= floor then break end
+				if c.over and not taken[c.id] then
+					local list = { c.over }
+					for _, o in ipairs(others) do list[#list + 1] = o end
+					local added = BP.TogetherSeconds(list) - base
+					if added <= cap then
+						if en.pick then taken[en.pick.id] = nil end
+						taken[c.id] = true
+						en.pick, en.src, en.why = c, c.over, "bundled"
+						en.added = added
+						en.pct = (en.ref or 0) > 0 and c.score / en.ref or 1
+						en.alts = en.alts or {}
+						gains(en, c.id)
+						count("upgrades found by bundling")
+						break
+					end
+				end
+			end
+		end
+	end
+
+	-- Bundles in the final plan, for the rows and the totals.
+	local byKey = {}
+	for _, en in ipairs(plan.slots) do
+		local b = en.pick and en.src and en.src.bundle
+		if b and not en.have then
+			byKey[b.key] = byKey[b.key] or { key = b.key, name = b.name, kills = b.kills, members = {}, srcs = {} }
+			table.insert(byKey[b.key].members, en)
+			table.insert(byKey[b.key].srcs, en.src)
+		end
+	end
+	plan.bundles = {}
+	for _, bd in pairs(byKey) do
+		if #bd.members > 1 then
+			bd.seconds = BP.TogetherSeconds(bd.srcs)
+			bd.alone = 0
+			local ps = {}
+			bd.runsAlone = 0
+			for _, j in ipairs(bd.srcs) do
+				bd.alone = bd.alone + (j.seconds or 0)
+				ps[#ps + 1] = j.bundle.p
+				bd.runsAlone = bd.runsAlone + 1 / j.bundle.p
+			end
+			bd.runs = runsForAll(ps)
+			for _, en in ipairs(bd.members) do en.bundle = bd end
+			plan.bundles[#plan.bundles + 1] = bd
+		end
+	end
+	local all, alone = chosen(nil), 0
+	for _, j in ipairs(all) do alone = alone + (j.seconds or 0) end
+	plan.seconds, plan.alone = BP.TogetherSeconds(all), alone
+	for _, en in ipairs(plan.slots) do en.pool = nil end
+
+	-- Value order: greedily the pick with the most gain per hour it adds
+	-- (bundled runs counted once), within the session's time when one is set.
+	phase("order by gain per hour")
+	local budget = s.session and s.session * 3600 or nil
+	local left, picked, srcs, used, value = {}, 0, {}, 0, 0
+	for _, en in ipairs(plan.slots) do
+		if en.pick and en.src and not en.have then left[#left + 1] = en end
+	end
+	while #left > 0 do
+		local bestI, bestRatio, bestAdded
+		local base = BP.TogetherSeconds(srcs)
+		for i, en in ipairs(left) do
+			local list = { en.src }
+			for _, o in ipairs(srcs) do list[#list + 1] = o end
+			local added = math.max(300, BP.TogetherSeconds(list) - base)
+			local fits = not budget or used + added <= budget
+			local ratio = (en.value or 0) / added
+			if fits and (not bestRatio or ratio > bestRatio) then bestI, bestRatio, bestAdded = i, ratio, added end
+		end
+		if not bestI then break end
+		local en = table.remove(left, bestI)
+		picked = picked + 1
+		en.order, en.marginal, en.perHour = picked, bestAdded, (en.value or 0) / (bestAdded / 3600)
+		en.inSession = true
+		srcs[#srcs + 1] = en.src
+		used, value = used + bestAdded, value + (en.value or 0)
+	end
+	for _, en in ipairs(left) do en.inSession = false end -- did not fit tonight
+	plan.session, plan.sessionSeconds, plan.sessionValue, plan.sessionCount = s.session, used, value, picked
+	return plan
+end
+
+local worker
+function BP.Optimize(onProgress, onDone)
+	if worker then return end
+	-- Never in combat: the first run reads a large catalogue.
+	if InCombatLockdown and InCombatLockdown() then
+		onDone(nil, "Not in combat: try again once you are out of it.")
+		return
+	end
+	logStart()
+	local co = coroutine.create(function()
+		return run(function(f, text) onProgress(f, text) end)
+	end)
+	worker = CreateFrame("Frame")
+	worker:SetScript("OnUpdate", function(self)
+		local ok, plan, err = coroutine.resume(co)
+		if not ok then
+			self:SetScript("OnUpdate", nil); worker = nil
+			logEnd(tostring(plan))
+			geterrorhandler()(plan)
+			onDone(nil, tostring(plan))
+		elseif coroutine.status(co) == "dead" then
+			self:SetScript("OnUpdate", nil); worker = nil
+			logEnd(err)
+			if BP.ClearGuideDefs then BP.ClearGuideDefs() end
+			if BP.ClearChecklist then BP.ClearChecklist() end
+			BP.LastPlan = plan
+			onDone(plan, err)
+		end
+	end)
+end
+
+function BP.IsOptimizing() return worker ~= nil end

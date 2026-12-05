@@ -1,0 +1,132 @@
+<p align="center"><img src="docs/media/icon-512.png" width="128" alt="BiS Path icon"></p>
+
+<h1 align="center">BiS Path</h1>
+
+<p align="center">
+  Your best gear for the time you have, as a route you can follow.<br>
+  An add-on for <b>World of Warcraft: Forever</b> on top of
+  <a href="https://github.com/fitzforge/polestar">Polestar</a> and Forever Leveling BiS.
+</p>
+
+<p align="center">
+  <a href="https://github.com/gregorskii/BiSPath/actions/workflows/ci.yml"><img src="https://github.com/gregorskii/BiSPath/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0"></a>
+</p>
+
+---
+
+Forever Leveling BiS knows which gear is best for your class, spec and level. Polestar knows where
+everything comes from and how to get you there. **BiS Path joins them**: pick a target level, how
+much effort you want to spend and what you like to do, press **Optimize**, and get the best item per
+slot, a Polestar route to collect them and a shopping list for the trip.
+
+## Features
+
+- **Optimize for your play style.** A target level (now, or *Pre-BiS 60* while you level), an
+  effort level (Low, Medium, High) and the content you want: quests, dungeons, raids, farming,
+  crafting, vendors, PvP.
+- **Both specs.** Scores every spec line you set up in Forever Leveling BiS and prefers items good
+  for all of them.
+- **Gain per hour and "Tonight".** Picks are ranked by gain per hour; give it 1, 2 or 4 hours and it
+  plans the best use of that time.
+- **Bundled runs.** Items from one dungeon, raid or mob share their runs, and the time counts them
+  once. A drop too slow alone is picked when it rides along with runs you make anyway.
+- **One Polestar route.** The picks become a single guide in its own Polestar tab, in value order,
+  without repeated quests.
+- **Details and directions.** Click a pick for its quest chain with your progress, the next quest
+  giver and where they stand, drop chances and runs, vendor and reputation, and a *Take me there*
+  button for Polestar's arrow.
+- **Shopping list.** What to buy at the Auction House, from vendors, and what drops along the way,
+  ticked off by itself as your bags, bank and mail fill, priced by Polestar.
+- **Your faction only.** Sources for the other faction, by flag or by place, never show.
+- **Steer it.** Star items in Forever Leveling BiS and they win their slot; pin, skip or switch any
+  pick.
+- **Polestar's look.** Its palette, type and icons, following your Polestar skin.
+
+## It adds, it does not replace
+
+| Piece | Comes from |
+|---|---|
+| Item scores, gains, stat weights, spec lines | Forever Leveling BiS's public API (`ForeverLevelingBiS_API`) |
+| Your preferences | Forever Leveling BiS's wish lists and blacklist |
+| Which items exist, stats, who can wear them | Polestar's Codex and ItemDB |
+| Where each item comes from, how long it takes | Polestar's Lookup sources and effort estimates |
+| The route, the arrow, prices, reagents | Polestar's guide builder, Nav API and Materials |
+| Look | Polestar's Theme |
+
+What BiS Path adds is the choosing: the target level, effort and content, both specs, gain per hour,
+bundled runs, the merged route and the shopping list.
+
+## Requirements
+
+- World of Warcraft: Forever (Interface 16001)
+- [Polestar](https://github.com/fitzforge/polestar) 0.4.4 or later, with its data add-ons
+  (`Polestar_Codex`, `Polestar_ItemDB`)
+- Forever Leveling BiS 1.12 or later (API version 4 or later)
+
+## Install
+
+Download the latest `BiSPath-<version>.zip` from
+[Releases](https://github.com/gregorskii/BiSPath/releases) (or CurseForge), unzip it into
+`World of Warcraft/_forever_/Interface/AddOns/`, and restart the game.
+
+## Use
+
+Open it with `/bispath` or `/bpath`, or from the add-on compartment. (`/bis` is Forever Leveling
+BiS's own command.)
+
+| Command | Does |
+|---|---|
+| `/bpath` | Open or close the window |
+| `/bpath go` | Optimize |
+| `/bpath list` | Open the Checklist (shopping list) |
+| `/bpath log` | Where the last Optimize spent its time |
+| `/bpath reset` | Clear the caches |
+
+Hover a pick for the item and why it was chosen, click it for details and directions, right-click
+it to pin, skip or pick another. **Build Polestar route** opens the plan in Polestar.
+
+## How it works
+
+See [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md): where every number comes from, how effort and
+bundling are counted, and what is an estimate.
+
+## Known limits
+
+- BiS Path uses parts of Polestar beyond its documented API (`Polestar.Codex`, `Polestar.ItemDB`,
+  `Polestar.Lookup.Sources`, `Polestar.Materials`, `Polestar.Theme`): a Polestar update may move
+  them. It checks for each and says so when one is missing.
+- Forever Leveling BiS scores exactly only at your own level; for another target level BiS Path
+  uses its weights for that level, an estimate.
+- Forever Leveling BiS cannot yet be opened on a given item from another add-on.
+
+## Privacy and security
+
+BiS Path makes no network requests, stores only its own settings in its SavedVariables, and reads
+Forever Leveling BiS's and Polestar's data in the game without writing to it. It never touches
+protected (combat) UI and waits until you leave combat to plan. See [SECURITY.md](SECURITY.md).
+
+## Development
+
+```sh
+tests/run.sh            # unit and end-to-end tests with stand-ins for WoW, Polestar and FLBiS (LuaJIT)
+luacheck .              # lint
+tools/install.sh        # copy into your AddOns folder
+tools/package.sh 0.1.0  # build dist/BiSPath-0.1.0.zip
+```
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Releases:
+[docs/RELEASING.md](docs/RELEASING.md).
+
+## Credits and licence
+
+BiS Path is free software under the [GNU GPL, version 3](LICENSE).
+
+It relies on, and is not affiliated with:
+
+- **Polestar** by the Polestar authors (GPL-3.0). BiS Path calls Polestar at run time and uses its
+  interface art by path; it ships none of Polestar's code, data or art.
+- **Forever Leveling BiS** by Thunder (all rights reserved). BiS Path uses its public API and reads
+  your own wish lists and blacklist; it ships none of its code, data or weights.
+
+BiS Path's icon is original artwork, under the same licence as the add-on.

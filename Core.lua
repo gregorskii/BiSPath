@@ -1,0 +1,359 @@
+-- BiS Path core: saved settings, the bridges to Forever Leveling BiS (its
+-- public API and the player's own wish lists and blacklist) and to Polestar
+-- (its Codex, ItemDB, Lookup and Theme), and the slot tables.
+--
+-- Nothing of either addon is copied: item scores come from
+-- ForeverLevelingBiS_API at run time, item facts and sources from Polestar's
+-- data addons at run time.
+
+local ADDON, ns = ...
+local BP = {}
+ns.BP = BP
+BiSPath = BP
+
+local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+BP.VERSION = meta and meta(ADDON, "Version") or "dev"
+if BP.VERSION:find("@", 1, true) then BP.VERSION = "dev" end
+
+---------------------------------------------------------------------------
+-- Settings
+---------------------------------------------------------------------------
+
+local DEFAULTS = {
+	effort = "medium",              -- low | medium | high
+	target = nil,                   -- nil = the character's level
+	minPct = 80,                    -- flag picks below this share of the slot's best
+	content = { quests = true, dungeons = true, raids = false, farming = true, crafting = true, vendors = true, pvp = false },
+	useWishLists = true,
+	specMode = "main",              -- main | both (every FLBiS spec line)
+	session = nil,                  -- hours to spend this session; nil = no limit
+	hideHave = false,
+}
+
+local function copyDefaults(dst, src)
+	for k, v in pairs(src) do
+		if type(v) == "table" then
+			if type(dst[k]) ~= "table" then dst[k] = {} end
+			copyDefaults(dst[k], v)
+		elseif dst[k] == nil then
+			dst[k] = v
+		end
+	end
+end
+
+function BP.Settings()
+	BiSPathChar = BiSPathChar or {}
+	copyDefaults(BiSPathChar, DEFAULTS)
+	BiSPathChar.pins = BiSPathChar.pins or {}   -- slotKey -> itemId
+	BiSPathChar.skips = BiSPathChar.skips or {} -- itemId -> true
+	return BiSPathChar
+end
+
+function BP.Account()
+	BiSPathDB = BiSPathDB or {}
+	BiSPathDB.window = BiSPathDB.window or {}
+	return BiSPathDB
+end
+
+BP.EFFORT_HOURS = { low = 1.5, medium = 5, high = math.huge }
+BP.EFFORTS = { "low", "medium", "high" }
+BP.EFFORT_LABEL = { low = "Low", medium = "Medium", high = "High" }
+BP.CONTENT = {
+	{ key = "quests", label = "Quests" },
+	{ key = "dungeons", label = "Dungeons" },
+	{ key = "raids", label = "Raids" },
+	{ key = "farming", label = "Farming" },
+	{ key = "crafting", label = "Crafting" },
+	{ key = "vendors", label = "Vendors" },
+	{ key = "pvp", label = "PvP" },
+}
+
+-- The character's current PvP rank: number (1 Private/Scout .. 14, 0 for
+-- none), its name, and the share of the way to the next rank (0..1).
+function BP.PvPRank()
+	local id = UnitPVPRank and UnitPVPRank("player") or 0
+	if not id or id < 5 then return 0, nil, 0 end
+	local name = GetPVPRankInfo and GetPVPRankInfo(id) or nil
+	local progress = GetPVPRankProgress and GetPVPRankProgress() or 0
+	return id - 4, name, progress or 0
+end
+
+-- Hours of honor to reach each rank from none: the Classic system's weekly
+-- standings make every rank past the first few much slower than the last
+-- (rank 13 is months of heavy play). Rough; Forever's own pace may differ.
+local PVP_HOURS = { [0] = 0, 2, 5, 10, 18, 30, 50, 80, 130, 200, 300, 450, 650, 900, 1200 }
+BP.PVP_HOURS = PVP_HOURS
+
+-- Seconds from the current rank (and its progress) to rank `need`.
+function BP.PvPSeconds(need)
+	local mine, _, progress = BP.PvPRank()
+	if mine >= need then return 300 end -- the trip to the vendor
+	local from = PVP_HOURS[mine] + (PVP_HOURS[mine + 1] - PVP_HOURS[mine]) * (progress or 0)
+	return math.max(300, (PVP_HOURS[math.min(need, 14)] - from) * 3600)
+end
+
+function BP.PvPPace(seconds)
+	local h = seconds / 3600
+	if h < 50 then return "days" elseif h < 250 then return "weeks" end
+	return "months"
+end
+
+function BP.TargetLevel()
+	local s = BP.Settings()
+	return s.target or UnitLevel("player") or 60
+end
+
+---------------------------------------------------------------------------
+-- Slots
+---------------------------------------------------------------------------
+
+BP.SLOTS = {
+	{ key = "head", label = "Head", inv = 1 },
+	{ key = "neck", label = "Neck", inv = 2 },
+	{ key = "shoulder", label = "Shoulder", inv = 3 },
+	{ key = "back", label = "Back", inv = 15 },
+	{ key = "chest", label = "Chest", inv = 5 },
+	{ key = "wrist", label = "Wrist", inv = 9 },
+	{ key = "hands", label = "Hands", inv = 10 },
+	{ key = "waist", label = "Waist", inv = 6 },
+	{ key = "legs", label = "Legs", inv = 7 },
+	{ key = "feet", label = "Feet", inv = 8 },
+	{ key = "finger1", label = "Ring", inv = 11, group = "finger" },
+	{ key = "finger2", label = "Ring", inv = 12, group = "finger" },
+	{ key = "trinket1", label = "Trinket", inv = 13, group = "trinket" },
+	{ key = "trinket2", label = "Trinket", inv = 14, group = "trinket" },
+	{ key = "mainhand", label = "Main hand", inv = 16 },
+	{ key = "offhand", label = "Off hand", inv = 17 },
+	{ key = "ranged", label = "Ranged", inv = 18 }, -- or the relic, for paladins, druids and shamans
+}
+
+-- Item inventory type -> scan group.
+BP.INV_GROUP = {
+	[1] = "head", [2] = "neck", [3] = "shoulder", [16] = "back", [5] = "chest", [20] = "chest",
+	[9] = "wrist", [10] = "hands", [6] = "waist", [7] = "legs", [8] = "feet",
+	[11] = "finger", [12] = "trinket",
+	[17] = "w2h", [13] = "w1h", [21] = "w1h", [22] = "woh", [14] = "shield", [23] = "held",
+	[15] = "ranged", [26] = "ranged", [25] = "ranged", [28] = "ranged",
+}
+
+-- Which scan groups fill the weapon slots, by Forever Leveling BiS's weapon setup.
+BP.SETUP_GROUPS = {
+	twohand = { mainhand = { "w2h" } },
+	dualwield = { mainhand = { "w1h" }, offhand = { "w1h", "woh" } },
+	shield = { mainhand = { "w1h" }, offhand = { "shield" } },
+	held = { mainhand = { "w1h" }, offhand = { "held" } },
+	onehand = { mainhand = { "w1h" } },
+}
+
+---------------------------------------------------------------------------
+-- Proficiency (Classic rules; Forever keeps them)
+---------------------------------------------------------------------------
+
+local function set(...) local t = {} for _, v in ipairs({ ... }) do t[v] = true end return t end
+
+-- Armor subclass worn as the class's own type: { at 40+, below 40 }.
+local ARMOR = {
+	WARRIOR = { 4, 3 }, PALADIN = { 4, 3 }, HUNTER = { 3, 2 }, SHAMAN = { 3, 2 },
+	ROGUE = { 2, 2 }, DRUID = { 2, 2 }, PRIEST = { 1, 1 }, MAGE = { 1, 1 }, WARLOCK = { 1, 1 },
+}
+local SHIELD = set("WARRIOR", "PALADIN", "SHAMAN")
+-- Weapon subclasses: 0 1H axe, 1 2H axe, 2 bow, 3 gun, 4 1H mace, 5 2H mace,
+-- 6 polearm, 7 1H sword, 8 2H sword, 10 staff, 13 fist, 15 dagger, 16 thrown,
+-- 18 crossbow, 19 wand.
+local WEAPONS = {
+	WARRIOR = set(0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 13, 15, 16, 18),
+	PALADIN = set(0, 1, 4, 5, 6, 7, 8),
+	HUNTER = set(0, 1, 2, 3, 6, 7, 8, 10, 13, 15, 16, 18),
+	ROGUE = set(2, 3, 4, 7, 13, 15, 16, 18),
+	PRIEST = set(4, 10, 15, 19),
+	SHAMAN = set(0, 1, 4, 5, 10, 13, 15),
+	MAGE = set(7, 10, 15, 19),
+	WARLOCK = set(7, 10, 15, 19),
+	DRUID = set(4, 5, 10, 13, 15),
+}
+local RANGED_SUB = set(2, 3, 16, 18, 19)
+-- Relics in the ranged slot: 7 libram, 8 idol, 9 totem.
+local RELIC = { PALADIN = 7, DRUID = 8, SHAMAN = 9 }
+local CLASS_BIT = { WARRIOR = 1, PALADIN = 2, HUNTER = 4, ROGUE = 8, PRIEST = 16, SHAMAN = 64, MAGE = 128, WARLOCK = 256, DRUID = 1024 }
+
+local function hasBit(mask, bit) return math.floor(mask / bit) % 2 == 1 end
+
+-- rec: a Polestar.ItemDB record. Returns true when the class can wear it as
+-- its own armor type (the default of Forever Leveling BiS's Armor type).
+function BP.Usable(rec, classFile, level)
+	if rec.allow and rec.allow > 0 and not hasBit(rec.allow, CLASS_BIT[classFile] or 0) then return false end
+	if rec.class == 4 then -- armor
+		if rec.inv == 28 then return RELIC[classFile] == rec.subclass end
+		if rec.subclass == 0 then return true end -- rings, necks, trinkets, held items
+		if rec.subclass == 6 then return SHIELD[classFile] or false end
+		if rec.inv == 16 then return rec.subclass == 1 end -- every cloak is cloth
+		local a = ARMOR[classFile]
+		if not a then return false end
+		return rec.subclass == ((level >= 40) and a[1] or a[2])
+	elseif rec.class == 2 then
+		local w = WEAPONS[classFile]
+		if not (w and w[rec.subclass]) then return false end
+		if rec.inv == 15 or rec.inv == 26 or rec.inv == 25 then return RANGED_SUB[rec.subclass] or false end
+		return true
+	end
+	return false
+end
+
+---------------------------------------------------------------------------
+-- Forever Leveling BiS
+---------------------------------------------------------------------------
+
+function BP.FLB()
+	local api = ForeverLevelingBiS_API
+	if api and (api.version or 1) >= 4 then return api end
+end
+
+-- The character's saved entry in Forever Leveling BiS (read only).
+local function flbChar()
+	local db, ch = ForeverLevelingBiSDB, ForeverLevelingBiSChar
+	if type(db) ~= "table" or type(db.chars) ~= "table" then return nil end
+	local key = type(ch) == "table" and ch.key
+	return key and db.chars[key] or nil
+end
+
+local function itemOf(entry)
+	if type(entry) == "number" then return entry end
+	if type(entry) == "table" then return tonumber(entry.id or entry[1]) end
+end
+
+-- Every item on any of the character's wish lists (and the account's).
+function BP.WishItems()
+	local out = {}
+	local c = flbChar()
+	local function addList(list)
+		if type(list) ~= "table" then return end
+		for _, e in ipairs(list) do
+			local id = itemOf(e)
+			if id then out[id] = true end
+		end
+	end
+	if c then
+		addList(c.wish)
+		for _, l in ipairs(type(c.wishLists) == "table" and c.wishLists or {}) do addList(l.items) end
+	end
+	local db = ForeverLevelingBiSDB
+	if type(db) == "table" then
+		for _, l in ipairs(type(db.wishLists) == "table" and db.wishLists or {}) do addList(l.items) end
+	end
+	return out
+end
+
+-- The character's Forever Leveling BiS blacklist: { item = {}, boss = {}, dungeon = {} }.
+function BP.Blacklist()
+	local c = flbChar()
+	local bl = c and type(c.blacklist) == "table" and c.blacklist or {}
+	return { item = bl.item or {}, boss = bl.boss or {}, dungeon = bl.dungeon or {} }
+end
+
+---------------------------------------------------------------------------
+-- Polestar
+---------------------------------------------------------------------------
+
+function BP.PS() return Polestar end
+
+-- Theme colour with a fallback to Polestar's Dusk scheme.
+local FALLBACK = {
+	bg = { 0.095, 0.115, 0.178, 0.97 }, panel = { 0.11, 0.133, 0.203, 0.98 }, panelAlt = { 0.139, 0.166, 0.249, 1 },
+	sidebar = { 0.072, 0.088, 0.14, 1 }, footer = { 0.08, 0.097, 0.151, 1 },
+	text = { 0.967, 0.974, 0.991, 1 }, textDim = { 0.765, 0.793, 0.868, 1 }, textMuted = { 0.606, 0.637, 0.726, 1 },
+	border = { 1, 1, 1, 0.1 }, accent = { 0.9, 0.73, 0.4, 1 }, onAccent = { 0.04, 0.05, 0.08, 1 },
+	success = { 0.42, 0.85, 0.6, 1 }, warning = { 0.98, 0.75, 0.3, 1 }, danger = { 0.96, 0.45, 0.45, 1 },
+	quest = { 1, 0.84, 0.45, 1 }, npc = { 0.58, 0.79, 1, 1 }, item = { 0.78, 0.68, 1, 1 }, place = { 0.96, 0.68, 0.52, 1 },
+}
+
+function BP.Color(name)
+	local T = Polestar and Polestar.Theme
+	if name == "accent" and T and T.Accent then
+		local ok, r, g, b = pcall(T.Accent)
+		if ok and r then return r, g, b, 1 end
+	end
+	if T and T.Palette then
+		local ok, pal = pcall(T.Palette)
+		if ok and type(pal) == "table" and pal[name] then
+			local c = pal[name]
+			return c[1], c[2], c[3], c[4] or 1
+		end
+	end
+	local c = FALLBACK[name] or FALLBACK.text
+	return c[1], c[2], c[3], c[4]
+end
+
+function BP.Hex(name)
+	local r, g, b = BP.Color(name)
+	return string.format("ff%02x%02x%02x", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
+end
+
+function BP.Font(fs, role)
+	local T = Polestar and Polestar.Theme
+	if T and T.Font and pcall(T.Font, fs, role) then return fs end
+	local sizes = { title = 15, heading = 13, body = 13, label = 12, note = 12, small = 11, caption = 11, display = 18, number = 12 }
+	fs:SetFont(STANDARD_TEXT_FONT, sizes[role] or 12, "")
+	return fs
+end
+
+function BP.Border(frame, r, g, b, a)
+	local T = Polestar and Polestar.Theme
+	if T and T.Border and pcall(T.Border, frame, r, g, b, a) then return end
+	if not frame.bpBorder then
+		frame.bpBorder = {}
+		for i = 1, 4 do frame.bpBorder[i] = frame:CreateTexture(nil, "BORDER") end
+		local e = frame.bpBorder
+		e[1]:SetPoint("TOPLEFT"); e[1]:SetPoint("TOPRIGHT"); e[1]:SetHeight(1)
+		e[2]:SetPoint("BOTTOMLEFT"); e[2]:SetPoint("BOTTOMRIGHT"); e[2]:SetHeight(1)
+		e[3]:SetPoint("TOPLEFT"); e[3]:SetPoint("BOTTOMLEFT"); e[3]:SetWidth(1)
+		e[4]:SetPoint("TOPRIGHT"); e[4]:SetPoint("BOTTOMRIGHT"); e[4]:SetWidth(1)
+	end
+	for _, t in ipairs(frame.bpBorder) do t:SetColorTexture(r, g, b, a) end
+end
+
+-- Does the character know this profession (its name in the client's words)?
+function BP.HasProfession(name)
+	if not (GetNumSkillLines and GetSkillLineInfo) then return true end
+	name = name:lower()
+	for i = 1, GetNumSkillLines() do
+		local skill, header = GetSkillLineInfo(i)
+		if not header and skill and skill:lower() == name then return true end
+	end
+	return false
+end
+
+-- The other faction's capitals (uiMap ids), for checks that do not trust an
+-- NPC's faction flag (Polestar's data marks some city vendors "AH").
+local CAPITALS = {
+	Alliance = { [1454] = "Orgrimmar", [1456] = "Thunder Bluff", [1458] = "Undercity" },
+	Horde = { [1453] = "Stormwind", [1455] = "Ironforge", [1457] = "Darnassus" },
+}
+function BP.EnemyCapitals() return CAPITALS[UnitFactionGroup("player") or ""] or {} end
+
+---------------------------------------------------------------------------
+-- Messages
+---------------------------------------------------------------------------
+
+function BP.Print(msg)
+	DEFAULT_CHAT_FRAME:AddMessage("|c" .. BP.Hex("accent") .. "BiS Path|r " .. tostring(msg))
+end
+
+local listeners = {}
+function BP.On(name, fn) listeners[name] = listeners[name] or {}; table.insert(listeners[name], fn) end
+function BP.Fire(name, ...)
+	for _, fn in ipairs(listeners[name] or {}) do
+		local ok, err = pcall(fn, ...)
+		if not ok then geterrorhandler()(err) end
+	end
+end
+
+local ev = CreateFrame("Frame")
+ev:RegisterEvent("ADDON_LOADED")
+ev:RegisterEvent("PLAYER_LOGIN")
+ev:SetScript("OnEvent", function(_, event, name)
+	if event == "ADDON_LOADED" and name == ADDON then
+		BP.Settings(); BP.Account()
+	elseif event == "PLAYER_LOGIN" then
+		BP.Fire("LOGIN")
+	end
+end)

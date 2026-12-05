@@ -1,0 +1,69 @@
+# How BiS Path works
+
+Where every number on the screen comes from, and which ones are estimates.
+
+## 1. Candidates
+
+Every item in **Polestar's Codex** (uncommon or better, not retired) that **Polestar's ItemDB**
+knows as gear your class wears at the target level: your armour type (Forever Leveling BiS's
+default), your weapons, relics for paladins, druids and shamans, and the slots your Forever
+Leveling BiS weapon setup fills. Items are first ranked roughly with Forever Leveling BiS's stat
+weights for the target level, only to keep the work small: the best few per slot and kind of
+content go on.
+
+## 2. Scores
+
+- **At your own level:** Forever Leveling BiS's own score (`ScoreItem`), exactly as its tooltips.
+- **At another target level:** Forever Leveling BiS's weights for that level (`GetWeights`) over
+  the item's stats. An estimate: no set bonuses, procs or weapon speed rules.
+- **Both specs:** a score per spec line; the item's score is its average share of each line's
+  best, so an item good for both wins.
+
+**% of best** is the item's share of the best item found for the slot from any source, including
+ones your choices leave out (raids while Raids is off, for example).
+
+**Gain** is Forever Leveling BiS's gain over what you wear (`GetGain`); with both specs, the gains
+that are upgrades, added. *have* means it is no upgrade for any spec.
+
+## 3. Sources and effort
+
+Polestar's Lookup gives each item's sources and an effort estimate in seconds: a quest's
+objectives and open prerequisites, a drop's expected kills or runs (40 minutes a dungeon run,
+2 hours a raid run), a craft's steps, a vendor's reputation grind. BiS Path then:
+
+- adds a run to a quest done inside a dungeon or raid;
+- drops world drops with no known chance (Polestar would assume 10%);
+- counts PvP rank gear from your current rank: hours that grow steeply with the rank (rank 13 from
+  nothing is about 900 hours), or a trip to the vendor when you hold the rank;
+- counts raid-only reputations (Zandalar, Brood of Nozdormu, Hydraxian) as raids;
+- drops every source for the other faction: by Polestar's faction, race and class checks, by the
+  NPC's faction, and by place (an NPC only in the other faction's capitals);
+- drops PvP rank gear unless PvP is on, and anything on your Forever Leveling BiS blacklist.
+
+**Effort** caps the time per item: Low about 1.5 hours, Medium about 5, High anything.
+
+## 4. Bundles
+
+Sources in the same dungeon, raid, or on the same mob share runs. Their time together is the
+expected number of runs until *every* item has dropped (the expected maximum of their waits),
+not the sum. After the first picks, an item whose own time is over the cap is picked when what it
+*adds* to runs already planned fits.
+
+## 5. Order and Tonight
+
+Picks are taken greedily by gain per hour of the time each adds (bundles counted once). With a
+session budget, only what fits it is planned for tonight; the rest shows as *Another day*.
+
+## 6. Picks
+
+Per slot: an item pinned there, else one on your Forever Leveling BiS wish lists, else the best
+score with a source your choices allow. Rings, trinkets and one-handers are not picked twice.
+
+## 7. The route and the checklist
+
+For each pick, **Polestar builds the guide** from the chosen source (`Lookup.BuildGuide`). BiS Path
+joins them in value order into one guide in its own tab, dropping a quest taken, finished or
+handed in twice, a profession trained twice, and repeated travel. The **Checklist** reads the same
+steps: materials (with reagents from Polestar's profession guides), reputations, professions,
+groups, priced by Polestar's Materials (your Auction House searches or Auctionator) and the
+Codex's vendor prices.

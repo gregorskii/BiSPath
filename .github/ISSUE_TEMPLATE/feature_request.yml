@@ -1,0 +1,20 @@
+name: Feature request
+description: An idea for BiS Path
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like it to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why, and how do you play today?
+  - type: checkboxes
+    id: overlap
+    attributes:
+      label: Not already in Polestar or Forever Leveling BiS
+      options:
+        - label: I checked that neither add-on already does this

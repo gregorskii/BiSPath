@@ -1,0 +1,105 @@
+-- Unit tests for BiS Path's pure logic. Run: luajit tests/unit_test.lua
+local here = (arg and arg[0] and arg[0]:match("^(.*)/tests/")) or "."
+local ENV = dofile(here .. "/tests/env.lua")
+local BP = ENV.load()
+
+local passed, failed = 0, 0
+local function test(name, fn)
+	local ok, err = pcall(fn)
+	if ok then passed = passed + 1 else failed = failed + 1; print("FAIL " .. name .. ": " .. tostring(err)) end
+end
+local function near(a, b, eps, what)
+	assert(math.abs(a - b) <= (eps or 1e-6), string.format("%s: expected %.4f, got %.4f", what or "value", b, a))
+end
+
+test("runs for one drop is 1/p", function()
+	near(BP.RunsForAll({ 0.1 }), 10, 1e-9, "p=0.1")
+	near(BP.RunsForAll({ 1 }), 1, 1e-9, "p=1")
+end)
+
+test("runs for two drops is the expected max, not the sum", function()
+	-- Two coin flips: E[max of two geometric(1/2)] = 8/3.
+	near(BP.RunsForAll({ 0.5, 0.5 }), 8 / 3, 1e-3, "two halves")
+	local two = BP.RunsForAll({ 0.12, 0.12 })
+	assert(two > 1 / 0.12 and two < 2 / 0.12, "between one drop's runs and the sum")
+end)
+
+test("bundled sources share their runs", function()
+	local a = { seconds = 2400 / 0.12, bundle = { key = "i:strat", runSec = 2400, p = 0.12, base = 0 } }
+	local b = { seconds = 2400 / 0.12, bundle = { key = "i:strat", runSec = 2400, p = 0.12, base = 0 } }
+	local q = { seconds = 3600, bundle = { key = "i:strat", runSec = 2400, p = 1, base = 1200 } }
+	local alone = a.seconds + b.seconds + q.seconds
+	local together = BP.TogetherSeconds({ a, b, q })
+	assert(together < alone * 0.8, "bundling saves time")
+	near(together, 1200 + 2400 * BP.RunsForAll({ 0.12, 0.12, 1 }), 1e-6, "formula")
+	-- Different places do not share.
+	local c = { seconds = 100, bundle = { key = "i:scholo", runSec = 2400, p = 1, base = 0 } }
+	near(BP.TogetherSeconds({ a, c }), a.seconds + 2400, 1e-6, "two places")
+end)
+
+test("effort tiers and text", function()
+	assert(BP.EffortTier(30 * 60) == "low")
+	assert(BP.EffortTier(3 * 3600) == "medium")
+	assert(BP.EffortTier(9 * 3600) == "high")
+	assert(BP.EffortText(20 * 60) == "~20 min")
+	assert(BP.EffortText(90 * 60) == "~1.5 h")
+end)
+
+test("who can wear what", function()
+	local cloth = { inv = 1, class = 4, subclass = 1 }
+	local leather = { inv = 1, class = 4, subclass = 2 }
+	local shield = { inv = 14, class = 4, subclass = 6 }
+	local wand = { inv = 26, class = 2, subclass = 19 }
+	local libram = { inv = 28, class = 4, subclass = 7 }
+	local cloak = { inv = 16, class = 4, subclass = 1 }
+	assert(BP.Usable(cloth, "PRIEST", 50) and not BP.Usable(leather, "PRIEST", 50))
+	assert(not BP.Usable(shield, "PRIEST", 50) and BP.Usable(shield, "PALADIN", 50))
+	assert(BP.Usable(wand, "MAGE", 50) and not BP.Usable(wand, "WARRIOR", 50))
+	assert(BP.Usable(libram, "PALADIN", 50) and not BP.Usable(libram, "DRUID", 50))
+	assert(BP.Usable(cloak, "WARRIOR", 50), "every class wears cloth cloaks")
+	-- Mail from 40: a level 39 hunter wears leather, a level 40 one mail.
+	local mail = { inv = 5, class = 4, subclass = 3 }
+	assert(not BP.Usable(mail, "HUNTER", 39) and BP.Usable(mail, "HUNTER", 40))
+	-- A class mask wins over the type.
+	assert(not BP.Usable({ inv = 1, class = 4, subclass = 1, allow = 128 }, "PRIEST", 50), "mage-only")
+end)
+
+test("PvP rank time counts from the current rank", function()
+	near(BP.PvPSeconds(13) / 3600, 900, 1e-6, "rank 13 from none")
+	assert(BP.PvPSeconds(0) == 300, "nothing needed: the trip to the vendor")
+	assert(BP.PvPPace(BP.PvPSeconds(13)) == "months")
+	assert(BP.PvPPace(BP.PvPSeconds(3)) == "days")
+end)
+
+test("route merge drops repeated goals", function()
+	local steps = {
+		{ goals = { { t = "accept", quest = 1 }, { t = "kill", quest = 1, oi = 1 } } },
+		{ goals = { { t = "accept", quest = 1 }, { t = "collect", item = 5 } } },
+		{ goals = { { t = "goto", map = 1, x = 10, y = 10 } } },
+		{ goals = { { t = "goto", map = 1, x = 10, y = 10 } } },
+		{ goals = { { t = "turnin", quest = 1 } } },
+		{ goals = { { t = "turnin", quest = 1 } } },
+	}
+	local out, dropped = BP.DedupeSteps(steps)
+	assert(#out == 4, "4 steps left, got " .. #out)
+	assert(dropped == 4, "4 drops, got " .. tostring(dropped))
+	assert(#out[2].goals == 1 and out[2].goals[1].t == "collect", "the second accept is gone")
+end)
+
+test("wish lists and blacklist come from FLBiS's saved data", function()
+	ForeverLevelingBiSDB.chars.Me.wishLists = { { items = { { id = 77 } } } }
+	ForeverLevelingBiSDB.wishLists = { { items = { 88 } } }
+	ForeverLevelingBiSDB.chars.Me.blacklist = { item = { [99] = true }, boss = { [5] = true } }
+	local w = BP.WishItems()
+	assert(w[1005] and w[77] and w[88], "every list, the account's too")
+	local bl = BP.Blacklist()
+	assert(bl.item[99] and bl.boss[5] and bl.dungeon, "blacklist kinds")
+end)
+
+test("the other faction's capitals", function()
+	local caps = BP.EnemyCapitals()
+	assert(caps[1454] == "Orgrimmar" and not caps[1453], "Alliance: Orgrimmar is hostile, Stormwind is not")
+end)
+
+print(string.format("unit tests: %d passed, %d failed", passed, failed))
+if failed > 0 then os.exit(1) end

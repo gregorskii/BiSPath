@@ -1,0 +1,32 @@
+name: Bug report
+description: Something in BiS Path does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Your settings (target level, effort, content, specs, tonight) and what you clicked.
+  - type: input
+    id: character
+    attributes:
+      label: Class, spec, race, faction and level
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions of BiS Path, Polestar and Forever Leveling BiS
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: "/bpath log output and any Lua error (BugSack)"
+      render: text

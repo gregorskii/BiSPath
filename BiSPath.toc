@@ -1,0 +1,19 @@
+## Interface: 16001
+## Title: BiS Path
+## Notes: Picks your best gear for a target level, effort and play style from Forever Leveling BiS's scores and Polestar's sources, then builds it as a Polestar route with a shopping list.
+## Author: gregorskii
+## Version: @project-version@
+## Dependencies: Polestar, ForeverLevelingBiS
+## SavedVariables: BiSPathDB
+## SavedVariablesPerCharacter: BiSPathChar
+## IconTexture: Interface\AddOns\BiSPath\media\icon
+## AddonCompartmentFunc: BiSPath_OnCompartmentClick
+## X-License: GPL-3.0-only
+## X-Website: https://github.com/gregorskii/BiSPath
+## Category: Polestar
+
+Core.lua
+Optimizer.lua
+Route.lua
+Checklist.lua
+UI.lua

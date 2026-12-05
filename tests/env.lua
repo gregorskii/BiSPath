@@ -1,0 +1,185 @@
+-- Stand-ins for the WoW client, Polestar and Forever Leveling BiS, shared by
+-- the tests. Fake data only: they check BiS Path's logic and wiring, not the
+-- games' data. dofile("tests/env.lua") returns load(), which loads the add-on
+-- in TOC order and returns its namespace's BP and the mock frames.
+
+local root = (arg and arg[0] and arg[0]:match("^(.*)/tests/")) or "."
+
+-- A frame/region that accepts any method.
+local function mock(name)
+	local o = { _name = name, _scripts = {}, _shown = true }
+	return setmetatable(o, { __index = function(t, k)
+		if type(k) ~= "string" or k:match("^[%l_]") then return nil end -- fields, not methods
+		if k == "SetScript" then return function(self, ev, fn) self._scripts[ev] = fn end end
+		if k == "GetScript" then return function(self, ev) return self._scripts[ev] end end
+		if k == "GetStringWidth" or k == "GetWidth" then return function() return 80 end end
+		if k == "GetHeight" or k == "GetStringHeight" then return function() return 14 end end
+		if k == "IsShown" then return function(self) return self._shown end end
+		if k == "Show" then return function(self) self._shown = true end end
+		if k == "Hide" then return function(self) self._shown = false end end
+		if k == "GetText" then return function(self) return self._text or "" end end
+		if k == "SetText" then return function(self, s) self._text = s end end
+		if k == "GetPoint" then return function() return "CENTER", nil, "CENTER", 0, 0 end end
+		if k == "GetVerticalScroll" then return function() return 0 end end
+		if k == "GetEffectiveScale" then return function() return 1 end end
+		if k:match("^Create") then return function() return mock(k) end end
+		return function() return nil end
+	end })
+end
+
+local frames = {}
+function CreateFrame(kind, name) local f = mock(kind); frames[#frames + 1] = f; if name then _G[name] = f end return f end
+UIParent = mock("UIParent")
+UISpecialFrames = {}
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) print("[chat] " .. m) end }
+STANDARD_TEXT_FONT = "font"
+GameTooltip = mock("GameTooltip")
+SlashCmdList = {}
+function tinsert(t, v) table.insert(t, v) end
+function wipe(t) for k in pairs(t) do t[k] = nil end return t end
+function geterrorhandler() return function(e) print("ERROR: " .. tostring(e)) end end
+function UnitClass() return "Priest", "PRIEST" end
+function UnitLevel() return 60 end
+function UnitFactionGroup() return "Alliance" end
+function GetTime() return os.clock() end
+function debugprofilestop() return os.clock() * 1000 end
+function GetCursorPosition() return 100, 100 end
+function IsModifiedClick() return false end
+LOCALIZED_CLASS_NAMES_MALE = { PRIEST = "Priest" }
+ITEM_QUALITY_COLORS = { [2] = { r = 0.1, g = 1, b = 0.1 }, [3] = { r = 0, g = 0.4, b = 1 }, [4] = { r = 0.6, g = 0.2, b = 1 } }
+C_Item = {
+	GetItemNameByID = function(id) return "Item" .. id end,
+	GetItemQualityByID = function() return 3 end,
+	GetItemIconByID = function() return 1 end,
+	RequestLoadItemDataByID = function() end,
+}
+
+-- Polestar stand-in.
+local items = {
+	[1001] = { inv = 1, req = 48, class = 4, subclass = 1, stats = { int = 15, spi = 10, sp = 12 } }, -- quest head
+	[1002] = { inv = 1, req = 58, class = 4, subclass = 1, stats = { int = 25, spi = 20, sp = 30 } }, -- raid head
+	[1003] = { inv = 1, req = 45, class = 4, subclass = 2, stats = { agi = 30 } },                    -- leather: not for priests
+	[1004] = { inv = 11, req = 50, class = 4, subclass = 0, stats = { int = 8, sp = 10 } },           -- ring, dungeon
+	[1005] = { inv = 11, req = 50, class = 4, subclass = 0, stats = { int = 6, sp = 6 } },            -- ring, quest
+	[1006] = { inv = 17, req = 50, class = 2, subclass = 10, stats = { int = 20, sp = 40, dps = 30 } }, -- staff, craft
+	[1008] = { inv = 2, req = 45, class = 4, subclass = 0, stats = { int = 30, sp = 30 } },          -- neck, Horde vendor
+	[1012] = { inv = 3, req = 58, class = 4, subclass = 1, stats = { int = 60, sp = 60 } },          -- shoulder, Alliance PvP rank 13
+	[1011] = { inv = 1, req = 58, class = 4, subclass = 1, stats = { int = 60, sp = 60 } },          -- head, PvP rank gear from an "AH" Orgrimmar vendor
+	[1009] = { inv = 9, req = 50, class = 4, subclass = 1, stats = { int = 20, sp = 20 } },          -- wrist, Strat drop 12% (too slow alone)
+	[1010] = { inv = 10, req = 50, class = 4, subclass = 1, stats = { int = 10, sp = 10 } },         -- hands, Strat quest
+	[1007] = { inv = 26, req = 49, class = 2, subclass = 19, stats = { sp = 5, dps = 40 } },          -- wand, farming
+}
+local codexItems = {
+	[1001] = { sources = { { type = "quest", quest = 501 } } },
+	[1002] = { sources = { { type = "drop", npc = 900, instance = "mc", chance = 15 } } },
+	[1003] = { sources = { { type = "quest", quest = 502 } } },
+	[1004] = { sources = { { type = "drop", npc = 901, instance = "strat", chance = 12 } } },
+	[1005] = { sources = { { type = "quest", quest = 503 } } },
+	[1006] = { sources = { { type = "craft", spell = 77, skillLine = 197 } } },
+	[1007] = { sources = { { type = "drop", npc = 902, chance = 2 } } },
+	[1008] = { sources = { { type = "vendor", npc = 903 } } },
+	[1012] = { sources = { { type = "vendor", npc = 906, cost = 102553 }, { type = "pvp", rank = 13, npc = 906 } } },
+	[1011] = { sources = { { type = "vendor", npc = 905, cost = 102553 }, { type = "pvp", rank = 13, npc = 905 } } },
+	[1009] = { sources = { { type = "drop", npc = 904, instance = "strat", chance = 12 } } },
+	[1010] = { sources = { { type = "quest", quest = 504 } } },
+}
+local instances = { mc = { key = "mc", kind = "raid", name = "Molten Core" }, strat = { key = "strat", kind = "dungeon", name = "Stratholme" } }
+local npcs = { [900] = { instance = "mc" }, [901] = { instance = "strat" }, [902] = { level = 52 }, [903] = { faction = "H" }, [904] = { instance = "strat" }, [905] = { faction = "AH", spawns = { { map = 1454, x = 56, y = 37 } } }, [906] = { faction = "AH", spawns = { { map = 1453, x = 75, y = 66 } } } }
+local quests = { [504] = { objectives = { { type = "kill", id = 904, count = 1 } } }, [501] = { objectives = { { type = "kill", id = 902, count = 5 } } }, [503] = { objectives = { { type = "kill", id = 901, count = 1 } } } }
+
+Polestar = {
+	Codex = {
+		Load = function() return true end,
+		Each = function(kind, fn) for id in pairs(codexItems) do fn(id, "x", 3, nil) end end,
+		Item = function(id) return codexItems[id] end,
+		Npc = function(id) return npcs[id] end,
+		Instance = function(k) return instances[k] end,
+		Quest = function(id) return quests[id] end,
+		Name = function(_, id) return "Item" .. id end,
+	},
+	ItemDB = { Load = function() return true end, IsLoaded = function() return true end, Get = function(id) return items[id] end },
+	Lookup = {
+		Sources = function(kind, id)
+			local rows = {}
+			for _, s in ipairs(codexItems[id].sources) do
+				local effort = ({ pvp = 3600 * 40, vendor = 60, quest = 1200, drop = s.instance == "mc" and 7200 * 6 or (s.instance and 2400 * 8 or 3600 * 3), craft = 1800 })[s.type]
+				rows[#rows + 1] = { type = s.type, src = s, available = true, effort = effort, label = "Src" .. id, zone = "Somewhere", chance = s.chance, instance = s.instance }
+			end
+			return rows
+		end,
+		ChainProgress = function(q) return { quests = { { id = 1, title = "First", state = "done" }, { id = q, title = "Reward quest", state = "open" } }, step = 2, total = 2 } end,
+		QuestEnd = function() return { name = "Giver", spawn = { map = 1453, x = 50, y = 50 } } end,
+		PlayerInfo = function() return { code = "A", race = "NightElf", class = "PRIEST", level = 50 } end,
+		RegisterPlanner = function(kind, fn) Polestar._planner = fn end,
+		Guide = function(kind, id)
+			local d = Polestar.Lookup.BuildGuide(kind, id)
+			Polestar.RegisterGuide(d)
+			print("OpenTab " .. d.id .. " (new tab, active tab kept)")
+			return d.id
+		end,
+		BuildGuide = function(kind, id, row)
+			if kind == "bispath" then local d = Polestar._planner(id); d.id = "lookup/bispath/1"; return d end
+			local goals = { { t = "accept", quest = 1 }, { t = "collect", item = 2001, itemName = "Raw Winter Squid", count = 10 }, { t = "collect", item = id, rewardOf = 1 } }
+			if id == 1006 then goals = { { t = "train", skill = "Tailoring", rank = "Artisan" }, { t = "skill", skill = "Tailoring", level = 225 }, { t = "craft", item = id, spell = 77, count = 1 } } end
+			if id == 1007 then goals = { { t = "rep", faction = 529, factionName = "Argent Dawn", standing = 5 }, { t = "buy", item = id, count = 1 } } end
+			return { steps = { { title = "Get " .. id, goals = goals } } }
+		end,
+	},
+	Materials = { Price = function(item, n) return item == 2001 and 150 * n or nil end, Have = function(item) return item == 2001 and 4 or 0 end },
+	Guides = {
+		List = function() return { { id = "tailoring" } } end,
+		Get = function() return { kind = "profession" } end,
+		ReadSteps = function() return { { goals = { { t = "craft", spell = 77, item = 1006, reagents = { { item = 2002, itemName = "Runecloth", count = 6 } } } } } } end,
+	},
+	RegisterGuide = function(g) print("RegisterGuide " .. g.id .. " steps=" .. #g.steps) return true end,
+	Nav = { API = { Navigate = function(owner, map, x, y, title) print("Navigate", owner, map, x, y, title) return true end } },
+	PlayerPoint = function() return { map = 1453, x = 1, y = 1 } end,
+	Engine = { SetGuide = function(id) error("SetGuide would replace the active tab") end },
+	Theme = nil, -- exercise the fallbacks
+}
+
+-- Forever Leveling BiS stand-in.
+ForeverLevelingBiS_API = {
+	version = 5,
+	GetSpec = function() return "holy", "twohand", "PRIEST" end,
+	GetWeights = function() return { int = 0.7, spi = 0.65, splpwr = 1, splheal = 1, critPct = 5, rangedDps = 0.5 } end,
+	ScoreItem = function(id, off, line)
+		local r = items[id]; local s = 0
+		for k, v in pairs(r.stats) do s = s + v end
+		if line == 2 then s = s + (r.stats.sp or 0) end -- shadow likes spell power more
+		return s, false
+	end,
+	GetGain = function(id, line) if id == 1005 then return -1 end return line == 2 and 1.5 or 3.5 end,
+	GetSpecLines = function() return { { spec = "holy", setup = "twohand" }, { spec = "shadow", setup = "twohand" } } end,
+}
+ForeverLevelingBiSChar = { key = "Me" }
+ForeverLevelingBiSDB = { chars = { Me = { wish = { { 1005 } }, blacklist = { item = {} } } } }
+
+
+local ENV = {}
+function ENV.load()
+	local ns = {}
+	for _, f in ipairs({ "Core.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "UI.lua" }) do
+		local chunk = assert(loadfile(root .. "/" .. f))
+		chunk("BiSPath", ns)
+	end
+	for _, f in ipairs(frames) do
+		local h = f._scripts.OnEvent
+		if h then h(f, "ADDON_LOADED", "BiSPath"); h(f, "PLAYER_LOGIN") end
+	end
+	return ns.BP, frames
+end
+function ENV.drive(BP)
+	BP.RunOptimize()
+	for _ = 1, 10000 do
+		local busy = false
+		for _, f in ipairs(frames) do
+			local u = f._scripts.OnUpdate
+			if u then busy = true; u(f, 0.016) end
+		end
+		if not busy then break end
+	end
+	return BP.LastPlan
+end
+ENV.items, ENV.codexItems = items, codexItems
+return ENV

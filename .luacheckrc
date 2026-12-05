@@ -1,0 +1,26 @@
+-- luacheck: the add-on and its tests. WoW addons run Lua 5.1.
+std = "lua51"
+max_line_length = false
+unused_args = false
+self = false
+
+files["tests/"] = { std = "+lua51c", globals = { "*" }, ignore = { "1", "2", "4" } }
+
+-- What BiS Path defines.
+globals = {
+	"BiSPath", "BiSPathDB", "BiSPathChar", "BiSPath_OnCompartmentClick",
+	"SLASH_BISPATH1", "SLASH_BISPATH2", "SlashCmdList",
+}
+
+-- What it reads: the WoW client, Polestar and Forever Leveling BiS.
+read_globals = {
+	"Polestar", "ForeverLevelingBiS_API", "ForeverLevelingBiSDB", "ForeverLevelingBiSChar", "Auctionator",
+	"C_AddOns", "C_Item", "C_Map", "C_Timer", "Item",
+	"ChatEdit_InsertLink", "CreateColor", "CreateFrame", "date", "debugprofilestop", "DEFAULT_CHAT_FRAME",
+	"GameTooltip", "GetAddOnMetadata", "GetCoinTextureString", "GetCursorPosition", "geterrorhandler",
+	"GetFactionInfoByID", "GetItemCount", "GetItemIcon", "GetItemInfo", "GetMoneyString", "GetNumSkillLines",
+	"GetPVPRankInfo", "GetPVPRankProgress", "GetSkillLineInfo", "GetTime", "InCombatLockdown", "IsModifiedClick",
+	"ITEM_QUALITY_COLORS", "LOCALIZED_CLASS_NAMES_MALE", "STANDARD_TEXT_FONT", "tinsert", "UIParent",
+	"UISpecialFrames", "UnitClass", "UnitFactionGroup", "UnitLevel", "UnitPVPRank", "wipe",
+	_G = { other_fields = true },
+}

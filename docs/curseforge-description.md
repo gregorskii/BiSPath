@@ -1,0 +1,33 @@
+# BiS Path
+
+**Your best gear for the time you have, as a route you can follow.**
+
+Forever Leveling BiS knows which gear is best for your class, spec and level. Polestar knows where
+everything comes from and how to get you there. BiS Path joins them: choose a target level, an
+effort level and what you like to do, press **Optimize**, and get the best item per slot, one
+Polestar route to collect them, and a shopping list for the trip.
+
+**Requires** Polestar and Forever Leveling BiS. BiS Path adds to them; it does not replace either.
+
+## Features
+
+- **Optimize for how you play:** target level (or Pre-BiS 60), Low / Medium / High effort, and the
+  content you want: quests, dungeons, raids, farming, crafting, vendors, PvP.
+- **Both specs:** prefers items good for every spec line you set up in Forever Leveling BiS.
+- **Gain per hour and "Tonight":** the best use of 1, 2 or 4 hours.
+- **Bundled runs:** items from one dungeon or mob share their runs.
+- **One Polestar route** in its own tab, in value order, without repeated quests.
+- **Details and directions:** quest chain progress, the next quest giver, drop chances, vendors,
+  and *Take me there* with Polestar's arrow.
+- **Shopping list:** Auction House, vendors and what drops along the way, ticked off from your
+  bags, bank and mail, with Polestar's prices and Auctionator support.
+- **Your faction only**, your wish lists first, your blacklist respected.
+
+## Commands
+
+`/bpath` opens the window, `/bpath go` optimizes, `/bpath list` opens the shopping list.
+
+## Source and issues
+
+https://github.com/gregorskii/BiSPath (GPL-3.0). Not affiliated with Polestar or Forever Leveling
+BiS.
