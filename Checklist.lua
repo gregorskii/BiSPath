@@ -8,7 +8,7 @@
 -- BP.Checklist(plan) -> data (cached per plan)
 -- BP.GuideDef(id, row) -> Polestar's guide def for one pick (shared with Route.lua)
 
-local ADDON, ns = ...
+local _, ns = ...
 local BP = ns.BP
 
 local function codex() return Polestar and Polestar.Codex end
@@ -159,8 +159,10 @@ function BP.Checklist(plan)
 						entry.group = true
 					end
 					local objKey = g.quest and g.oi and (g.quest .. "." .. g.oi)
-					if objKey and seenObjective[objKey] then
-						-- the same quest objective for another pick of the chain: counted once
+					-- The same quest objective for another pick of the chain is counted once.
+					local repeated = objKey and seenObjective[objKey]
+					if repeated then
+						entry.repeats = (entry.repeats or 0) + 1
 					elseif g.t == "collect" and g.item and g.item ~= id and not g.rewardOf then
 						if objKey then seenObjective[objKey] = true end
 						material(g.item, g.itemName, g.count, "quest")

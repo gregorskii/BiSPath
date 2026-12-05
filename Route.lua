@@ -5,7 +5,7 @@
 -- getting an item is worked out here: quest chains, prerequisites, drops,
 -- crafts and the arrow are Polestar's.
 
-local ADDON, ns = ...
+local _, ns = ...
 local BP = ns.BP
 
 -- Safety net: a route step in the other faction's capital.
