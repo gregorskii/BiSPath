@@ -1085,12 +1085,12 @@ local function syncControls()
 		controls.moreSummary:SetText("")
 	else
 		local bits = {}
-		bits[#bits + 1] = "Tonight: " .. (s.session and (s.session .. " h") or "any")
-		bits[#bits + 1] = "Gold: " .. ((s.goldBudget == 0 and "none") or (s.goldBudget and (s.goldBudget .. "g")) or "any")
-		if s.useWishLists then bits[#bits + 1] = "wish lists" end
-		if s.hideHave then bits[#bits + 1] = "only upgrades" end
-		if s.preferIlvl then bits[#bits + 1] = "item level" end
-		controls.moreSummary:SetText(table.concat(bits, "  ·  "))
+		bits[#bits + 1] = s.session and (s.session .. " h") or "any time"
+		bits[#bits + 1] = (s.goldBudget == 0 and "no gold") or (s.goldBudget and (s.goldBudget .. "g")) or "any gold"
+		if s.useWishLists then bits[#bits + 1] = "wishes" end
+		if s.hideHave then bits[#bits + 1] = "upgrades" end
+		if s.preferIlvl then bits[#bits + 1] = "ilvl" end
+		controls.moreSummary:SetText(table.concat(bits, " · "))
 	end
 	-- The spec pills follow the player's FLBiS spec lines.
 	local specLines = BP.SpecLines()
@@ -1471,6 +1471,9 @@ local function build()
 	controls.clear = pill(card, "Clear plan", function() BP.ClearPlan() end, 96)
 	controls.clear:SetHeight(28)
 	controls.clear:SetPoint("RIGHT", controls.go, "LEFT", -8, 0)
+	-- The summary stops before the buttons (it is cut short with "..." if need be).
+	controls.moreSummary:SetPoint("RIGHT", controls.clear, "LEFT", -12, 0)
+	controls.moreSummary:SetWordWrap(false)
 	controls.clear.tooltip = function(tt)
 		tt:AddLine("Clear plan")
 		tt:AddLine("Removes the current plan and its Polestar route. Your settings stay. The menu (top right) resets the window or everything.", 0.7, 0.7, 0.7, true)
