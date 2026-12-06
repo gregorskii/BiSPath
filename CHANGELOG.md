@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.0-alpha] - 2026-12-05
+
 ### Added
 
 - Picks Polestar can't build a guide for get basic steps in the route (each stage's pick-up and
@@ -16,12 +18,13 @@ All notable changes to BiS Path. The format follows
 - The tracker: a small Polestar-style window with the pick you're after, what to do now, *Take me
   there*, and the next picks ticked off as you get them; collapses to one bar, remembers where you
   put it; "Got <item> · N picks left" in chat. `/bpath tracker` or the menu shows and hides it.
+- Order: plan by best value (gain per hour), fastest first, or biggest gain first (More
+  options).
 
 ### Fixed
 
 - The plan's order counts getting there, from where you are and from pick to pick: Optimize on
   your way somewhere no longer sends you across the world first.
-- Order: plan by best value (gain per hour), fastest first, or biggest gain first (More options).
 - A route step Polestar can't place (no arrow) no longer comes first: it goes after every placed one.
 - Optimize rebuilds a route you already built, so Polestar never shows the old one.
 - The tracker follows the pick you choose: click one in its list to do it now (right-click for its
