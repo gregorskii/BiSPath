@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.3-alpha] - 2026-12-06
+
 ### Added
 - Compare Low, Medium and High before you choose: cards above the plan show
   what each effort would take (picks, time with shared runs counted once,
