@@ -1085,7 +1085,8 @@ local function syncControls()
 	-- More options: shown or folded, with what is set while folded.
 	local open = s.showMore and true or false
 	for _, w in ipairs(controls.advanced) do w:SetShown(open) end
-	controls.card:SetHeight(open and 234 or 158)
+	controls.card:SetHeight(open and 272 or 158)
+	for k, b in pairs(controls.order) do b:SetOn((s.order or "value") == k) end
 	controls.more.label:SetText(open and "Fewer options" or "More options")
 	controls.more:SetWidth(controls.more.label:GetStringWidth() + 6)
 	if open then
@@ -1097,6 +1098,7 @@ local function syncControls()
 		if s.useWishLists then bits[#bits + 1] = "wishes" end
 		if s.hideHave then bits[#bits + 1] = "upgrades" end
 		if s.preferIlvl then bits[#bits + 1] = "ilvl" end
+		if s.order == "fastest" then bits[#bits + 1] = "fastest first" elseif s.order == "impact" then bits[#bits + 1] = "biggest first" end
 		controls.moreSummary:SetText(table.concat(bits, " · "))
 	end
 	-- The spec pills follow the player's FLBiS spec lines.
@@ -1428,10 +1430,26 @@ local function build()
 	controls.moreSummary:SetPoint("LEFT", controls.more, "RIGHT", 12, 0)
 	controls.advanced = {}
 
+	local c9 = caption(card, "Order")
+	c9:SetPoint("TOPLEFT", LABEL_X, -208)
+	controls.advanced[#controls.advanced + 1] = c9
+	controls.order = {}
+	local prevO
+	for _, o in ipairs({ { "value", "Best value", "Most gain per hour: the default. A big upgrade can come first even if it takes a while." },
+		{ "fastest", "Fastest", "The quickest picks first, counting the trip from where you are: upgrades early and often." },
+		{ "impact", "Biggest gain", "The largest upgrades first, however long they take." } }) do
+		local b = pill(card, o[2], function() s.order = o[1]; syncControls() end)
+		if prevO then b:SetPoint("LEFT", prevO, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -212) end
+		b.tooltip = function(tt) tt:AddLine("Order: " .. o[2]); tt:AddLine(o[3], 0.7, 0.7, 0.7, true) end
+		controls.order[o[1]] = b
+		controls.advanced[#controls.advanced + 1] = b
+		prevO = b
+	end
+
 	local c4 = caption(card, "Preferences")
-	c4:SetPoint("TOPLEFT", LABEL_X, -208)
+	c4:SetPoint("TOPLEFT", LABEL_X, -246)
 	controls.wish = pill(card, "Use FLBiS wish lists", function() s.useWishLists = not s.useWishLists; syncControls() end)
-	controls.wish:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -212)
+	controls.wish:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -250)
 	controls.hide = pill(card, "Only show upgrades", function() s.hideHave = not s.hideHave; syncControls(); Refresh() end)
 	controls.hide:SetPoint("LEFT", controls.wish, "RIGHT", 6, 0)
 	for _, w in ipairs({ c4, controls.wish, controls.hide }) do controls.advanced[#controls.advanced + 1] = w end

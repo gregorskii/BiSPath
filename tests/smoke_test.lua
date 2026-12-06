@@ -250,4 +250,17 @@ print("ilvl ok")
 local basic = BP.BasicQuestSteps(503)
 assert(basic and #basic >= 1 and basic[1].bpFallback and basic[#basic].goals[1].t == "accept", "basic quest steps")
 print("basic ok")
+-- Order: fastest puts the quickest pick first; biggest gain the largest.
+local function first(p) for _, e in ipairs(p.slots) do if e.order == 1 then return e end end end
+S.order = "fastest"
+local fp2 = ENV.drive(BP)
+local f1 = first(fp2)
+-- The first pick is the quickest on its own (later ones may add less: they share runs).
+for _, e in ipairs(fp2.slots) do if e.order then assert(e.src.seconds >= f1.src.seconds - 1, "fastest first") end end
+S.order = "impact"
+local ip = ENV.drive(BP)
+local i1 = first(ip)
+for _, e in ipairs(ip.slots) do if e.order then assert((e.value or 0) <= (i1.value or 0) + 1e-6, "biggest gain first") end end
+S.order = "value"
+print("order ok")
 print("harness ok")

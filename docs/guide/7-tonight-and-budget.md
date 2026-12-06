@@ -18,6 +18,18 @@ staff, gloves.*
 
 The number on each row (#1, #2, …) is this order, and the Polestar route follows it.
 
+## Choosing the order
+
+Under **More options**, **Order** changes the first rule:
+
+| Order | Takes first |
+|---|---|
+| **Best value** (default) | the most gain per hour |
+| **Fastest** | the pick that adds the least time (getting there included): upgrades early and often |
+| **Biggest gain** | the largest upgrade, however long it takes |
+
+Your time tonight and gold limits apply the same way to all three, and shared runs still count once.
+
 ## Tonight
 
 **Pick 1, 2 or 4 hours** and it plans only what fits. Picks are added in value order while there is

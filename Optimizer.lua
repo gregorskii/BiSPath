@@ -1121,7 +1121,12 @@ local function run(progress)
 			local trip = (BP.Travel and pos and placeOf(en)) and BP.Travel(pos, placeOf(en)) or 0
 			local added = math.max(300, BP.TogetherSeconds(list) - base + trip)
 			local fits = (not budget or used + added <= budget) and (not goldBudget or spent + (en.src.gold or 0) <= goldBudget)
-			local ratio = (en.value or 0) / added
+			-- The order you chose: most gain per hour, the quickest first, or the
+			-- biggest gain first (ties: the quicker).
+			local ratio
+			if s.order == "fastest" then ratio = -added + (en.value or 0) * 1e-6
+			elseif s.order == "impact" then ratio = (en.value or 0) - added * 1e-9
+			else ratio = (en.value or 0) / added end
 			if fits and (not bestRatio or ratio > bestRatio) then bestI, bestRatio, bestAdded = i, ratio, added end
 		end
 		if not bestI then break end
@@ -1140,6 +1145,7 @@ local function run(progress)
 	end
 	plan.session, plan.sessionSeconds, plan.sessionValue, plan.sessionCount = s.session, used, value, picked
 	plan.goldBudget, plan.goldSpent, plan.noGold = goldBudget, spent, noGold
+	plan.order = s.order or "value"
 	plan.limited = (budget ~= nil) or (goldBudget ~= nil)
 	-- What every planned pick costs, for the footer (all of them, not only tonight's).
 	plan.goldAll = 0
@@ -1172,7 +1178,7 @@ local function candData(c)
 end
 
 local PLAN_FIELDS = { "target", "effort", "spec", "setup", "classFile", "exact", "specMode", "session", "sessionSeconds", "sessionValue",
-	"sessionCount", "goldBudget", "goldSpent", "noGold", "limited", "goldAll", "seconds", "alone" }
+	"sessionCount", "goldBudget", "goldSpent", "noGold", "limited", "goldAll", "seconds", "alone", "order" }
 
 function BP.SavePlan(plan)
 	if not plan then BP.Settings().plan = nil return end

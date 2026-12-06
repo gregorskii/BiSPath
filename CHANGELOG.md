@@ -21,6 +21,7 @@ All notable changes to BiS Path. The format follows
 
 - The plan's order counts getting there, from where you are and from pick to pick: Optimize on
   your way somewhere no longer sends you across the world first.
+- Order: plan by best value (gain per hour), fastest first, or biggest gain first (More options).
 - A route step Polestar can't place (no arrow) no longer comes first: it goes after every placed one.
 - Optimize rebuilds a route you already built, so Polestar never shows the old one.
 - The tracker follows the pick you choose: click one in its list to do it now (right-click for its
