@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.2-alpha] - 2026-12-06
+
 ### Added
 
 - A Settings tab: the tracker's lists, the tracker in combat and raids (Show, Fade, Hide), Full or
