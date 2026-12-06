@@ -183,6 +183,27 @@ local function isPvpItem(itemId)
 	return false
 end
 
+-- NPCs who are only there during an event: the Darkmoon Faire (its vendors
+-- stand on the Faire grounds of Elwynn Forest and Mulgore in its week only)
+-- and the holidays. Polestar's data has no event flag, but their titles say it
+-- ("Darkmoon Faire Exotic Goods"): a source behind one is never planned.
+local EVENT_TITLES = {
+	"darkmoon faire", "lunar festival", "love is in the air", "noblegarden", "children's week",
+	"midsummer", "brewfest", "hallow's end", "harvest festival", "pilgrim", "winter veil", "feast of winter veil",
+}
+local function eventNpc(npcId)
+	local C = codex()
+	local npc = npcId and C and C.Npc(npcId)
+	local title = npc and npc.subName
+	if type(title) ~= "string" then return false end
+	title = title:lower()
+	for _, word in ipairs(EVENT_TITLES) do
+		if title:find(word, 1, true) then return true end
+	end
+	return false
+end
+BP.EventNpc = eventNpc
+
 local BLOCKS = { faction = true, race = true, class = true }
 local function rowFitsCharacter(row, p)
 	local src = row.src or {}
@@ -222,6 +243,17 @@ local function judgeRow(row, target, bl, itemId, p)
 	end
 	if row.available == false and not OK_WHY[row.why] then return nil end
 	if not rowFitsCharacter(row, p) then return nil end
+	if row.src and row.src.npc and eventNpc(row.src.npc) then return nil end
+	if row.type == "quest" and row.src and row.src.quest then
+		local C = codex()
+		local q = C and C.Quest(row.src.quest)
+		local starts = q and type(q.start) == "table" and q.start.npc
+		if type(starts) == "table" and #starts > 0 then
+			local everyday = false
+			for _, id in ipairs(starts) do if not eventNpc(id) then everyday = true; break end end
+			if not everyday then return nil end
+		end
+	end
 	if row.why == "level" and target <= (UnitLevel("player") or 1) then return nil end
 	local src = row.src or {}
 	if src.npc and bl.boss[src.npc] then return nil end

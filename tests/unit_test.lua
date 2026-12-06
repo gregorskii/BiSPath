@@ -101,5 +101,10 @@ test("the other faction's capitals", function()
 	assert(caps[1454] == "Orgrimmar" and not caps[1453], "Alliance: Orgrimmar is hostile, Stormwind is not")
 end)
 
+test("event NPCs are recognised by their title", function()
+	assert(BP.EventNpc(907), "Darkmoon Faire Exotic Goods")
+	assert(not BP.EventNpc(905), "an everyday quartermaster")
+end)
+
 print(string.format("unit tests: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

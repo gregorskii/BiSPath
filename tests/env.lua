@@ -65,6 +65,7 @@ local items = {
 	[1008] = { inv = 2, req = 45, class = 4, subclass = 0, stats = { int = 30, sp = 30 } },          -- neck, Horde vendor
 	[1012] = { inv = 3, req = 58, class = 4, subclass = 1, stats = { int = 60, sp = 60 } },          -- shoulder, Alliance PvP rank 13
 	[1011] = { inv = 1, req = 58, class = 4, subclass = 1, stats = { int = 60, sp = 60 } },          -- head, PvP rank gear from an "AH" Orgrimmar vendor
+	[1013] = { inv = 2, req = 40, class = 4, subclass = 0, stats = { int = 90, sp = 90 } },          -- neck, a Darkmoon Faire vendor's
 	[1009] = { inv = 9, req = 50, class = 4, subclass = 1, stats = { int = 20, sp = 20 } },          -- wrist, Strat drop 12% (too slow alone)
 	[1010] = { inv = 10, req = 50, class = 4, subclass = 1, stats = { int = 10, sp = 10 } },         -- hands, Strat quest
 	[1007] = { inv = 26, req = 49, class = 2, subclass = 19, stats = { sp = 5, dps = 40 } },          -- wand, farming
@@ -80,11 +81,12 @@ local codexItems = {
 	[1008] = { sources = { { type = "vendor", npc = 903 } } },
 	[1012] = { sources = { { type = "vendor", npc = 906, cost = 102553 }, { type = "pvp", rank = 13, npc = 906 } } },
 	[1011] = { sources = { { type = "vendor", npc = 905, cost = 102553 }, { type = "pvp", rank = 13, npc = 905 } } },
+	[1013] = { sources = { { type = "vendor", npc = 907, cost = 50000 } } },
 	[1009] = { sources = { { type = "drop", npc = 904, instance = "strat", chance = 12 } } },
 	[1010] = { sources = { { type = "quest", quest = 504 } } },
 }
 local instances = { mc = { key = "mc", kind = "raid", name = "Molten Core" }, strat = { key = "strat", kind = "dungeon", name = "Stratholme" } }
-local npcs = { [900] = { instance = "mc" }, [901] = { instance = "strat" }, [902] = { level = 52 }, [903] = { faction = "H" }, [904] = { instance = "strat" }, [905] = { faction = "AH", spawns = { { map = 1454, x = 56, y = 37 } } }, [906] = { faction = "AH", spawns = { { map = 1453, x = 75, y = 66 } } } }
+local npcs = { [900] = { instance = "mc" }, [901] = { instance = "strat" }, [902] = { level = 52 }, [903] = { faction = "H" }, [904] = { instance = "strat" }, [905] = { faction = "AH", spawns = { { map = 1454, x = 56, y = 37 } } }, [906] = { faction = "AH", spawns = { { map = 1453, x = 75, y = 66 } } }, [907] = { subName = "Darkmoon Faire Exotic Goods", spawns = { { map = 1429, x = 41, y = 70 } } } }
 local quests = { [504] = { objectives = { { type = "kill", id = 904, count = 1 } } }, [501] = { objectives = { { type = "kill", id = 902, count = 5 } } }, [503] = { objectives = { { type = "kill", id = 901, count = 1 } } } }
 
 Polestar = {

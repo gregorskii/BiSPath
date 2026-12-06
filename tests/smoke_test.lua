@@ -45,6 +45,7 @@ print("money vendor/ah/unpriced", cl.money.vendor, cl.money.ah, cl.money.unprice
 for _, e in ipairs(plan.slots) do
 	assert(not (e.pick and e.pick.id == 1008 and e.pick.src), "Horde vendor item was offered")
 	assert(not (e.pick and e.pick.id == 1011), "PvP rank gear from an Orgrimmar vendor was offered")
+	assert(not (e.pick and e.pick.id == 1013 and e.pick.src), "a Darkmoon Faire vendor's item was planned")
 end
 local wrist
 for _, e in ipairs(plan.slots) do if e.slot.key == "wrist" then wrist = e end end
