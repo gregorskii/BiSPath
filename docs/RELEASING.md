@@ -12,7 +12,7 @@
    - Relations: **Required dependency** on Polestar and on Forever Leveling BiS
    - Changelog: the version's section from `CHANGELOG.md`
    - Images: `docs/media/icon-400.png` as the avatar, and the screenshots in
-     `docs/media/screenshots/` for the gallery (start, plan, tracker, checklist, polestar-route)
+     `docs/media/screenshots/` for the gallery (plan, start, options, pick-menu, polestar-route, checklist, checklist-groups, tracker)
 
 `tools/package.sh X.Y.Z` builds the same zip locally into `dist/`.
 

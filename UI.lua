@@ -797,8 +797,11 @@ end
 
 local function buildFlyout()
 	flyout = CreateFrame("Frame", "BiSPathDetails", frame)
-	flyout:SetSize(340, H)
+	flyout:SetWidth(BP.Account().detailsWidth or 340)
 	flyout:SetPoint("TOPLEFT", frame, "TOPRIGHT", 6, 0)
+	flyout:SetPoint("BOTTOMLEFT", frame, "BOTTOMRIGHT", 6, 0) -- as tall as the window
+	BP.MakeResizable(flyout, 300, 200, 700, 1400, function(w) BP.Account().detailsWidth = math.floor(w + 0.5) end)
+	flyout:SetScript("OnSizeChanged", function(self) if self:IsShown() and self.entry then showDetails(self.entry) end end)
 	flyout:EnableMouse(true)
 	local bg = tex(flyout, "BACKGROUND", "bg")
 	bg:SetAllPoints()
@@ -1201,7 +1204,17 @@ end
 
 local function build()
 	frame = CreateFrame("Frame", "BiSPathFrame", UIParent)
-	frame:SetSize(W, H)
+	local saved = BP.Account().window
+	frame:SetSize(saved.w or W, saved.h or H)
+	-- Resizable: wider or taller from the corner grip (not smaller than the controls need).
+	BP.MakeResizable(frame, W, 560, 1400, 1400, function(w, h)
+		local win = BP.Account().window
+		win.w, win.h = math.floor(w + 0.5), math.floor(h + 0.5)
+	end)
+	frame:SetScript("OnSizeChanged", function()
+		if pages.guide and pages.guide:IsShown() then renderGuide(pages.guide) end
+		if pages.plan and pages.plan.scroll then pages.plan.scroll:UpdateThumb() end
+	end)
 	frame:SetFrameStrata("HIGH")
 	frame:SetToplevel(true)
 	frame:SetClampedToScreen(true)
@@ -1516,7 +1529,8 @@ local function build()
 	p.scroll:SetPoint("BOTTOMRIGHT", -PAD, 58)
 	p.empty = text(p, "note", "textMuted", "CENTER")
 	p.empty:SetPoint("TOP", p.scroll, "TOP", 0, -40)
-	p.empty:SetWidth(W - 120)
+	p.empty:SetPoint("LEFT", p.scroll, "LEFT", 40, 0)
+	p.empty:SetPoint("RIGHT", p.scroll, "RIGHT", -40, 0)
 	p.empty:SetWordWrap(true)
 	p.empty:SetText("Pick a target level, effort and what you like to do, then press Optimize.\nStar items in Forever Leveling BiS to have them chosen first.")
 
@@ -1571,9 +1585,12 @@ end
 -- The window back in the middle of the screen, on the Plan tab, details closed.
 function BP.ResetUI()
 	BP.Account().window = {}
+	BP.Account().detailsWidth = nil
 	if frame then
 		frame:ClearAllPoints()
 		frame:SetPoint("CENTER")
+		frame:SetSize(W, H)
+		if flyout then flyout:SetWidth(340) end
 		if flyout then flyout:Hide() end
 		hideMenu()
 		frame:Show()

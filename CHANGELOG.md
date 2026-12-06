@@ -8,6 +8,8 @@ All notable changes to BiS Path. The format follows
 
 ### Added
 
+- Resizable windows: the main window, the details panel and the tracker, from a grip in the corner;
+  sizes are remembered, and *Reset window position* restores them.
 - The tracker: a small Polestar-style window with the pick you're after, what to do now, *Take me
   there*, and the next picks ticked off as you get them; collapses to one bar, remembers where you
   put it; "Got <item> · N picks left" in chat. `/bpath tracker` or the menu shows and hides it.

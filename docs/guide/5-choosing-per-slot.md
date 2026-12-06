@@ -21,6 +21,8 @@ in its tooltip that it came from your wish list.
 
 The four next-best choices for each slot are kept: right-click a row, *Pick instead*.
 
+![A pick's menu: pin, skip, pick instead](../media/screenshots/pick-menu.png)
+
 ## Sides you can't take both of
 
 **Some factions are at war:** you can only climb with one. Desolace's **Gelkis** and **Magram**

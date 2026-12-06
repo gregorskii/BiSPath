@@ -52,3 +52,5 @@ It reads the same steps and adds them up:
 hand (a friend is sending it, for example).
 
 ![The Checklist: money and the shopping list](../media/screenshots/checklist.png)
+
+![The Checklist: groups to find and the items](../media/screenshots/checklist-groups.png)

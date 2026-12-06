@@ -386,6 +386,34 @@ function BP.DataCopy(v, seen)
 	return out
 end
 
+-- Makes a frame resizable from a grip in its bottom-right corner (Polestar's
+-- resize art). onDone(w, h) after a drag, to save the size.
+function BP.MakeResizable(frame, minW, minH, maxW, maxH, onDone)
+	frame:SetResizable(true)
+	if frame.SetResizeBounds then
+		frame:SetResizeBounds(minW, minH, maxW, maxH)
+	else
+		if frame.SetMinResize then frame:SetMinResize(minW, minH) end
+		if frame.SetMaxResize then frame:SetMaxResize(maxW, maxH) end
+	end
+	local grip = CreateFrame("Button", nil, frame)
+	grip:SetSize(16, 16)
+	grip:SetPoint("BOTTOMRIGHT", -2, 2)
+	grip:SetFrameLevel((frame:GetFrameLevel() or 1) + 10)
+	grip.icon = grip:CreateTexture(nil, "OVERLAY")
+	grip.icon:SetAllPoints()
+	grip.icon:SetTexture("Interface\\AddOns\\Polestar\\Media\\UI\\resize")
+	grip.icon:SetVertexColor(BP.Color("textMuted"))
+	grip:SetScript("OnEnter", function(self) self.icon:SetVertexColor(BP.Color("text")) end)
+	grip:SetScript("OnLeave", function(self) self.icon:SetVertexColor(BP.Color("textMuted")) end)
+	grip:SetScript("OnMouseDown", function() frame:StartSizing("BOTTOMRIGHT") end)
+	grip:SetScript("OnMouseUp", function()
+		frame:StopMovingOrSizing()
+		if onDone then onDone(frame:GetWidth(), frame:GetHeight()) end
+	end)
+	return grip
+end
+
 ---------------------------------------------------------------------------
 -- Messages
 ---------------------------------------------------------------------------

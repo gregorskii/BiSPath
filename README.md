@@ -56,24 +56,33 @@ slot, a Polestar route to collect them and a shopping list for the trip.
 
 ## Screenshots
 
-**The plan**: target level, effort, content, tonight, specs and gold, then the best item per slot
-with its share of the best, effort and gain. Click a pick for its quest chain, the next stop and
-*Take me there*.
+**The plan, the tracker and a pick's details.** Optimize fills one row per slot with its share of the
+best, effort and gain; the tracker (left) says what to do now; a pick's details (right) show its quest
+chain with your progress and *Take me there*.
 
-<img src="docs/media/screenshots/plan.png" width="860" alt="The Plan tab and the details panel">
+<img src="docs/media/screenshots/plan.png" width="900" alt="The plan, the tracker and the details of one pick">
 
-**The tracker**: on screen while you play, the pick you're after and what to do now, then the next
-picks. Collapses to one bar.
+**Before planning, and the options.** The everyday choices stay in view; **More options** unfolds
+time tonight, gold and preferences.
 
-<img src="docs/media/screenshots/tracker.png" width="320" alt="The tracker: the current pick, what to do now, and the next picks">
+<img src="docs/media/screenshots/start.png" width="440" alt="BiS Path before planning"> <img src="docs/media/screenshots/options.png" width="400" alt="More options unfolded">
 
-**The Checklist**: what the plan needs, as a shopping list that ticks itself off from your bags.
+**Steer it.** Right-click a pick to pin it, skip it, or switch to another choice.
 
-<img src="docs/media/screenshots/checklist.png" width="520" alt="The Checklist tab: money and the shopping list">
+<img src="docs/media/screenshots/pick-menu.png" width="600" alt="A pick's menu: pin, skip, pick instead">
 
-**In Polestar**: the picks as one route, in its own tab next to your levelling guide.
+**In Polestar.** The picks as one route in their own tab, each step saying which pick it is for.
 
 <img src="docs/media/screenshots/polestar-route.png" width="420" alt="The BiS Path route in Polestar's guide window">
+
+**The Checklist.** A shopping list that ticks itself off from your bags, then the groups to find and
+the items.
+
+<img src="docs/media/screenshots/checklist.png" width="420" alt="The Checklist: money and the shopping list"> <img src="docs/media/screenshots/checklist-groups.png" width="420" alt="The Checklist: groups to find and the items">
+
+**The tracker**, on its own:
+
+<img src="docs/media/screenshots/tracker.png" width="320" alt="The tracker: the current pick, what to do now, and the next picks">
 
 ## It adds, it does not replace
 
@@ -150,7 +159,8 @@ resets, plus clearing the caches and the last run's log. Right-clicking the head
 
 The window keeps the everyday choices in view (target level and spec, effort, what you like to do)
 and folds the rest under **More options** (time tonight, gold, preferences), with a one-line summary
-of what is set. **Optimize** plans; **Clear plan** starts over.
+of what is set. **Optimize** plans; **Clear plan** starts over. Drag the corner grip of the window,
+the details panel or the tracker to resize them; the menu's *Reset window position* puts them back.
 
 Hover a pick for the item and why it was chosen, click it for details and directions, right-click
 it to pin, skip or pick another. **Build Polestar route** opens the plan in Polestar.

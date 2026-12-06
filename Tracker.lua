@@ -102,7 +102,12 @@ end
 local function build()
 	K = BP.UIKit
 	frame = CreateFrame("Frame", "BiSPathTracker", UIParent)
-	frame:SetSize(WIDTH, 30)
+	frame:SetSize(save().w or WIDTH, 30)
+	-- Wider or narrower from the corner grip; its height follows what it shows.
+	frame.grip = BP.MakeResizable(frame, 230, 28, 560, 900, function(w)
+		save().w = math.floor(w + 0.5)
+		T.Refresh()
+	end)
 	frame:SetFrameStrata("MEDIUM")
 	frame:SetClampedToScreen(true)
 	frame:SetMovable(true)
