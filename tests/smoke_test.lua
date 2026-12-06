@@ -503,4 +503,64 @@ do
 	E.GetTabs, E.SelectTab, E.GetGuide, E.GetStepIndex, E.Goto, P.SetHidden = oldTabs, oldSel, oldG, oldI, oldGo, oldHide
 end
 print("tracker ok")
+-- Any class, any weapon setup, one spec or two: a plan comes back, and every
+-- pick is gear that class can wear, in a slot its setup fills.
+do
+	local API = ForeverLevelingBiS_API
+	local oldSpec, oldLines, oldClass = API.GetSpec, API.GetSpecLines, UnitClass
+	local cases = {
+		{ "WARRIOR", "twohand" }, { "WARRIOR", "dualwield" }, { "WARRIOR", "shield" }, { "PALADIN", "shield" },
+		{ "HUNTER", "twohand" }, { "ROGUE", "dualwield" }, { "PRIEST", "twohand" }, { "PRIEST", "held" },
+		{ "SHAMAN", "shield" }, { "MAGE", "twohand" }, { "WARLOCK", "held" }, { "DRUID", "twohand" }, { "DRUID", "onehand" },
+	}
+	for _, c in ipairs(cases) do
+		local classFile, setup = c[1], c[2]
+		UnitClass = function() return classFile, classFile end
+		API.GetSpec = function() return "main", setup, classFile end
+		for _, two in ipairs({ false, true }) do
+			API.GetSpecLines = function()
+				if two then return { { spec = "main", setup = setup }, { spec = "off", setup = "twohand" } } end
+				return { { spec = "main", setup = setup } }
+			end
+			for _, mode in ipairs(two and { "main", "line:2", "both" } or { "main" }) do
+				S.specMode = mode
+				BP.ClearCache()
+				local cp = ENV.drive(BP)
+				assert(cp and cp.slots, classFile .. " " .. setup .. " " .. mode .. ": a plan")
+				for _, e in ipairs(cp.slots) do
+					if e.pick then
+						local rec = ENV.items[e.pick.id]
+						assert(BP.Usable(rec, classFile, 60), classFile .. " can wear item " .. e.pick.id)
+					end
+				end
+				assert(BP.LastsTo(1001) ~= false, "lasts-to answers")
+			end
+		end
+	end
+	API.GetSpec, API.GetSpecLines, UnitClass = oldSpec, oldLines, oldClass
+	S.specMode = "main"
+	BP.ClearCache()
+end
+print("classes ok")
+-- Horde as well as Alliance: the other faction's capitals and vendors flip.
+do
+	local L = Polestar.Lookup
+	local oldFac, oldInfo = UnitFactionGroup, L.PlayerInfo
+	UnitFactionGroup = function() return "Horde" end
+	L.PlayerInfo = function() return { code = "H", race = "Orc", class = "PRIEST", level = 50 } end
+	local caps = BP.EnemyCapitals()
+	assert(caps[1453] == "Stormwind" and not caps[1454], "Horde: Stormwind is hostile, Orgrimmar is not")
+	BP.ClearCache()
+	local hp = ENV.drive(BP)
+	local neck
+	for _, e in ipairs(hp.slots) do if e.slot.key == "neck" then neck = e end end
+	assert(neck and neck.pick and neck.pick.id == 1008 and neck.pick.src, "the Horde vendor's neck is offered to the Horde")
+	UnitFactionGroup, L.PlayerInfo = oldFac, oldInfo
+	BP.ClearCache()
+	local ap = ENV.drive(BP)
+	for _, e in ipairs(ap.slots) do
+		assert(not (e.pick and e.pick.id == 1008 and e.pick.src), "and not to the Alliance")
+	end
+end
+print("factions ok")
 print("harness ok")

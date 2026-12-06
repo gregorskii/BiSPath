@@ -1428,27 +1428,50 @@ function BP.LastsTo(id)
 	local PS = Polestar
 	if not (FLB and FLB.GetWeights and FLB.GetSpec and PS and PS.ItemDB) then return nil end
 	local level = UnitLevel("player") or 1
-	local spec, setup = FLB.GetSpec()
 	local _, classFile = UnitClass("player")
-	local key = table.concat({ id, level, tostring(spec), tostring(setup) }, "|")
+	-- The specs the plan is for (Spec: main, one line, or Hybrid: all of
+	-- them, where the item must stay good for every one).
+	local mainSpec, mainSetup = FLB.GetSpec()
+	local specs = { { spec = mainSpec, setup = mainSetup } }
+	local mode = BP.Settings().specMode or "main"
+	if mode ~= "main" and FLB.GetSpecLines then
+		local ok, got = pcall(FLB.GetSpecLines)
+		if ok and type(got) == "table" and #got > 0 then
+			local one = tonumber(mode:match("^line:(%d+)$"))
+			if one and got[one] then
+				specs = { { spec = got[one].spec, setup = got[one].setup or mainSetup } }
+			elseif mode == "both" then
+				specs = {}
+				for i, l in ipairs(got) do
+					if i > 3 then break end
+					specs[#specs + 1] = { spec = l.spec, setup = l.setup or mainSetup }
+				end
+			end
+		end
+	end
+	local keyParts = { id, level }
+	for _, sp in ipairs(specs) do keyParts[#keyParts + 1] = tostring(sp.spec) .. "/" .. tostring(sp.setup) end
+	local key = table.concat(keyParts, "|")
 	if lastsCache[key] ~= nil then return lastsCache[key] end
 	local rec = PS.ItemDB.Get(id)
 	local group = rec and BP.INV_GROUP[rec.inv]
 	if not group then return nil end
 	local list = long.groups[group] or {}
 	local result = 60
-	for L = math.max(level, rec.req or 0) + 1, 60 do
-		local wk = classFile .. "|" .. tostring(spec) .. "|" .. tostring(setup) .. "|" .. L
-		local w = weightCache[wk]
-		if not w then w = FLB.GetWeights(classFile, spec, L, setup) or {}; weightCache[wk] = w end
-		local mine = rough(rec, w)
-		local beaten = false
-		if mine > 0 then
-			for _, o in ipairs(list) do
-				if o.id ~= id and o.req <= L and rough(o.rec, w) > mine * REPLACE then beaten = true; break end
+	for _, sp in ipairs(specs) do
+		for L = math.max(level, rec.req or 0) + 1, result do
+			local wk = classFile .. "|" .. tostring(sp.spec) .. "|" .. tostring(sp.setup) .. "|" .. L
+			local w = weightCache[wk]
+			if not w then w = FLB.GetWeights(classFile, sp.spec, L, sp.setup) or {}; weightCache[wk] = w end
+			local mine = rough(rec, w)
+			local beaten = false
+			if mine > 0 then
+				for _, o in ipairs(list) do
+					if o.id ~= id and o.req <= L and rough(o.rec, w) > mine * REPLACE then beaten = true; break end
+				end
 			end
+			if beaten then result = L - 1; break end
 		end
-		if beaten then result = L - 1; break end
 	end
 	lastsCache[key] = result
 	return result
