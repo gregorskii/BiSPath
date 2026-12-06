@@ -27,6 +27,15 @@ twice, or the same trip twice in a row.
 
 The route and your plan are saved: after a `/reload` the tab comes back with the same steps.
 
+## The tracker
+
+While you play, a small window shows **the pick you're after now** (the first one in the route's
+order you don't have yet), **what to do next** for it (the next quest stage and who gives it, a
+reputation to reach, a dungeon to run, a vendor), and **the next picks**. They tick off as they reach
+your bags or you equip them. `/bpath tracker` shows or hides it.
+
+![The tracker](../media/screenshots/tracker.png)
+
 ## The Checklist
 
 It reads the same steps and adds them up:

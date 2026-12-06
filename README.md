@@ -62,6 +62,11 @@ with its share of the best, effort and gain. Click a pick for its quest chain, t
 
 <img src="docs/media/screenshots/plan.png" width="860" alt="The Plan tab and the details panel">
 
+**The tracker**: on screen while you play, the pick you're after and what to do now, then the next
+picks. Collapses to one bar.
+
+<img src="docs/media/screenshots/tracker.png" width="320" alt="The tracker: the current pick, what to do now, and the next picks">
+
 **The Checklist**: what the plan needs, as a shopping list that ticks itself off from your bags.
 
 <img src="docs/media/screenshots/checklist.png" width="520" alt="The Checklist tab: money and the shopping list">
