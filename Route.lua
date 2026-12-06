@@ -216,7 +216,9 @@ local function interleave(segments)
 			local unit = seg[at[i]]
 			if unit then
 				local place = stepStart(unitSteps(unit)[1])
-				local cost = place and travel(pos, place) or 0
+				-- A step with no place (a quest whose giver Polestar can't locate) has no
+				-- arrow: it goes after every step Polestar can place, not first.
+				local cost = place and travel(pos, place) or 1e9
 				if not bestCost or cost < bestCost then best, bestCost = i, cost end
 			end
 		end
@@ -233,6 +235,7 @@ local function interleave(segments)
 	return out
 end
 BP.Interleave = interleave
+BP.Travel = travel
 
 -- Basic steps for a quest pick Polestar cannot build a guide for: each open
 -- stage of its chain, picked up and handed in at its givers (placed where

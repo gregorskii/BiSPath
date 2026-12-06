@@ -1202,6 +1202,11 @@ function BP.RunOptimize()
 		local done = l and string.format("Done in %.1f s  ·  /bpath log for details", (l.totalMs or 0) / 1000) or ""
 		controls.status:SetText(err and ("|c" .. BP.Hex("danger") .. err .. "|r") or done)
 		if p then plan = p end
+		-- A route already built follows the new plan (Polestar would show the old one).
+		if p and BP.Settings().route then
+			local ok, id = pcall(BP.BuildRoute, p)
+			if ok and id then BP.Print("Route rebuilt for the new plan.") end
+		end
 		Refresh()
 	end)
 end

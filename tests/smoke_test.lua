@@ -125,6 +125,14 @@ assert(BP.NowText(BP.LastPlan.slots[1]) ~= nil, "a now line")
 BP.Account().tracker.collapsed = true
 BP.Tracker.Refresh()
 BP.Account().tracker.collapsed = nil
+-- A click on a pick in the list makes it the current one.
+local second
+for _, r in ipairs(BiSPathTracker.rows or {}) do if r.entry then second = r break end end
+if second then
+	local clicked = second.entry.pick.id
+	second._scripts.OnClick(second, "LeftButton")
+	assert(BP.Account().tracker.focus == clicked, "the clicked pick is the focus")
+end
 SlashCmdList.BISPATH("tracker")
 assert(not BiSPathTracker:IsShown(), "/bpath tracker hides it")
 SlashCmdList.BISPATH("tracker")

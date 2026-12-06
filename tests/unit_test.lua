@@ -114,5 +114,12 @@ test("stages from different picks are ordered by travel, each pick's in order", 
 	assert(out[1] == A1 and out[2] == B1 and out[3] == A2, "A1, then B1 next door, then A2 on another map")
 end)
 
+test("a step with no place goes after the placed ones", function()
+	local N = { goals = { { t = "accept", quest = 1 } } }        -- no map: no arrow
+	local P = { goals = { { t = "accept", map = 1, x = 50, y = 50 } } }
+	local out = BP.Interleave({ { N }, { P } })
+	assert(out[1] == P and out[2] == N, "the placed step first")
+end)
+
 print(string.format("unit tests: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

@@ -1,7 +1,9 @@
 # 7. Tonight and your budget
 
 **Every pick gets a value: how much it improves you per hour it takes.** Improvement is Forever
-Leveling BiS's gain; time is the time the item *adds* to your plan (shared runs counted once).
+Leveling BiS's gain; time is the time the item *adds* to your plan (shared runs counted once), **plus
+getting there**: from where you are for the first pick, then from each pick to the next (Polestar's
+travel estimate). So a pick near you, or on your way, comes before one across the world.
 
 ## How it orders the picks
 

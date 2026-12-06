@@ -59,19 +59,35 @@ function BP.NowText(e)
 		local ok, prog = false, nil
 		if L and L.ChainProgress then ok, prog = pcall(L.ChainProgress, row.src.quest) end
 		local q = ok and prog and prog.quests and prog.quests[prog.step]
-		local id = q and q.id or row.src.quest
-		local title = (q and q.title) or (C and C.Quest(id) and C.Quest(id).title) or "the quest"
-		local state = q and q.state or "open"
-		if state == "log" then
+		local rq = C and C.Quest(row.src.quest)
+		local rewardTitle = rq and rq.title or "the quest"
+		if not q then
+			-- No chain answer from Polestar right now: no guessing at a step.
+			if ok and prog == nil then
+				-- A quest on its own (no chain): take it, unless it is in the log.
+				local K2 = Polestar and Polestar.Compat
+				local onIt = K2 and K2.IsOnQuest and K2.IsOnQuest(row.src.quest)
+				if onIt then
+					local done = K2.IsQuestComplete and K2.IsQuestComplete(row.src.quest)
+					return (done and "Hand in " or "Do ") .. rewardTitle
+				end
+				local giver = rq and rq.start and rq.start.npc and rq.start.npc[1]
+				return "Take " .. rewardTitle .. (giver and K and (" from " .. K.npcName(giver)) or "")
+			end
+			return rewardTitle .. " chain: see Details"
+		end
+		local id, title = q.id, q.title or "the quest"
+		local stepText = (prog.total and prog.total > 1) and string.format("  ·  step %d of %d", math.min(prog.step or 1, prog.total), prog.total) or ""
+		if q.state == "log" then
 			local K2 = Polestar and Polestar.Compat
 			local done = K2 and K2.IsQuestComplete and K2.IsQuestComplete(id)
-			return (done and "Hand in " or "Do ") .. title
-		elseif state == "later" then
-			return title .. ((q and q.why) and (": " .. q.why) or ": not yet")
+			return (done and "Hand in " or "Do ") .. title .. stepText
+		elseif q.state == "later" then
+			return title .. (q.why and (": " .. q.why) or ": not yet") .. stepText
 		end
 		local cq = C and C.Quest(id)
 		local giver = cq and cq.start and cq.start.npc and cq.start.npc[1]
-		return "Take " .. title .. (giver and K and (" from " .. K.npcName(giver)) or "")
+		return "Take " .. title .. (giver and K and (" from " .. K.npcName(giver)) or "") .. stepText
 	elseif row.type == "drop" then
 		local chance = row.chance or (row.src and row.src.chance)
 		local where = row.instance and C and C.Instance(row.instance)
@@ -224,7 +240,26 @@ local function row(i)
 	r.name:SetPoint("RIGHT", -60, 0)
 	r.effort = K.text(r, "small", "textMuted", "RIGHT")
 	r.effort:SetPoint("RIGHT", -10, 0)
-	r:SetScript("OnClick", function(self) if self.entry and BP.ShowDetails then BP.Toggle("plan"); BP.ShowDetails(self.entry) end end)
+	r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	-- Click: do this one now (the tracker follows it). Right-click: its details.
+	r:SetScript("OnClick", function(self, button)
+		local e = self.entry
+		if not e then return end
+		if button == "RightButton" then
+			if BP.ShowDetails then BP.Toggle("plan"); BP.ShowDetails(e) end
+		else
+			save().focus = e.pick.id
+			T.Refresh()
+		end
+	end)
+	r:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		GameTooltip:SetItemByID(self.entry.pick.id)
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("Click: do this one now  ·  Right-click: details", 0.6, 0.6, 0.6)
+		GameTooltip:Show()
+	end)
+	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	frame.rows[i] = r
 	return r
 end
@@ -240,8 +275,17 @@ function T.Refresh()
 			if e.have or have(e.pick.id) then got = got + 1 end
 		end
 	end
+	-- The pick you chose (a click on it in the list) stays current until you have
+	-- it; else the first in the plan's order (value, with the trip from where you are).
 	local current
-	for _, e in ipairs(list) do if not have(e.pick.id) then current = e break end end
+	local focus = save().focus
+	if focus then
+		for _, e in ipairs(list) do if e.pick.id == focus and not have(e.pick.id) then current = e break end end
+		if not current then save().focus = nil end
+	end
+	if not current then
+		for _, e in ipairs(list) do if not have(e.pick.id) then current = e break end end
+	end
 	frame.current = current
 	frame.progress:SetText(total > 0 and (got .. " / " .. total) or "")
 	local collapsed = save().collapsed
@@ -276,17 +320,15 @@ function T.Refresh()
 	frame.name:SetText(current.slot.label)
 	frame.name:SetTextColor(BP.Color("textMuted"))
 	frame.src:SetText(K.sourceText(current.src))
-	frame.now:SetText(K.colored("accent", "Now: ") .. BP.NowText(current))
+	frame.now:SetText(K.colored("accent", (save().focus == current.pick.id) and "Now (your pick): " or "Now: ") .. BP.NowText(current))
 	y = 10 + 30 + 8 + frame.now:GetStringHeight() + 8
 	frame.go:ClearAllPoints(); frame.go:SetPoint("TOPLEFT", 10, -y)
 	frame.open:ClearAllPoints(); frame.open:SetPoint("LEFT", frame.go, "RIGHT", 6, 0)
 	y = y + 22 + 10
 
 	local shown = 0
-	local afterCurrent = false
 	for _, e in ipairs(list) do
-		if e == current then afterCurrent = true
-		elseif afterCurrent and shown < LIST_MAX then
+		if e ~= current and not have(e.pick.id) and shown < LIST_MAX then
 			shown = shown + 1
 			if shown == 1 then
 				frame.listHead:ClearAllPoints(); frame.listHead:SetPoint("TOPLEFT", 10, -y); frame.listHead:Show()
@@ -355,7 +397,7 @@ local function later()
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_LOG_UPDATE", "UPDATE_FACTION", "PLAYER_LEVEL_UP" }) do
+for _, e in ipairs({ "ZONE_CHANGED_NEW_AREA", "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_LOG_UPDATE", "UPDATE_FACTION", "PLAYER_LEVEL_UP" }) do
 	pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", later)
@@ -363,6 +405,7 @@ ev:SetScript("OnEvent", later)
 -- After every Optimize (and a plan cleared), and at login with a saved plan.
 BP.On("PLAN", function()
 	K = K or BP.UIKit
+	save().focus = nil
 	noteGains() -- the baseline: what you already hold is not news
 	if BP.LastPlan and not save().hidden then T.Show() else T.Refresh() end
 end)

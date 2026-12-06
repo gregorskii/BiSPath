@@ -32,7 +32,8 @@ The route and your plan are saved: after a `/reload` the tab comes back with the
 While you play, a small window shows **the pick you're after now** (the first one in the route's
 order you don't have yet), **what to do next** for it (the next quest stage and who gives it, a
 reputation to reach, a dungeon to run, a vendor), and **the next picks**. They tick off as they reach
-your bags or you equip them. `/bpath tracker` shows or hides it.
+your bags or you equip them. **Click a pick in its list to do that one now**: the tracker follows it
+until you have it (right-click for its details). `/bpath tracker` shows or hides it.
 
 ![The tracker](../media/screenshots/tracker.png)
 

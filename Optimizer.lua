@@ -1100,13 +1100,26 @@ local function run(progress)
 	for _, en in ipairs(plan.slots) do
 		if en.pick and en.src and not en.have then left[#left + 1] = en end
 	end
+	-- Getting there counts: from where you are now, then from each pick's place
+	-- to the next's (Polestar's travel estimate). Picks near you, or on your way,
+	-- come first; one across the world waits until you're nearby.
+	local pos
+	if Polestar and Polestar.PlayerPoint then
+		local okP, pp = pcall(Polestar.PlayerPoint)
+		if okP and type(pp) == "table" and pp.map then pos = pp end
+	end
+	local function placeOf(en)
+		local r = en.src and en.src.row
+		if r and r.map and r.x and r.y then return { map = r.map, x = r.x, y = r.y } end
+	end
 	while #left > 0 do
 		local bestI, bestRatio, bestAdded
 		local base = BP.TogetherSeconds(srcs)
 		for i, en in ipairs(left) do
 			local list = { en.src }
 			for _, o in ipairs(srcs) do list[#list + 1] = o end
-			local added = math.max(300, BP.TogetherSeconds(list) - base)
+			local trip = (BP.Travel and pos and placeOf(en)) and BP.Travel(pos, placeOf(en)) or 0
+			local added = math.max(300, BP.TogetherSeconds(list) - base + trip)
 			local fits = (not budget or used + added <= budget) and (not goldBudget or spent + (en.src.gold or 0) <= goldBudget)
 			local ratio = (en.value or 0) / added
 			if fits and (not bestRatio or ratio > bestRatio) then bestI, bestRatio, bestAdded = i, ratio, added end
@@ -1116,6 +1129,7 @@ local function run(progress)
 		picked = picked + 1
 		en.order, en.marginal, en.perHour = picked, bestAdded, (en.value or 0) / (bestAdded / 3600)
 		en.inSession = true
+		pos = placeOf(en) or pos
 		srcs[#srcs + 1] = en.src
 		used, value = used + bestAdded, value + (en.value or 0)
 		spent = spent + (en.src.gold or 0)

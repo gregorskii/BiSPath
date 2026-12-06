@@ -19,6 +19,12 @@ All notable changes to BiS Path. The format follows
 
 ### Fixed
 
+- The plan's order counts getting there, from where you are and from pick to pick: Optimize on
+  your way somewhere no longer sends you across the world first.
+- A route step Polestar can't place (no arrow) no longer comes first: it goes after every placed one.
+- Optimize rebuilds a route you already built, so Polestar never shows the old one.
+- The tracker follows the pick you choose: click one in its list to do it now (right-click for its
+  details).
 - A named mob with one or two spawn points counts its respawn for every kill: farming a 4% drop
   from Ongeku is hours, not 11 minutes.
 
