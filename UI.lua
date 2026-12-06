@@ -1403,11 +1403,11 @@ local function build()
 		local b = pill(card, BP.EFFORT_LABEL[e], function() BP.ApplyEffort(e); syncControls() end, 74)
 		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -60) end
 		b.tooltip = function(tt)
-			local p = BP.EFFORT_PRESETS[e] or {}
-			local orderName = ({ value = "best value", fastest = "fastest first", impact = "biggest gain first" })[p.order] or "best value"
+			local preset = BP.EFFORT_PRESETS[e] or {}
+			local orderName = ({ value = "best value", fastest = "fastest first", impact = "biggest gain first" })[preset.order] or "best value"
 			tt:AddLine(BP.EFFORT_LABEL[e] .. " effort")
 			tt:AddLine("Also sets, under More options: " .. orderName .. ", and "
-				.. (((p.minUpgrade or 0) > 0) and ("upgrades of " .. p.minUpgrade .. "% or more") or "any upgrade")
+				.. (((preset.minUpgrade or 0) > 0) and ("upgrades of " .. preset.minUpgrade .. "% or more") or "any upgrade")
 				.. ". Change them there if you like; they hold until you click an effort again.", 0.7, 0.7, 0.7, true)
 		end
 		controls.effort[e] = b
