@@ -244,6 +244,84 @@ end
 
 local Refresh -- forward
 
+-- One effort's option for a slot, in brief: "Item  (82%, ~45m, +12%)".
+local function tierText(entry, o)
+	if not o then return colored("textMuted", "nothing fits") end
+	local gain = o.have and "have" or (o.gainPct and string.format("+%d%%", math.floor(o.gainPct + 0.5))) or (o.newSlot and "new") or nil
+	return string.format("%s  |c%s(%d%%, %s%s)|r", itemName(o.id), BP.Hex("textMuted"), math.floor((o.pct or 1) * 100 + 0.5),
+		BP.EffortText(o.src and o.src.seconds), gain and (", " .. gain) or "")
+end
+
+-- Sets slot `entry` to effort `t` (nil: the window's) at once: its pick
+-- becomes that effort's option (entry.tiers, from the last run), so swapping
+-- back and forth is instant; then a re-run puts the order, shared runs and
+-- totals right (BP.RunOptimize: queued if one is running).
+-- Shows slot `entry` at effort `eff` from what the last run found.
+local function applyTier(entry, eff)
+	local s = BP.Settings()
+	local o = entry.tiers and entry.tiers[eff]
+	entry.effort, entry.custom = eff, (s.slotEffort[entry.slot.key] and true) or nil
+	if plan then
+		plan.slotEffort = plan.slotEffort or {}
+		plan.slotEffort[entry.slot.key] = s.slotEffort[entry.slot.key]
+	end
+	if o then
+		local pick = { id = o.id, score = o.score, src = o.src, anySrc = o.src, allowed = true }
+		for _, alt in ipairs(entry.alts or {}) do
+			if alt.id == o.id then pick.linePct, pick.unique, pick.group = alt.linePct, alt.unique, alt.group end
+		end
+		if entry.pick and entry.pick.id == o.id then pick.linePct, pick.unique, pick.group = entry.pick.linePct, entry.pick.unique, entry.pick.group end
+		entry.pick, entry.src, entry.why = pick, o.src, "best"
+		entry.pct, entry.gain, entry.gainPct, entry.newSlot = o.pct, o.gain, o.gainPct, o.newSlot
+		entry.value, entry.have, entry.small = o.value, o.have, o.small
+		entry.gains = { o.gain }
+		entry.order, entry.marginal, entry.added, entry.bundle, entry.trip, entry.perHour = nil, nil, nil, nil, nil, nil
+	end
+end
+
+local function chooseTier(entry, t)
+	BP.SetSlotEffort(entry.slot.key, t)
+	applyTier(entry, t or BP.Settings().effort)
+	Refresh()
+	BP.RunOptimize()
+end
+
+-- Every slot at effort `eff` (a compare card), at once, then the re-run.
+local function chooseAll(eff)
+	BP.ApplyEffort(eff)
+	BP.ClearSlotEfforts()
+	if plan then
+		plan.effort = eff
+		for _, en in ipairs(plan.slots) do if en.tiers then applyTier(en, eff) end end
+	end
+	Refresh()
+	BP.RunOptimize()
+end
+BP._chooseAll = chooseAll
+BP._chooseTier = function(entry, t) chooseTier(entry, t) end
+
+-- Menu lines to set slot `entry`'s effort: each effort with what it would
+-- pick there, the slot's own marked; then back to the window's effort.
+local function tierItems(entry)
+	local s = BP.Settings()
+	local items = { { text = "Effort for " .. entry.slot.label, header = true } }
+	local current = entry.effort or (plan and plan.effort) or s.effort
+	for _, t in ipairs(BP.EFFORTS) do
+		local o = entry.tiers and entry.tiers[t]
+		items[#items + 1] = {
+			text = (t == current and "> " or "   ") .. BP.EFFORT_LABEL[t] .. ":  " .. tierText(entry, o),
+			color = t == current and "accent" or nil,
+			func = function() chooseTier(entry, t) end,
+		}
+	end
+	if s.slotEffort and s.slotEffort[entry.slot.key] then
+		items[#items + 1] = { text = "Use the window's effort (" .. BP.EFFORT_LABEL[s.effort] .. ")",
+			func = function() chooseTier(entry, nil) end }
+	end
+	return items
+end
+BP._tierItems = tierItems
+
 local function rowMenu(entry)
 	local s = BP.Settings()
 	local items = { { text = itemName(entry.pick.id), header = true } }
@@ -262,6 +340,9 @@ local function rowMenu(entry)
 				func = function() s.pins[entry.slot.key] = alt.id; BP.RunOptimize() end,
 			}
 		end
+	end
+	if entry.tiers then
+		for _, it in ipairs(tierItems(entry)) do items[#items + 1] = it end
 	end
 	showMenu(nil, items)
 end
@@ -313,6 +394,27 @@ local function makeRow(parent, i)
 	r.effort = chip(r)
 	r.effort.fixed = 112
 	r.effort:SetPoint("RIGHT", r.gain, "LEFT", -8, 0)
+	-- The effort chip sets this slot's effort: a menu of what each would pick.
+	r.effortBtn = CreateFrame("Button", nil, r)
+	r.effortBtn:SetAllPoints(r.effort)
+	r.effortBtn:SetScript("OnClick", function(self)
+		local e = self:GetParent().entry
+		if e and e.tiers then showMenu(self, tierItems(e)) end
+	end)
+	r.effortBtn:SetScript("OnEnter", function(self)
+		local e = self:GetParent().entry
+		if not (e and e.tiers) then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(e.slot.label .. " at each effort")
+		for _, t in ipairs(BP.EFFORTS) do
+			GameTooltip:AddDoubleLine(BP.EFFORT_LABEL[t] .. ((t == e.effort) and "  (this plan)" or ""), tierText(e, e.tiers[t]),
+				0.7, 0.7, 0.7, 1, 1, 1)
+		end
+		if e.custom then GameTooltip:AddLine("Set for this slot by hand.", BP.Color("accent")) end
+		GameTooltip:AddLine("Click: set this slot's effort", 0.6, 0.6, 0.6)
+		GameTooltip:Show()
+	end)
+	r.effortBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	r.pct = chip(r)
 	r.pct.fixed = 62
 	r.pct:SetPoint("RIGHT", r.effort, "LEFT", -6, 0)
@@ -349,6 +451,13 @@ local function makeRow(parent, i)
 					gn and (gn > 0 and string.format("  ·  +%.1f", gn) or "  ·  have") or ""), 0.7, 0.7, 0.7, 1, 1, 1)
 			end
 		end
+		if e.tiers then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(e.custom and ("This slot: " .. BP.EFFORT_LABEL[e.effort] .. " effort (set by hand)") or "At each effort", 0.7, 0.7, 0.7)
+			for _, t in ipairs(BP.EFFORTS) do
+				GameTooltip:AddDoubleLine("  " .. BP.EFFORT_LABEL[t], tierText(e, e.tiers[t]), 0.7, 0.7, 0.7, 1, 1, 1)
+			end
+		end
 		if e.perHour then
 			GameTooltip:AddDoubleLine("Value", string.format("#%d  ·  +%.1f gain per hour", e.order or 0, e.perHour), 0.7, 0.7, 0.7, 1, 1, 1)
 		end
@@ -377,7 +486,7 @@ local function makeRow(parent, i)
 				#b.members - 1, b.name or "the same place", BP.EffortText(b.seconds), BP.EffortText(b.alone)), BP.Color("npc"))
 		end
 		if not e.pick.src and e.why ~= "bundled" then GameTooltip:AddLine("No source fits your content and effort: shown for reference.", BP.Color("warning")) end
-		GameTooltip:AddLine("Click: details and directions  ·  Right-click: pin, skip, or pick another", 0.6, 0.6, 0.6)
+		GameTooltip:AddLine("Click: details and directions  ·  Right-click: pin, skip, pick another or set this slot's effort", 0.6, 0.6, 0.6, true)
 		GameTooltip:Show()
 	end)
 	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -398,7 +507,8 @@ end
 local function fillRow(r, e)
 	r.entry = e
 	r:SetAlpha(1)
-	r.slot:SetText(e.slot.label)
+	-- A slot whose effort was set by hand says so under its name.
+	r.slot:SetText(e.custom and (e.slot.label .. "\n" .. colored("accent", BP.EFFORT_LABEL[e.effort] or "")) or e.slot.label)
 	r.effort:Hide(); r.pct:Hide(); r.flag:SetText(""); r.gain:SetText("")
 	if not e.pick then
 		r.icon:SetTexture(136813) -- empty slot art
@@ -542,7 +652,7 @@ local function renderGuide(page)
 	else
 		local cash = data.money
 		add("display", "text", "Checklist", 0, 4)
-		add("note", "textMuted", string.format("%d items  ·  %s  ·  level %d  ·  %s effort", #data.items, BP.EffortText(plan.seconds or data.seconds), plan.target, BP.EFFORT_LABEL[plan.effort] or plan.effort), 0, 0)
+		add("note", "textMuted", string.format("%d items  ·  %s  ·  level %d  ·  %s", #data.items, BP.EffortText(plan.seconds or data.seconds), plan.target, BP.PlanEffortText(plan)), 0, 0)
 
 		section("Money")
 		local total = cash.vendor + cash.ah
@@ -1256,12 +1366,232 @@ local function syncControls()
 	controls.resetSkips:SetText(n > 0 and ("Reset " .. n .. " skipped") or "")
 end
 
+-- Low, Medium and High side by side above the plan (BP.TierTotals): what
+-- each would take, every slot at that effort, and Custom while slots are set
+-- by hand. Clicking an effort sets every slot to it. Returns the list's next y.
+local COMPARE_H = 58
+local COMPARE_SLOT_W = 80
+local function compareStrip(list, y)
+	local totals = BP.TierTotals(plan)
+	local hasTiers = false
+	for _, en in ipairs(plan.slots) do if en.tiers then hasTiers = true; break end end
+	local c = controls.compare
+	if not (totals and hasTiers) then
+		if c then c:Hide(); if c.toggle then c.toggle:Hide() end end
+		return y
+	end
+	if not c then
+		c = CreateFrame("Frame", nil, list)
+		c:SetHeight(COMPARE_H)
+		c.cards = {}
+		for i, key in ipairs({ "low", "medium", "high", "custom" }) do
+			local b = CreateFrame("Button", nil, c)
+			b.key = key
+			b.bg = tex(b, "BACKGROUND", "panelAlt")
+			b.bg:SetAllPoints()
+			b.title = text(b, "label", "text")
+			b.title:SetPoint("TOPLEFT", 10, -7)
+			b.line1 = text(b, "small", "textDim")
+			b.line1:SetPoint("TOPLEFT", b.title, "BOTTOMLEFT", 0, -3)
+			b.line1:SetPoint("RIGHT", -8, 0)
+			b.line1:SetWordWrap(false)
+			b.line2 = text(b, "small", "textMuted")
+			b.line2:SetPoint("TOPLEFT", b.line1, "BOTTOMLEFT", 0, -2)
+			b.line2:SetPoint("RIGHT", -8, 0)
+			b.line2:SetWordWrap(false)
+			b:SetScript("OnClick", function(self)
+				if self.key == "custom" then return end
+				chooseAll(self.key)
+			end)
+			b:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				if self.key == "custom" then
+					GameTooltip:AddLine("Custom: your plan as it is")
+					GameTooltip:AddLine(BP.CustomSlotCount() .. " slots have an effort of their own; the rest follow the window's ("
+						.. BP.EFFORT_LABEL[BP.Settings().effort] .. "). Click a slot's effort to change it, or an effort here to set every slot.", 0.7, 0.7, 0.7, true)
+				else
+					GameTooltip:AddLine(BP.EFFORT_LABEL[self.key] .. " effort for every slot")
+					local h = BP.EFFORT_HOURS[self.key]
+					GameTooltip:AddLine(h == math.huge and "Each slot's best item, however long it takes." or
+						("Each slot's best item that takes up to ~" .. h .. " h."), 0.7, 0.7, 0.7, true)
+					GameTooltip:AddLine("Times count shared runs once and include getting there between steps. Click to plan every slot at this effort"
+						.. (BP.CustomSlotCount() > 0 and " (clears the slots you set by hand)." or "."), 0.6, 0.6, 0.6, true)
+				end
+				GameTooltip:Show()
+			end)
+			b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			c.cards[i] = b
+		end
+		controls.compare = c
+	end
+	local custom = plan.slotEffort and next(plan.slotEffort) ~= nil
+	local grid = BP.Settings().compareView
+	local shown = {}
+	for _, b in ipairs(c.cards) do
+		if b.key ~= "custom" or (custom and not grid) then shown[#shown + 1] = b else b:Hide() end
+	end
+	-- In the by-slot view the cards head the columns, after the slot names.
+	local gap, x0 = 6, grid and COMPARE_SLOT_W or 0
+	local w = math.floor(((list:GetWidth() or 600) - x0 - gap * (#shown - 1)) / #shown)
+	c.colX, c.colW = {}, w
+	for i, b in ipairs(shown) do
+		c.colX[b.key] = x0 + (i - 1) * (w + gap)
+		local t = totals[b.key]
+		local on = (b.key == "custom" and custom) or (not custom and b.key == plan.effort)
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", x0 + (i - 1) * (w + gap), 0)
+		b:SetSize(w, COMPARE_H - 8)
+		b.title:SetText(b.key == "custom" and "Custom" or BP.EFFORT_LABEL[b.key])
+		b.title:SetTextColor(BP.Color(on and "accent" or "text"))
+		b.line1:SetText(string.format("%d picks  ·  %s", t.count, BP.EffortText(t.seconds)))
+		local bits = { t.avgPct and string.format("avg +%d%%", math.floor(t.avgPct + 0.5)) or string.format("+%.0f gain", t.value) }
+		if t.gold > 0 then bits[#bits + 1] = BP.Money(t.gold) end
+		b.line2:SetText(table.concat(bits, "  ·  "))
+		local r, g, bb = BP.Color(on and "accent" or "panelAlt")
+		b.bg:SetColorTexture(r, g, bb, on and 0.16 or 1)
+		BP.Border(b, r, g, bb, on and 0.7 or 0.12)
+		b:Show()
+	end
+	c:ClearAllPoints()
+	c:SetPoint("TOPLEFT", 0, -y)
+	c:SetPoint("TOPRIGHT", 0, -y)
+	c:Show()
+	y = y + COMPARE_H
+	-- The switch between the plan and every slot side by side.
+	if not c.toggle then
+		c.toggle = CreateFrame("Button", nil, list)
+		c.toggle:SetHeight(22)
+		c.toggle.label = text(c.toggle, "small", "accent")
+		c.toggle.label:SetPoint("LEFT", 10, 0)
+		c.toggle:SetScript("OnClick", function() local st = BP.Settings(); st.compareView = not st.compareView or nil; Refresh() end)
+		c.toggle:SetScript("OnEnter", function(self) self.label:SetTextColor(BP.Color("text")) end)
+		c.toggle:SetScript("OnLeave", function(self) self.label:SetTextColor(BP.Color("accent")) end)
+	end
+	c.toggle.label:SetText(inlineIcon(grid and "chevron-left" or "chevron-right", 9, "accent") .. "  "
+		.. (grid and "Back to the plan" or "Compare every slot at each effort  ·  click one to use it"))
+	c.toggle:ClearAllPoints()
+	c.toggle:SetPoint("TOPLEFT", 0, -y); c.toggle:SetPoint("TOPRIGHT", 0, -y)
+	c.toggle:Show()
+	return y + 24
+end
+
+-- By-slot view: a row per slot, its Low, Medium and High picks in the
+-- columns under the cards; the one the plan uses is marked, and a click
+-- uses another (chooseTier: at once).
+local compareRows = {}
+local function tierCell(parent)
+	local b = CreateFrame("Button", nil, parent)
+	b.bg = tex(b, "BACKGROUND", "panelAlt")
+	b.bg:SetAllPoints()
+	b.icon = b:CreateTexture(nil, "ARTWORK")
+	b.icon:SetSize(22, 22)
+	b.icon:SetPoint("LEFT", 6, 0)
+	b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	b.name = text(b, "small", "text")
+	b.name:SetPoint("TOPLEFT", b.icon, "TOPRIGHT", 6, 1)
+	b.name:SetPoint("RIGHT", -6, 0)
+	b.name:SetWordWrap(false)
+	b.info = text(b, "caption", "textMuted")
+	b.info:SetPoint("BOTTOMLEFT", b.icon, "BOTTOMRIGHT", 6, -1)
+	b.info:SetPoint("RIGHT", -6, 0)
+	b.info:SetWordWrap(false)
+	b:SetScript("OnClick", function(self)
+		if self.entry and self.option then chooseTier(self.entry, self.tier) end
+	end)
+	b:SetScript("OnEnter", function(self)
+		if not self.option then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetItemByID(self.option.id)
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("|c" .. BP.Hex("accent") .. "BiS Path|r  ·  " .. self.entry.slot.label .. " at " .. BP.EFFORT_LABEL[self.tier] .. " effort")
+		GameTooltip:AddLine(sourceText(self.option.src), 1, 1, 1, true)
+		GameTooltip:AddDoubleLine("Time", BP.EffortText(self.option.src and self.option.src.seconds), 0.7, 0.7, 0.7, 1, 1, 1)
+		if self.option.src and (self.option.src.gold or 0) > 0 then GameTooltip:AddDoubleLine("Gold", BP.Money(self.option.src.gold), 0.7, 0.7, 0.7, 1, 1, 1) end
+		GameTooltip:AddLine(self.used and "The plan uses this one." or "Click: use this one for " .. self.entry.slot.label, 0.6, 0.6, 0.6)
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	return b
+end
+
+local function fillCompare(list, y)
+	local c = controls.compare
+	for _, r in ipairs(compareRows) do r:Hide() end
+	local n = 0
+	for _, e in ipairs(plan.slots) do
+		if not e.empty then
+			n = n + 1
+			local r = compareRows[n]
+			if not r then
+				r = CreateFrame("Frame", nil, list)
+				r:SetHeight(ROW_H)
+				r.stripe = tex(r, "BACKGROUND", "panelAlt", 0.55)
+				r.stripe:SetAllPoints()
+				r.slot = text(r, "small", "textMuted")
+				r.slot:SetPoint("LEFT", 10, 0)
+				r.slot:SetWidth(COMPARE_SLOT_W - 14)
+				r.cells = {}
+				for _, t in ipairs(BP.EFFORTS) do r.cells[t] = tierCell(r) end
+				compareRows[n] = r
+			end
+			r.stripe:SetShown(n % 2 == 0)
+			r.slot:SetText(e.custom and (e.slot.label .. "\n" .. colored("accent", BP.EFFORT_LABEL[e.effort])) or e.slot.label)
+			local prev, prevT
+			for _, t in ipairs(BP.EFFORTS) do
+				local cell, o = r.cells[t], e.tiers and e.tiers[t]
+				cell.entry, cell.tier, cell.option = e, t, o
+				cell.used = (e.effort == t) and e.pick ~= nil and o ~= nil and e.pick.id == o.id
+				cell:ClearAllPoints()
+				cell:SetPoint("TOPLEFT", r, "TOPLEFT", (c.colX and c.colX[t]) or 0, -3)
+				cell:SetSize(c.colW or 180, ROW_H - 6)
+				if o then
+					cell.icon:SetTexture(itemIcon(o.id)); cell.icon:Show()
+					-- The same item as the effort before: said so, dimmed.
+					local same = prev and prev.id == o.id
+					cell.name:SetText(same and colored("textMuted", "same as " .. BP.EFFORT_LABEL[prevT]) or itemName(o.id))
+					if not same then cell.name:SetTextColor(itemColor(o.id)) end
+					local gain = o.have and "have" or (o.gainPct and string.format("+%d%%", math.floor(o.gainPct + 0.5))) or (o.newSlot and "new") or ""
+					cell.info:SetText(string.format("%d%%  ·  %s  ·  %s", math.floor((o.pct or 1) * 100 + 0.5), BP.EffortText(o.src and o.src.seconds), gain))
+					cell:SetAlpha(same and 0.6 or 1)
+				else
+					cell.icon:Hide()
+					cell.name:SetText(colored("textMuted", "nothing fits"))
+					cell.info:SetText("")
+					cell:SetAlpha(0.6)
+				end
+				local on = e.effort == t
+				local cr, cg, cb = BP.Color(on and "accent" or "panelAlt")
+				cell.bg:SetColorTexture(cr, cg, cb, on and 0.16 or 0.6)
+				BP.Border(cell, cr, cg, cb, on and 0.7 or 0)
+				cell:Show()
+				if o and not (prev and prev.id == o.id) then prev, prevT = o, t end
+			end
+			r:ClearAllPoints()
+			r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("TOPRIGHT", 0, -y)
+			r:Show()
+			y = y + ROW_H
+		end
+	end
+	return y
+end
+
+-- The compare strip's cards by effort, for the tests.
+function BP.UI_CompareCards()
+	local c = controls.compare
+	if not c then return nil end
+	local out = {}
+	for _, b in ipairs(c.cards) do out[b.key] = b end
+	return out
+end
+
 function Refresh()
 	if not frame then return end
 	syncControls()
 	local list = pages.plan.scroll.child
 	for _, r in ipairs(rows) do r:Hide() end
 	if not plan then
+		if controls.compare then controls.compare:Hide(); if controls.compare.toggle then controls.compare.toggle:Hide() end end
+		for _, r in ipairs(compareRows) do r:Hide() end
 		pages.plan.empty:Show()
 		list:SetHeight(1)
 		frame.summary:SetText("")
@@ -1280,6 +1610,18 @@ function Refresh()
 			return false
 		end)
 	end
+	y = compareStrip(list, y)
+	-- Every slot at each effort, instead of the plan's rows.
+	local grid = s.compareView and controls.compare and controls.compare:IsShown()
+	for _, h in ipairs(controls.headCaps or {}) do h:SetShown(not grid) end
+	if grid then
+		y = fillCompare(list, y)
+		if controls.leftOut then controls.leftOut:Hide() end
+		list:SetHeight(math.max(1, y))
+		pages.plan.scroll:UpdateThumb()
+		return
+	end
+	for _, r in ipairs(compareRows) do r:Hide() end
 	-- Picks left out (under Upgrade at least, or outdone by gear you equipped)
 	-- fold into one line at the foot of the list.
 	local leftOut = 0
@@ -1340,8 +1682,10 @@ function Refresh()
 	if pages.guide and pages.guide:IsShown() then renderGuide(pages.guide) end
 end
 
+local rerun = false
 function BP.RunOptimize()
-	if BP.IsOptimizing() then return end
+	-- Asked while one runs (a quick swap back): run again once it ends, with the newest settings.
+	if BP.IsOptimizing() then rerun = true return end
 	controls.go:SetBusy(true, "Optimizing…")
 	controls.bar:Show()
 	controls.barFill:SetWidth(1)
@@ -1355,8 +1699,9 @@ function BP.RunOptimize()
 		local done = l and string.format("Done in %.1f s  ·  /bpath log for details", (l.totalMs or 0) / 1000) or ""
 		controls.status:SetText(err and ("|c" .. BP.Hex("danger") .. err .. "|r") or done)
 		if p then plan = p end
-		-- A route already built follows the new plan (Polestar would show the old one).
-		if p and BP.Settings().route then
+		-- A route already built follows the new plan (Polestar would show the old one),
+		-- once the last of quick swaps has run (each rebuild is a whole guide).
+		if p and BP.Settings().route and not rerun then
 			local ok, id, why = pcall(BP.BuildRoute, p)
 			if ok and id then
 				BP.Print("Route rebuilt for the new plan.")
@@ -1367,6 +1712,7 @@ function BP.RunOptimize()
 			end
 		end
 		Refresh()
+		if rerun then rerun = false; BP.RunOptimize() end
 	end)
 end
 
@@ -1655,6 +2001,7 @@ local function build()
 			tt:AddLine("Also sets, under More options: " .. orderName .. ", and "
 				.. (((preset.minUpgrade or 0) > 0) and ("upgrades of " .. preset.minUpgrade .. "% or more") or "any upgrade")
 				.. ". Change them there if you like; they hold until you click an effort again.", 0.7, 0.7, 0.7, true)
+			tt:AddLine("Slots you set by hand (click a pick's effort) keep their own.", 0.7, 0.7, 0.7, true)
 		end
 		controls.effort[e] = b
 		prev = b
@@ -1837,6 +2184,7 @@ local function build()
 	local h3 = caption(listHead, "Gain"); h3:SetPoint("RIGHT", -10, 0)
 	local h4 = caption(listHead, "Effort"); h4:SetPoint("CENTER", listHead, "RIGHT", -126, 0)
 	local h5 = caption(listHead, "Of best"); h5:SetPoint("CENTER", listHead, "RIGHT", -219, 0)
+	controls.headCaps = { h2, h3, h4, h5 }
 	local lhair = tex(listHead, "ARTWORK", "text", 0.08)
 	lhair:SetPoint("BOTTOMLEFT"); lhair:SetPoint("BOTTOMRIGHT"); lhair:SetHeight(1)
 

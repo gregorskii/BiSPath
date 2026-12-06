@@ -6,6 +6,27 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- Compare Low, Medium and High before you choose: cards above the plan show
+  what each effort would take (picks, time with shared runs counted once,
+  average upgrade, gold). Click one to plan every slot at that effort.
+- Set each slot's effort on its own to build a custom plan: click a pick's
+  effort chip, or right-click the row. Slots set by hand show their effort
+  under the slot name, a Custom card compares your mix, and the route title
+  and Checklist say how many slots you set.
+- "Compare every slot at each effort": a grid with every slot's Low, Medium
+  and High pick side by side. Click any one to use it.
+
+### Changed
+- Swapping efforts is instant: the list changes at once from the last run,
+  then a quick re-run fixes the order and totals. Swaps made during a re-run
+  queue one more with your latest choice, and a built route is rebuilt once,
+  after the last one.
+- Re-runs are much faster: each item's judged sources, FLBiS's gains over
+  your gear and travel times are cached, and cleared when what they depend on
+  changes (level, gear, standing, pace, blacklists, Faire, PvP rank, Auction
+  House prices).
+
 ## [0.2.2-alpha] - 2026-12-06
 
 ### Added

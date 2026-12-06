@@ -273,6 +273,104 @@ local f = feetPick()
 assert(f.pick.id == 1020 and f.why == "ilvl", "within 2%: the higher item level")
 S.preferIlvl = false
 print("ilvl ok")
+-- Every effort side by side: each slot's best at Low, Medium and High, and
+-- a slot set to its own effort.
+S.effort, S.slotEffort = "high", {}
+local ep = ENV.drive(BP)
+local lowCap, medCap = BP.EFFORT_HOURS.low * 3600, BP.EFFORT_HOURS.medium * 3600
+local withTiers, slow = 0, nil
+for _, e in ipairs(ep.slots) do
+	if e.tiers then
+		withTiers = withTiers + 1
+		local lo, me, hi = e.tiers.low, e.tiers.medium, e.tiers.high
+		if lo then assert(lo.src.seconds <= lowCap, "Low's option fits Low: " .. e.slot.key) end
+		if me then assert(me.src.seconds <= medCap, "Medium's option fits Medium: " .. e.slot.key) end
+		-- More effort never picks a worse item.
+		if lo and me then assert(me.score >= lo.score, "Medium at least Low: " .. e.slot.key) end
+		if me and hi then assert(hi.score >= me.score, "High at least Medium: " .. e.slot.key) end
+		if hi and hi.src.seconds > lowCap and e.pick and e.pick.id == hi.id and not e.custom then slow = slow or e end
+	end
+	assert(e.effort == "high" and not e.custom, "every slot follows the window")
+end
+assert(withTiers > 0, "slots carry each effort's option")
+local tt = BP.TierTotals(ep)
+assert(tt.low and tt.medium and tt.high and tt.custom, "totals per effort")
+assert(tt.low.seconds <= tt.high.seconds + 1, "Low takes no longer than High")
+assert(not ep.slotEffort or next(ep.slotEffort) == nil, "no slot set by hand")
+assert(BP.PlanEffortText(ep) == "High effort", "plain effort")
+-- The compare strip shows the three efforts, High marked; no Custom yet.
+local strip = assert(BP.UI_CompareCards and BP.UI_CompareCards(), "the compare strip")
+assert(strip.low:IsShown() and strip.medium:IsShown() and strip.high:IsShown() and not strip.custom:IsShown(), "three efforts, no Custom")
+assert(strip.high.title:GetText() == "High" and strip.low.line1:GetText():find("picks", 1, true), "cards say what each takes")
+-- One slot at Low: its pick fits Low, the rest stay High, and the plan says so.
+assert(slow, "a slot whose High pick takes longer than Low allows")
+BP.SetSlotEffort(slow.slot.key, "low")
+local cp = ENV.drive(BP)
+local mine
+for _, e in ipairs(cp.slots) do
+	if e.slot.key == slow.slot.key then mine = e
+	elseif e.slot.key ~= "finger2" and e.slot.key ~= "trinket2" then assert(e.effort == "high", "the others stay High: " .. e.slot.key) end
+end
+assert(mine.effort == "low" and mine.custom and cp.slotEffort[slow.slot.key] == "low", "the slot has its own effort")
+assert(not mine.pick or not mine.src or BP.PickSeconds(mine) <= lowCap or mine.why == "pinned" or mine.why == "wish", "its pick fits Low")
+assert(not (mine.pick and mine.pick.id == slow.pick.id), "a quicker item than High's")
+assert(BP.PlanEffortText(cp) == "High effort, 1 slot set by hand", "the plan says so: " .. BP.PlanEffortText(cp))
+assert(strip.custom:IsShown() and strip.custom.title:GetText() == "Custom", "Custom shows while a slot is set by hand")
+-- The slot's menu lists each effort, its own marked, and the way back.
+local items = BP._tierItems(mine)
+assert(items[2].text:find("> Low", 1, true) and items[#items].text:find("window's effort", 1, true), "the slot's effort menu")
+-- Swapping is instant: the slot shows the chosen effort's item before any re-run,
+-- and a swap while a run is going queues one more with the newest choice.
+local plan0 = BP.LastPlan
+BP._chooseTier(mine, "high")
+assert(BP.IsOptimizing(), "a re-run starts")
+assert(mine.effort == "high" and mine.pick.id == mine.tiers.high.id and BP.LastPlan == plan0, "shown at once, before the re-run")
+BP._chooseTier(mine, "low")
+assert(mine.effort == "low" and (not mine.tiers.low or mine.pick.id == mine.tiers.low.id), "and back")
+ENV.drive(BP); ENV.drive(BP)
+local after
+for _, e in ipairs(BP.LastPlan.slots) do if e.slot.key == slow.slot.key then after = e end end
+assert(after.effort == "low" and after.custom, "the queued re-run used the last choice")
+-- A card swaps every slot at once too, before the re-run.
+local before = BP.LastPlan
+BP._chooseAll("medium")
+assert(BP.LastPlan == before, "no re-run yet")
+for _, e in ipairs(before.slots) do
+	if e.tiers then
+		assert(e.effort == "medium" and not e.custom, "every slot at Medium at once: " .. e.slot.key)
+		if e.tiers.medium then assert(e.pick.id == e.tiers.medium.id, "Medium's item: " .. e.slot.key) end
+	end
+end
+ENV.drive(BP)
+assert(BP.Settings().effort == "medium" and BP.CustomSlotCount() == 0, "the window's effort and no slots by hand")
+BP._chooseAll("high")
+ENV.drive(BP)
+BP.SetSlotEffort(slow.slot.key, "low")
+ENV.drive(BP)
+-- Every slot side by side: the cards head the columns, the plan's choice marked.
+S.compareView = true
+BP.RefreshPlanView()
+assert(BP.UI_CompareCards().low:IsShown() and not BP.UI_CompareCards().custom:IsShown(), "columns: Low, Medium, High")
+S.compareView = nil
+BP.RefreshPlanView()
+cp = BP.LastPlan
+-- Kept through a reload.
+BP.SavePlan(cp)
+local back = BP.RestorePlan()
+local rmine
+for _, e in ipairs(back.slots) do if e.slot.key == slow.slot.key then rmine = e end end
+assert(rmine.custom and rmine.effort == "low" and rmine.tiers and rmine.tiers.high and back.slotEffort[slow.slot.key] == "low", "restored with its efforts")
+-- The window's effort set to the slot's own: no longer "by hand"; Clear puts every slot back.
+BP.SetSlotEffort(slow.slot.key, "high")
+assert(BP.CustomSlotCount() == 0, "the window's own effort is no override")
+BP.SetSlotEffort(slow.slot.key, "low")
+BP.ClearSlotEfforts()
+assert(BP.CustomSlotCount() == 0, "cleared")
+-- A swap re-run judges nothing again: every source comes from the cache.
+ENV.drive(BP)
+local lc = BP.LastLog.counts
+assert((lc["sources judged (cached)"] or 0) > 0 and not lc["source lookups"], "a re-run is all cached")
+print("efforts ok")
 -- Basic steps for a quest Polestar builds no guide for, and a one-spawn mob's respawns.
 local basic = BP.BasicQuestSteps(503)
 assert(basic and #basic >= 1 and basic[1].bpFallback and basic[#basic].goals[1].t == "accept", "basic quest steps")

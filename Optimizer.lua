@@ -127,7 +127,10 @@ end
 -- minutes. Cached per quest for the session.
 local QUEST_BASE, QUEST_OBJECT, QUEST_EVENT = 300, 30, 120
 local chainCache, chainReps, chainFlags = {}, {}, {}
-function BP.ClearChainCache() chainCache, chainReps, chainFlags = {}, {}, {} end
+function BP.ClearChainCache()
+	chainCache, chainReps, chainFlags = {}, {}, {}
+	if BP._onChainClear then BP._onChainClear() end -- (sources judged from them: the session caches below)
+end
 BP.On("LOGIN", function()
 	local f = CreateFrame("Frame")
 	pcall(f.RegisterEvent, f, "QUEST_TURNED_IN")
@@ -646,6 +649,73 @@ end
 
 -- Under a pick's time, what it may leave out: an item no data places, a
 -- quest new in Forever whose NPCs' gates nobody has listed.
+-- Each effort's plan in brief, for comparing before choosing: every slot's
+-- best at that effort (entry.tiers), with "custom" for the plan as it is
+-- (slots set by hand). { [effort] = { count, seconds, value, gold, avgPct } }:
+-- picks to get (not what you have, not under Upgrade at least), the time
+-- with shared runs counted once, FLBiS's summed gain, gold, and the mean
+-- upgrade in percent over what you wear.
+function BP.TierTotals(plan)
+	if not plan then return nil end
+	local out = {}
+	local function total(get)
+		local srcs, t = {}, { count = 0, seconds = 0, value = 0, gold = 0 }
+		local pctSum, pctN = 0, 0
+		for _, en in ipairs(plan.slots or {}) do
+			local o = get(en)
+			if o and o.src and not o.have and not o.small then
+				srcs[#srcs + 1] = o.src
+				t.count = t.count + 1
+				t.value = t.value + (o.value or 0)
+				t.gold = t.gold + (o.src.gold or 0)
+				if o.gainPct then pctSum, pctN = pctSum + o.gainPct, pctN + 1 end
+			end
+		end
+		t.seconds = BP.TogetherSeconds(srcs)
+		t.avgPct = pctN > 0 and pctSum / pctN or nil
+		return t
+	end
+	for _, t in ipairs(BP.EFFORTS) do
+		out[t] = total(function(en) return en.tiers and en.tiers[t] end)
+	end
+	out.custom = total(function(en) return en.pick and en.src and en end)
+	out.custom.seconds = plan.seconds or out.custom.seconds
+	return out
+end
+
+-- Sets slot `key`'s effort (low | medium | high), or back to the window's
+-- with nil. A slot set by hand keeps its effort when the window's changes;
+-- a pin on the slot gives way to it.
+function BP.SetSlotEffort(key, effort)
+	local s = BP.Settings()
+	s.slotEffort = s.slotEffort or {}
+	if effort == s.effort then effort = nil end
+	s.slotEffort[key] = effort
+	s.pins[key] = nil
+end
+
+function BP.ClearSlotEfforts()
+	local s = BP.Settings()
+	s.slotEffort = {}
+end
+
+-- A plan's effort in words: "Medium effort", or "Medium effort, 3 slots
+-- set by hand" when some slots have their own.
+function BP.PlanEffortText(plan)
+	local text = (BP.EFFORT_LABEL[plan and plan.effort] or tostring(plan and plan.effort or "?")) .. " effort"
+	local n = 0
+	for _ in pairs(plan and plan.slotEffort or {}) do n = n + 1 end
+	if n > 0 then text = text .. ", " .. n .. (n == 1 and " slot" or " slots") .. " set by hand" end
+	return text
+end
+
+-- How many slots have an effort of their own.
+function BP.CustomSlotCount()
+	local n = 0
+	for _ in pairs(BP.Settings().slotEffort or {}) do n = n + 1 end
+	return n
+end
+
 function BP.AddEstimateNotes(tt, src)
 	if not (tt and src) then return end
 	if src.rough then
@@ -678,21 +748,37 @@ end
 -- Session caches (cleared when FLBiS's answers or the level change)
 ---------------------------------------------------------------------------
 
-local cache = { scores = {}, rows = {}, scan = nil, ids = nil, estimates = {} }
+-- judged: each item's sources as judgeRow saw them (for a target level and
+-- blacklist), so a re-run (an effort swapped) judges nothing again; gains:
+-- FLBiS's gain and score per item and spec line over the gear you wear;
+-- travel: Polestar's travel seconds between two points.
+local cache = { scores = {}, rows = {}, scan = nil, ids = nil, estimates = {}, judged = {}, gains = {}, travel = {} }
+BP._onChainClear = function() cache.judged = {} end
 -- Estimated scores stand for one run only.
 local function dropEstimates()
 	for k in pairs(cache.estimates) do cache.scores[k] = nil end
 	cache.estimates = {}
 end
-local function clearAnswers() cache.scores = {}; cache.rows = {}; cache.scan = nil end
+local function clearAnswers() cache.scores = {}; cache.rows = {}; cache.scan = nil; cache.judged = {}; cache.gains = {} end
 BP.On("LOGIN", function()
 	local FLB = BP.FLB()
-	if FLB and FLB.OnChanged then FLB.OnChanged(function() cache.scores = {}; cache.scan = nil end) end
+	if FLB and FLB.OnChanged then FLB.OnChanged(function() cache.scores = {}; cache.scan = nil; cache.gains = {} end) end
 	local f = CreateFrame("Frame")
 	f:RegisterEvent("PLAYER_LEVEL_UP")
-	f:SetScript("OnEvent", clearAnswers)
+	pcall(f.RegisterEvent, f, "PLAYER_EQUIPMENT_CHANGED")
+	pcall(f.RegisterEvent, f, "AUCTION_HOUSE_CLOSED")
+	f:SetScript("OnEvent", function(_, ev)
+		if ev == "PLAYER_EQUIPMENT_CHANGED" then cache.gains = {}
+		elseif ev == "AUCTION_HOUSE_CLOSED" then cache.judged = {}
+		else clearAnswers() end
+	end)
+	-- Your pace is in every judged time: learned anew, judged anew.
+	for _, name in ipairs({ "RecordPace", "ForgetPace" }) do
+		local orig = BP[name]
+		if orig then BP[name] = function(...) cache.judged = {}; return orig(...) end end
+	end
 end)
-function BP.ClearCache() clearAnswers(); cache.ids = nil; if BP.ClearLongevity then BP.ClearLongevity() end; if BP.Zone and BP.Zone.ClearIndex then BP.Zone.ClearIndex() end end
+function BP.ClearCache() clearAnswers(); cache.ids = nil; cache.travel = {}; if BP.ClearLongevity then BP.ClearLongevity() end; if BP.Zone and BP.Zone.ClearIndex then BP.Zone.ClearIndex() end end
 
 ---------------------------------------------------------------------------
 -- The log: where a run spent its time (/bis log)
@@ -774,7 +860,10 @@ local function run(progress)
 	local target = BP.TargetLevel()
 	local bl = BP.Blacklist()
 	local wish = s.useWishLists and BP.WishItems() or {}
-	local cap = BP.EFFORT_HOURS[s.effort] * 3600
+	-- Each slot's effort cap: its own (BP.SetSlotEffort) else the window's.
+	local function capOf(effort) return (BP.EFFORT_HOURS[effort] or BP.EFFORT_HOURS.medium) * 3600 end
+	local lowCap = capOf("low")
+	local function slotEffort(key) return (s.slotEffort and s.slotEffort[key]) or s.effort end
 	local noGold = (s.goldBudget == 0) -- "None": only sources that cost no gold
 	local pinned = {}
 	for _, id in pairs(s.pins) do pinned[id] = true end
@@ -963,6 +1052,24 @@ local function run(progress)
 		count("scored with level " .. target .. " weights (approximate)", #all)
 	end
 
+	-- What judged sources depend on besides the item: the target level and
+	-- FLBiS's boss and dungeon blacklists (cache.judged). Standing and learned
+	-- gates clear it (BP.ClearChainCache), your pace too, and Auction House
+	-- prices (a craft's reagents) when you leave the Auction House.
+	local judgeKey
+	do
+		local n = {}
+		for _, k in ipairs({ "boss", "dungeon" }) do
+			local ids = {}
+			for id in pairs(bl[k] or {}) do ids[#ids + 1] = tostring(id) end
+			table.sort(ids)
+			n[#n + 1] = table.concat(ids, ",")
+		end
+		-- (and the Faire switch, which lets its vendors through, and your PvP rank, which times rank gear)
+		local rank = BP.PvPRank and BP.PvPRank() or 0
+		judgeKey = target .. "|" .. table.concat(n, ";") .. "|" .. (s.content.faire and "F" or "") .. tostring(rank) .. "|"
+	end
+
 	-- 2c. Sources, best score first, until each group has its picks and alternatives.
 	phase("ask Polestar for sources")
 	local scored = {}
@@ -1000,6 +1107,9 @@ local function run(progress)
 			end
 		end
 		table.sort(list, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.e.id < b.e.id end)
+		-- Sourced until even Low effort has its picks and alternatives: any
+		-- slot can be set to any effort (BP.SetSlotEffort), and what fits Low
+		-- fits Medium and High too.
 		local out, allowed = {}, 0
 		local want = (need[g] or 1) + 4
 		for _, x in ipairs(list) do
@@ -1017,25 +1127,34 @@ local function run(progress)
 				count("source lookups")
 				if ms > 15 then log.slow[#log.slow + 1] = { id = e.id, ms = ms } end
 			end
-			local bestSrc, bestAny, over
-			for _, row in ipairs(rows) do
-				local j = judgeRow(row, target, bl, e.id, me)
-				if j then
-					if not bestAny or j.seconds < bestAny.seconds then bestAny = j end
-					if s.content[j.kind] and not (noGold and (j.gold or 0) > 0) then
-						if j.seconds <= cap then
-							if not bestSrc or j.seconds < bestSrc.seconds then bestSrc = j end
-						elseif j.bundle and (not over or j.seconds < over.seconds) then
-							over = j
-						end
-					end
+			-- open: the quickest source your content and gold allow, however long;
+			-- openBundle: the quickest of those that shares runs (bundling pass).
+			-- Each slot's effort then takes them or not (viewFor).
+			local open, openBundle, bestAny
+			local jk = judgeKey .. e.id
+			local judged = cache.judged[jk]
+			if judged then
+				count("sources judged (cached)")
+			else
+				judged = {}
+				for _, row in ipairs(rows) do
+					local j = judgeRow(row, target, bl, e.id, me)
+					if j then judged[#judged + 1] = j end
+				end
+				cache.judged[jk] = judged
+			end
+			for _, j in ipairs(judged) do
+				if not bestAny or j.seconds < bestAny.seconds then bestAny = j end
+				if s.content[j.kind] and not (noGold and (j.gold or 0) > 0) then
+					if not open or j.seconds < open.seconds then open = j end
+					if j.bundle and (not openBundle or j.seconds < openBundle.seconds) then openBundle = j end
 				end
 			end
 			if bestAny then
 				local rec = e.rec or (scan.byId[e.id] and scan.byId[e.id].rec)
 				out[#out + 1] = { id = e.id, group = g, score = x.score, linePct = x.linePct, req = e.req, unique = e.unique, ilvl = rec and rec.ilvl or 0,
-					src = bestSrc, over = over, anySrc = bestAny, wish = wish[e.id], pinned = pinned[e.id] }
-				if bestSrc then allowed = allowed + 1 end
+					open = open, openBundle = openBundle, anySrc = bestAny, wish = wish[e.id], pinned = pinned[e.id] }
+				if open and open.seconds <= lowCap then allowed = allowed + 1 end
 			end
 			tick()
 		end
@@ -1050,8 +1169,21 @@ local function run(progress)
 		en.gains, en.value = {}, 0
 		local known, up = false, false
 		for li, line in ipairs(lines) do
-			local gn = FLB.GetGain(id, line.index)
-			if gn == nil then gn = FLB.GetGain(id, line.index, { later = true }) end
+			local gk = id .. ":" .. tostring(line.index or 1)
+			local gc = cache.gains[gk]
+			if not gc then
+				local gn = FLB.GetGain(id, line.index)
+				if gn == nil then gn = FLB.GetGain(id, line.index, { later = true }) end
+				local sc
+				if FLB.ScoreItem then
+					local okS, v = pcall(FLB.ScoreItem, id, nil, line.index)
+					if okS and type(v) == "number" then sc = v end
+				end
+				gc = { gn = gn, sc = sc }
+				-- (an answer FLBiS hasn't got yet is asked again next run)
+				if gn ~= nil then cache.gains[gk] = gc end
+			end
+			local gn = gc.gn
 			en.gains[li] = gn
 			if gn ~= nil then
 				known = true
@@ -1066,9 +1198,14 @@ local function run(progress)
 		local sum, n, empty = 0, 0, false
 		for li, line in ipairs(lines) do
 			local gn = en.gains[li]
-			if gn and gn > 0 and FLB.ScoreItem then
-				local okS, sc = pcall(FLB.ScoreItem, id, nil, line.index)
-				if okS and type(sc) == "number" then
+			local gc = cache.gains[id .. ":" .. tostring(line.index or 1)]
+			local sc = gc and gc.sc
+			if not gc and gn and gn > 0 and FLB.ScoreItem then
+				local okS, v = pcall(FLB.ScoreItem, id, nil, line.index)
+				if okS and type(v) == "number" then sc = v end
+			end
+			if gn and gn > 0 then
+				if type(sc) == "number" then
 					local old = sc - gn
 					if old > 0 then sum, n = sum + gn / old * 100, n + 1 else empty = true end
 				end
@@ -1082,12 +1219,34 @@ local function run(progress)
 			and en.why ~= "wish" and en.why ~= "pinned") or nil
 	end
 	BP._gains = gains
+	-- A candidate as a slot with cap `cap` sees it: src, its quickest source
+	-- if that fits the cap; over, a source past it that shares runs (for the
+	-- bundling pass). A copy: the ring and weapon groups feed two slots, each
+	-- with its own effort.
+	local function viewFor(c, cap)
+		local v = {}
+		for k, val in pairs(c) do v[k] = val end
+		v.src = (c.open and c.open.seconds <= cap) and c.open or nil
+		v.over = (not v.src and c.openBundle) or nil
+		return v
+	end
+	-- What a pick gains (FLBiS), without touching a slot's entry.
+	local function gainOf(id)
+		local t = {}
+		gains(t, id)
+		return t
+	end
 	local taken = {}
+	local takenTier = {}
+	for _, t in ipairs(BP.EFFORTS) do takenTier[t] = {} end
+	plan.slotEffort = {}
 	for _, slot in ipairs(BP.SLOTS) do
+		local effort = slotEffort(slot.key)
+		local cap = capOf(effort)
 		local pool, ref = {}, 0
 		for _, g in ipairs(slotGroups[slot.key]) do
 			for _, c in ipairs(scored[g] or {}) do
-				pool[#pool + 1] = c
+				pool[#pool + 1] = viewFor(c, cap)
 				if c.score > ref then ref = c.score end
 			end
 		end
@@ -1123,7 +1282,26 @@ local function run(progress)
 				end
 			end
 		end
-		local entry = { slot = slot, ref = ref, empty = (#slotGroups[slot.key] == 0) }
+		local entry = { slot = slot, ref = ref, empty = (#slotGroups[slot.key] == 0), effort = effort,
+			custom = (s.slotEffort and s.slotEffort[slot.key]) and true or nil, cap = cap }
+		if entry.custom then plan.slotEffort[slot.key] = effort end
+		-- The slot's best at each effort, to compare before choosing (BP.TierTotals):
+		-- the best-scoring item whose quickest source fits that effort.
+		entry.tiers = {}
+		for _, t in ipairs(BP.EFFORTS) do
+			local tcap = capOf(t)
+			for _, c in ipairs(pool) do
+				local tk = takenTier[t]
+				local freeT = not (tk[c.id] and (c.unique or c.group == "finger" or c.group == "trinket" or c.group == "w1h"))
+				if c.open and c.open.seconds <= tcap and freeT then
+					tk[c.id] = true
+					local gt = gainOf(c.id)
+					entry.tiers[t] = { id = c.id, score = c.score, pct = ref > 0 and c.score / ref or 1, src = c.open,
+						gain = gt.gain, gainPct = gt.gainPct, newSlot = gt.newSlot, value = gt.value, have = gt.have, small = gt.small }
+					break
+				end
+			end
+		end
 		if pick then
 			taken[pick.id] = true
 			entry.pick, entry.why = pick, why
@@ -1162,7 +1340,7 @@ local function run(progress)
 					local list = { c.over }
 					for _, o in ipairs(others) do list[#list + 1] = o end
 					local added = BP.TogetherSeconds(list) - base
-					if added <= cap then
+					if added <= en.cap then
 						if en.pick then taken[en.pick.id] = nil end
 						taken[c.id] = true
 						en.pick, en.src, en.why = c, c.over, "bundled"
@@ -1311,7 +1489,13 @@ local function run(progress)
 		for i, en in ipairs(left) do
 			local list = { en.src }
 			for _, o in ipairs(srcs) do list[#list + 1] = o end
-			local trip = (BP.Travel and pos and placeOf(en)) and BP.Travel(pos, placeOf(en)) or 0
+			local trip = 0
+			local to = pos and placeOf(en)
+			if BP.Travel and to then
+				local tk = string.format("%s:%.3f:%.3f>%s:%.3f:%.3f", tostring(pos.map), pos.x or 0, pos.y or 0, tostring(to.map), to.x, to.y)
+				trip = cache.travel[tk]
+				if not trip then trip = BP.Travel(pos, to) or 0; cache.travel[tk] = trip end
+			end
 			trip = trip * (en.src.pace or 1) -- your pace covers getting there too
 			local added = math.max(300, BP.TogetherSeconds(list) - base + trip)
 			local fits = (not budget or used + added <= budget) and (not goldBudget or spent + (en.src.gold or 0) <= goldBudget)
@@ -1374,6 +1558,16 @@ local function candData(c)
 		wish = c.wish, pinned = c.pinned, allowed = c.src ~= nil, src = srcData(c.src or c.anySrc) }
 end
 
+local function tierData(tiers)
+	if not tiers then return nil end
+	local out = {}
+	for t, o in pairs(tiers) do
+		out[t] = { id = o.id, score = o.score, pct = o.pct, src = srcData(o.src), gain = o.gain, gainPct = o.gainPct,
+			newSlot = o.newSlot, value = o.value, have = o.have, small = o.small }
+	end
+	return out
+end
+
 local PLAN_FIELDS = { "target", "effort", "spec", "setup", "classFile", "exact", "specMode", "session", "sessionSeconds", "sessionValue",
 	"sessionCount", "goldBudget", "goldSpent", "noGold", "limited", "goldAll", "seconds", "alone", "order", "minUpgrade" }
 
@@ -1391,8 +1585,10 @@ function BP.SavePlan(plan)
 			overGold = e.overGold, added = e.added, conflict = e.conflict, trip = e.trip,
 			gainPct = e.gainPct, newSlot = e.newSlot, small = e.small, passedBy = e.passedBy, pick = candData(e.pick), src = srcData(e.src), alts = alts,
 			bundle = e.bundle and e.bundle.key or nil,
+			effort = e.effort, custom = e.custom, tiers = tierData(e.tiers),
 		}
 	end
+	out.slotEffort = BP.DataCopy(plan.slotEffort)
 	for _, b in ipairs(plan.bundles or {}) do
 		local members = {}
 		for _, m in ipairs(b.members) do members[#members + 1] = m.slot.key end
@@ -1409,7 +1605,7 @@ function BP.RestorePlan()
 	local slotByKey = {}
 	for _, sl in ipairs(BP.SLOTS) do slotByKey[sl.key] = sl end
 	local plan = { slots = {}, lines = saved.lines or {}, bundles = {}, restored = true, savedAt = saved.at,
-		conflicts = BP.DataCopy(saved.conflicts) }
+		conflicts = BP.DataCopy(saved.conflicts), slotEffort = BP.DataCopy(saved.slotEffort) }
 	for _, k in ipairs(PLAN_FIELDS) do plan[k] = saved[k] end
 	local bySlot = {}
 	for _, d in ipairs(saved.slots) do

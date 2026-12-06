@@ -412,7 +412,7 @@ function BP.BuildRoute(plan)
 	local steps, failed = buildSteps(list)
 	if #steps == 0 then return nil, "Polestar could not build a guide for any pick." end
 
-	local title = string.format("BiS Path · level %d · %s effort", plan.target, BP.EFFORT_LABEL[plan.effort] or plan.effort)
+	local title = string.format("BiS Path · level %d · %s", plan.target, BP.PlanEffortText(plan))
 	if plan.session then title = title .. string.format(" · %d h session", plan.session) end
 	local prevCurrent, prevSaved = current, BP.Settings().route
 	current = { title = title, steps = BP.DataCopy(steps) }

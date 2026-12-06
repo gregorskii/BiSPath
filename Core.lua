@@ -50,6 +50,7 @@ function BP.Settings()
 	copyDefaults(BiSPathChar, DEFAULTS)
 	BiSPathChar.pins = BiSPathChar.pins or {}   -- slotKey -> itemId
 	BiSPathChar.skips = BiSPathChar.skips or {} -- itemId -> true
+	BiSPathChar.slotEffort = BiSPathChar.slotEffort or {} -- slotKey -> low | medium | high (BP.SetSlotEffort)
 	return BiSPathChar
 end
 
