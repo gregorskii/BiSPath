@@ -31,3 +31,5 @@ Polestar route to collect them, and a shopping list for the trip.
 
 https://github.com/gregorskii/BiSPath (GPL-3.0). Not affiliated with Polestar or Forever Leveling
 BiS.
+
+Built with [Claude Code](https://claude.com/claude-code).

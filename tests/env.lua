@@ -103,7 +103,7 @@ Polestar = {
 			local rows = {}
 			for _, s in ipairs(codexItems[id].sources) do
 				local effort = ({ pvp = 3600 * 40, vendor = 60, quest = 1200, drop = s.instance == "mc" and 7200 * 6 or (s.instance and 2400 * 8 or 3600 * 3), craft = 1800 })[s.type]
-				rows[#rows + 1] = { type = s.type, src = s, available = true, effort = effort, label = "Src" .. id, zone = "Somewhere", chance = s.chance, instance = s.instance }
+				rows[#rows + 1] = { type = s.type, src = s, available = true, effort = effort, label = "Src" .. id, zone = "Somewhere", chance = s.chance, instance = s.instance, map = 1453, x = 40, y = 60 }
 			end
 			return rows
 		end,
