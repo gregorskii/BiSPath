@@ -86,8 +86,11 @@ function BP.NowText(e)
 	if not src then return "" end
 	local row = src.row or {}
 	-- A standing the chain still wants comes first.
+	local G = BP.RepGates
 	for _, need in ipairs(src.repNeeds or {}) do
-		if (BP.Standing and BP.Standing(need.faction) or 0) < need.standing then
+		if G and need.faction then
+			if G.Gap(need.faction, need.standing) > 0 then return "Reach " .. G.NeedText(need) end
+		elseif (BP.Standing and BP.Standing(need.faction) or 0) < need.standing then
 			return "Reach " .. (STANDING[need.standing] or "?") .. " with " .. need.name
 		end
 	end

@@ -42,6 +42,7 @@ GameTooltip = mock("GameTooltip")
 SlashCmdList = {}
 function tinsert(t, v) table.insert(t, v) end
 function wipe(t) for k in pairs(t) do t[k] = nil end return t end
+function strsplit(sep, s) local out = {} for part in (s .. sep):gmatch("(.-)" .. sep:gsub("%p", "%%%0")) do out[#out + 1] = part end return unpack(out) end
 function geterrorhandler() return function(e) print("ERROR: " .. tostring(e)) end end
 function UnitClass() return "Priest", "PRIEST" end
 function UnitLevel() return 60 end
@@ -208,7 +209,7 @@ ForeverLevelingBiSDB = { chars = { Me = { wish = { { 1005 } }, blacklist = { ite
 local ENV = {}
 function ENV.load()
 	local ns = {}
-	for _, f in ipairs({ "Core.lua", "Pace.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "Zone.lua", "Moments.lua", "Alts.lua", "UI.lua", "Tracker.lua" }) do
+	for _, f in ipairs({ "Core.lua", "Pace.lua", "RepGates.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "Zone.lua", "Moments.lua", "Alts.lua", "UI.lua", "Tracker.lua" }) do
 		local chunk = assert(loadfile(root .. "/" .. f))
 		chunk("BiSPath", ns)
 	end

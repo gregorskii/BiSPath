@@ -125,14 +125,15 @@ end
 -- quest's objectives but only a flat ten minutes for each earlier quest still
 -- open: a chain step like "Mountain of Bones" (426 bones) then looked like
 -- minutes. Cached per quest for the session.
-local QUEST_BASE, QUEST_ITEM, QUEST_OBJECT, QUEST_EVENT = 300, 60, 30, 120
-local chainCache, chainReps = {}, {}
+local QUEST_BASE, QUEST_OBJECT, QUEST_EVENT = 300, 30, 120
+local chainCache, chainReps, chainFlags = {}, {}, {}
+function BP.ClearChainCache() chainCache, chainReps, chainFlags = {}, {}, {} end
 BP.On("LOGIN", function()
 	local f = CreateFrame("Frame")
 	pcall(f.RegisterEvent, f, "QUEST_TURNED_IN")
 	pcall(f.RegisterEvent, f, "PLAYER_LEVEL_UP")
 	pcall(f.RegisterEvent, f, "UPDATE_FACTION")
-	f:SetScript("OnEvent", function() chainCache, chainReps = {}, {} end)
+	f:SetScript("OnEvent", function() BP.ClearChainCache() end)
 end)
 -- The character's standing with a faction (1 Hated .. 8 Exalted), by Polestar's
 -- Compat, else the client.
@@ -152,45 +153,137 @@ BP.Standing = standing
 
 local REP_STANDING = 14400 -- Polestar's own: four hours a standing to climb
 
+-- Travel between a chain's places: Polestar's direct estimate (running in a
+-- straight line; another continent, an hour), held to what flights and boats
+-- make of it. Not the route planner: a plan judges hundreds of chains.
+local LEG_SAME_MAX, LEG_CROSS = 900, 1500
+local function legSeconds(from, to)
+	if not (from and to) or (from.map == to.map and from.x == to.x and from.y == to.y) then return 0 end
+	local L = Polestar and Polestar.Lookup
+	local ok, t = false, nil
+	if L and L.Travel then ok, t = pcall(L.Travel, from, to, true) end
+	if not (ok and type(t) == "number") then
+		return from.map == to.map and 0 or LEG_SAME_MAX
+	end
+	local K = Polestar and Polestar.Compat
+	local cross = false
+	if K and K.MapToWorld then
+		local c1 = K.MapToWorld(from.map, from.x, from.y, from.f)
+		local c2 = K.MapToWorld(to.map, to.x, to.y, to.f)
+		cross = c1 and c2 and c1 ~= c2 or false
+	end
+	if cross then return LEG_CROSS end
+	return math.min(t, LEG_SAME_MAX)
+end
+
+-- The spawn of a list nearest a point: on its map if any, else the first.
+local function spawnNear(spawns, at)
+	if type(spawns) ~= "table" or not spawns[1] then return nil end
+	if at then
+		for _, sp in ipairs(spawns) do if sp.map == at.map then return sp end end
+	end
+	return spawns[1]
+end
+
+-- An item objective: kills for its best drop (at its chance), an object's
+-- clicks, nothing when the quest hands it over; -> seconds, where, known.
+local ITEM_UNKNOWN = 600 -- an item no data places (a snapshot, a found thing)
+local function itemObjective(C, L, o, q, level, at)
+	local n = o.count or 1
+	local item = o.id and C.Item(o.id)
+	local best, where
+	for _, src in ipairs(item and item.sources or {}) do
+		if src.type == "quest" and src.quest == q.id then return 0, nil, true end
+		if src.type == "drop" and src.npc and (src.chance or 0) > 0 then
+			local npc = C.Npc(src.npc)
+			local per = (L.KillSeconds and L.KillSeconds(npc and npc.level, level, npc and npc.elite)) or 40
+			local t = n * per * 100 / math.min(src.chance, 100)
+			if not best or t < best then best, where = t, npc and spawnNear(npc.spawns, at) end
+		elseif src.type == "object" and src.object then
+			local t = n * QUEST_OBJECT * 100 / math.min((src.chance and src.chance > 0) and src.chance or 100, 100)
+			local obj = C.Object and C.Object(src.object)
+			if not best or t < best then best, where = t, obj and spawnNear(obj.spawns, at) end
+		end
+	end
+	if best then return best, where, true end
+	return n * ITEM_UNKNOWN, nil, false
+end
+
+-- The whole chain, quest by quest: travel from each giver to its objective and
+-- on to its turn-in and the next giver; kills at Polestar's rates; items by
+-- their drop chances; the standings it wants (see RepGates). -> seconds,
+-- needs, flags { hostile, unverified, rough, quests }.
 local function chainSeconds(questId)
-	if chainCache[questId] ~= nil then return chainCache[questId], chainReps[questId] end
+	if chainCache[questId] ~= nil then return chainCache[questId], chainReps[questId], chainFlags[questId] end
 	local C, L = codex(), Polestar and Polestar.Lookup
 	if not (C and L and L.QuestChain) then return 0 end
 	local okP, p = pcall(L.PlayerInfo)
 	local ok, order = pcall(L.QuestChain, questId, okP and p or nil)
 	local level = UnitLevel("player") or 1
-	local total, reps = 0, nil
+	local G = BP.RepGates
+	local total, reps, flags = 0, nil, { quests = 0 }
+	local at -- where the last step left you
 	for _, q in ipairs(ok and type(order) == "table" and order or {}) do
 		if type(q) == "number" then q = C.Quest(q) end
 		if type(q) == "table" then
 			total = total + QUEST_BASE
-			-- A stage that wants a standing first (Brutal Politics: the Magram).
-			-- Polestar checks this only on the reward quest; every stage counts here.
-			if q.repFaction and q.repStanding and q.id ~= questId then
-				local have = standing(q.repFaction)
-				if have < q.repStanding then
-					local f = C.Faction and C.Faction(q.repFaction)
-					reps = reps or {}
-					reps[#reps + 1] = { faction = q.repFaction, name = f and f.name or ("Faction " .. q.repFaction),
-						standing = q.repStanding, have = have, quest = q.id, questTitle = q.title,
-						seconds = (q.repStanding - have) * REP_STANDING }
-					total = total + (q.repStanding - have) * REP_STANDING
+			flags.quests = flags.quests + 1
+			-- Standings the chain wants: a stage's own (Brutal Politics: the
+			-- Magram), the reward quest's too, and its givers' and turn-ins'
+			-- (Ursolan's Blackmaw). One per faction, the highest; counted below
+			-- as the reputation still to earn, not Polestar's four hours a standing.
+			if G then
+				for _, ends in ipairs({ q.start, q["end"] }) do
+					for _, id in ipairs(type(ends) == "table" and ends.npc or {}) do G.Watch[id] = true end
+				end
+				local needs, hostile = G.QuestGates(q)
+				for _, n in ipairs(needs) do n.quest, n.questTitle = q.id, q.title end
+				if needs[1] then reps = G.Merge(reps or {}, needs) end
+				if hostile then flags.hostile = flags.hostile or hostile end
+				if G.Unverified(q) then flags.unverified = flags.unverified or q.title end
+			end
+			-- To its giver (from the last turn-in; the first is the route's).
+			if L.QuestEnd then
+				local okG, giver = pcall(L.QuestEnd, q.start, at)
+				if okG and giver and giver.spawn then
+					if at then total = total + legSeconds(at, giver.spawn) end
+					at = giver.spawn
 				end
 			end
 			for _, o in ipairs(q.objectives or {}) do
 				local n = o.count or 1
+				local where
 				if o.type == "kill" then
 					local npc = o.id and C.Npc(o.id)
 					local per = (L.KillSeconds and L.KillSeconds(npc and npc.level, level, npc and npc.elite)) or 40
 					total = total + n * per
-				elseif o.type == "item" then total = total + n * QUEST_ITEM
-				elseif o.type == "object" then total = total + n * QUEST_OBJECT
+					where = npc and spawnNear(npc.spawns, at)
+				elseif o.type == "item" then
+					local t, w, known = itemObjective(C, L, o, q, level, at)
+					total, where = total + t, w
+					if not known then flags.rough = flags.rough or q.title end
+				elseif o.type == "object" then
+					total = total + n * QUEST_OBJECT
+					local obj = o.id and C.Object and C.Object(o.id)
+					where = obj and spawnNear(obj.spawns, at)
 				else total = total + QUEST_EVENT end
+				if where then
+					if at then total = total + legSeconds(at, where) end
+					at = where
+				end
+			end
+			if L.QuestEnd then
+				local okE, finish = pcall(L.QuestEnd, q["end"], at)
+				if okE and finish and finish.spawn then
+					if at then total = total + legSeconds(at, finish.spawn) end
+					at = finish.spawn
+				end
 			end
 		end
 	end
-	chainCache[questId], chainReps[questId] = total, reps
-	return total, reps
+	for _, n in ipairs(reps or {}) do total = total + (n.seconds or 0) end
+	chainCache[questId], chainReps[questId], chainFlags[questId] = total, reps, flags
+	return total, reps, flags
 end
 BP.ChainSeconds = chainSeconds
 
@@ -353,19 +446,36 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	extra, group = 0, false
 	local bundle -- { key, name, runSec, p, base }: runs shared with other picks
 	local repNeeds -- standings a quest chain's stages want first
+	local unverified -- a quest of the chain new in Forever, its gates unknown
+	local roughStep -- a quest of the chain asks for an item no data places
+	local chainQuests -- quests in the chain, the reward's included
+	-- Polestar's time for the source; its reputation part is redone below.
+	local base = row.effort or 0
 	if row.type == "quest" then
 		local where
 		kind, extra, group, where = questKind(src.quest)
 		-- Every quest of the chain counted, not ten minutes for each earlier one.
-		local chain, reps = 0, nil
-		if src.quest then chain, reps = chainSeconds(src.quest) end
+		local chain, reps, flags = 0, nil, nil
+		if src.quest then chain, reps, flags = chainSeconds(src.quest) end
+		-- An NPC of the chain you found hostile, standing unknown: not a plan.
+		if flags and flags.hostile then return nil end
+		-- Polestar's own four hours a standing for the reward quest's gate: the
+		-- chain counts the real reputation to earn instead.
+		local q = src.quest and codex() and codex().Quest(src.quest)
+		if row.why == "reputation" and q and q.repFaction and q.repStanding then
+			local have = standing(q.repFaction)
+			if have < q.repStanding then base = math.max(0, base - (q.repStanding - have) * REP_STANDING) end
+		end
 		local runSec = extra
-		local errands = chain > (row.effort or 0) and (chain - (row.effort or 0)) or 0
+		local errands = chain > base and (chain - base) or 0
 		extra = extra + errands
 		repNeeds = reps
+		unverified = flags and flags.unverified
+		roughStep = flags and flags.rough
+		chainQuests = flags and flags.quests
 		if where and runSec > 0 then
 			-- The quest's dungeon run is shared; its own errands (the chain) are not.
-			bundle = { key = "i:" .. tostring(where.key), name = where.name, runSec = runSec, p = 1, base = (row.effort or 0) + errands }
+			bundle = { key = "i:" .. tostring(where.key), name = where.name, runSec = runSec, p = 1, base = base + errands }
 		end
 	elseif row.type == "drop" then
 		local k, inst
@@ -396,6 +506,27 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		end
 	elseif (row.type == "vendor" or row.type == "rep") and RAID_REP[repFaction(row, itemId)] then
 		kind = "raids" -- reputation earned only in a raid
+	elseif row.why == "reputation" and (row.type == "vendor" or row.type == "rep") then
+		-- Bought at a standing you don't have: the reputation to earn, not
+		-- Polestar's four hours a standing.
+		kind = sourceKind(row)
+		local faction, need = src.faction, src.standing
+		local L = Polestar and Polestar.Lookup
+		if not (faction and need) and L and L.PurchaseRep then
+			local C = codex()
+			local item = itemId and C and C.Item(itemId)
+			if item then
+				local ok, f, st = pcall(L.PurchaseRep, item, src.npc, true)
+				if ok then faction, need = f, st end
+			end
+		end
+		local G = BP.RepGates
+		if faction and need and G then
+			local have = standing(faction)
+			if have < need then base = math.max(0, base - (need - have) * REP_STANDING) end
+			local n = G.Need(faction, need)
+			if n then repNeeds = { n }; base = base + n.seconds end
+		end
 	elseif row.type == "object" or row.type == "container" then
 		-- A chest or other object, or a container you open: only with a known,
 		-- not-luck chance (Polestar assumes 50% for a chest with none).
@@ -406,7 +537,8 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		kind = sourceKind(row)
 	end
 	if not kind then return nil end
-	return { kind = kind, seconds = (row.effort or 0) + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds,
+	return { kind = kind, seconds = base + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds, unverified = unverified,
+		rough = roughStep, chainQuests = chainQuests,
 		noGuide = (row.guideable == false) or nil }
 end
 
@@ -510,6 +642,18 @@ function BP.TogetherSeconds(srcs)
 	end
 	for _, g in pairs(groups) do total = total + g.runSec * runsForAll(g.ps) end
 	return total
+end
+
+-- Under a pick's time, what it may leave out: an item no data places, a
+-- quest new in Forever whose NPCs' gates nobody has listed.
+function BP.AddEstimateNotes(tt, src)
+	if not (tt and src) then return end
+	if src.rough then
+		tt:AddLine("Rough estimate: " .. src.rough .. " asks for something no data places (counted as ten minutes each).", BP.Color("warning"))
+	end
+	if src.unverified then
+		tt:AddLine("Rough estimate: " .. src.unverified .. " is new in WoW: Forever, and what its NPCs ask of you (a standing, a quest first) isn't in any data yet.", BP.Color("warning"))
+	end
 end
 
 function BP.EffortTier(seconds)
@@ -1220,7 +1364,8 @@ local function srcData(j)
 	if not j then return nil end
 	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, noGuide = j.noGuide,
 		groupSeconds = j.groupSeconds, pace = j.pace, paceN = j.paceN,
-		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds) }
+		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds),
+		unverified = j.unverified, rough = j.rough, chainQuests = j.chainQuests }
 end
 
 local function candData(c)

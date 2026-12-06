@@ -80,6 +80,19 @@ All notable changes to BiS Path. The format follows
 - Quests with elites to kill out in the world count 30 minutes for a group (Saving Sharpbeak showed
   25 minutes for a climb through Jintha'Alor).
 - The add-on carries its CurseForge project ID.
+- Quest chains' time was far too low. It now counts travel between each quest's giver, objective
+  and turn-in (The Morrow Stone, Feralas → Darnassus → Tanaris and back, showed 38 minutes). It
+  also counts items by their drop chance (five at 25% is twenty kills, not five minutes).
+- Reputation costs the reputation still to earn (750 an hour), not four hours a standing, so
+  Hostile 2575/3000 to Neutral is 3,425 to go and Friendly to Honored is 12,000.
+- Reputation gates the data misses: Forever's Blackmaw furbolgs of Ursolan (and Gorn One Eye,
+  Kernda, Meilosh) won't deal with you below their standing with Timbermaw Hold, so their quests' gear
+  now counts that grind, and the zone list leaves them out until you have it. A pick's quest NPC
+  you find hostile in play takes its chain out of the plan until that changes. Reaching a standing
+  a pick waits for says so in chat.
+- A quest reward's source line says where it sits in its chain ("The Morrow Stone (last of 7
+  quests)"). A time with a guess in it says "rough estimate": an item no data places, or a quest new
+  in Forever whose NPCs' requirements aren't known.
 
 ## [0.2.1-alpha] - 2026-12-05
 

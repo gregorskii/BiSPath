@@ -910,4 +910,112 @@ do
 	assert(BiSPathFrame:IsShown(), "the window button opens BiS Path")
 end
 print("tracker bar ok")
+-- Reputation gates and honest chain time.
+do
+	local G = BP.RepGates
+	local Q = Polestar.Codex.Quest
+	local L = Polestar.Lookup
+	local savedQuest, savedChain, savedEnd, savedItem, savedNpc = Q, L.QuestChain, L.QuestEnd, Polestar.Codex.Item, Polestar.Codex.Npc
+	local oldInfo = GetFactionInfoByID
+	-- Hostile 2575/3000 with Timbermaw Hold: 3,425 to Neutral.
+	GetFactionInfoByID = function(id) if id == 576 then return "Timbermaw Hold", "", 2, -6000, -3000, -3425 end end
+	assert(G.Gap(576, 4) == 3425, "the real gap, not whole standings")
+	assert(G.Seconds(3425) == math.floor(3425 / G.REP_PER_HOUR * 3600 + 0.5), "time at the rate")
+	assert(G.NeedText({ faction = 576, name = "Timbermaw Hold", standing = 4 }):find("3,425 reputation to go", 1, true), "the gap in words")
+	-- A faction the client tells nothing about: its known start.
+	GetFactionInfoByID = function() return nil end
+	assert(G.Gap(576, 4) == 3500, "Timbermaw starts at Hostile 2500")
+	GetFactionInfoByID = function(id) if id == 576 then return "Timbermaw Hold", "", 2, -6000, -3000, -3425 end end
+	BP.ClearChainCache()
+
+	-- Report to Rageroar: taken from Ekkal (friendly), handed in at Ursolan.
+	local qs = {
+		[86746] = { id = 86746, title = "The Legashi Threat", start = { npc = { 235903 } }, ["end"] = { npc = { 235903 } }, objectives = {} },
+		[86752] = { id = 86752, title = "Report to Rageroar", start = { npc = { 235903 } }, ["end"] = { npc = { 236573 } }, objectives = {} },
+		[600] = { id = 600, title = "Drops", start = { npc = { 950 } }, ["end"] = { npc = { 950 } }, objectives = { { type = "item", id = 3001, count = 5 } } },
+		[601] = { id = 601, title = "A snapshot", start = { npc = { 950 } }, ["end"] = { npc = { 950 } }, objectives = { { type = "item", id = 3002, count = 1 } } },
+		[602] = { id = 602, title = "Far away", start = { npc = { 951 } }, ["end"] = { npc = { 952 } }, objectives = {} },
+		[603] = { id = 603, title = "Their errand", start = { npc = { 953 } }, ["end"] = { npc = { 953 } }, objectives = {} },
+	}
+	Polestar.Codex.Quest = function(id) return qs[id] or Q(id) end
+	Polestar.Codex.Item = function(id)
+		if id == 3001 then return { sources = { { type = "drop", npc = 960, chance = 25 } } } end
+		if id == 3002 then return { sources = {} } end
+		return savedItem(id)
+	end
+	Polestar.Codex.Npc = function(id)
+		if id == 235903 then return { faction = "AH" } end
+		if id == 236573 then return {} end
+		if id == 960 then return { level = 50 } end
+		return savedNpc(id)
+	end
+	L.QuestChain = function(q)
+		if q == 86752 then return { qs[86746], qs[86752] } end
+		return { qs[q] or Q(q) }
+	end
+	local t, needs, flags = BP.ChainSeconds(86752)
+	assert(needs and #needs == 1 and needs[1].faction == 576 and needs[1].standing == 4 and needs[1].points == 3425,
+		"the Blackmaw turn-in wants Neutral with Timbermaw Hold")
+	assert(t >= G.Seconds(3425), "and its grind is in the chain's time")
+	assert(flags.quests == 2, "two quests in the chain")
+	assert(G.QuestBlocked(qs[86752]):find("Neutral", 1, true), "the zone list knows it's blocked")
+	assert(G.QuestBlocked(qs[86746]) == nil, "Ekkal's own quest isn't")
+	-- Neutral reached: no gate.
+	GetFactionInfoByID = function(id) if id == 576 then return "Timbermaw Hold", "", 4, 0, 3000, 10 end end
+	BP.ClearChainCache()
+	local _, needs2 = BP.ChainSeconds(86752)
+	assert(not needs2, "at Neutral nothing to climb")
+	GetFactionInfoByID = function(id) if id == 576 then return "Timbermaw Hold", "", 2, -6000, -3000, -3425 end end
+
+	-- Items by their drop chance; an item no data places is a rough guess.
+	BP.ClearChainCache()
+	local tDrop = BP.ChainSeconds(600)
+	assert(tDrop >= 5 * 40 * 4, "five items at 25%: twenty kills")
+	local _, _, f601 = BP.ChainSeconds(601)
+	assert(f601.rough == "A snapshot", "unplaced item: rough")
+
+	-- Travel between giver and turn-in, held to what flights make of it.
+	L.QuestEnd = function(ends)
+		local id = ends and ends.npc and ends.npc[1]
+		if id == 952 then return { name = "Far", spawn = { map = 1446, x = 50, y = 50 } } end
+		return { name = "Here", spawn = { map = 1444, x = 50, y = 50 } }
+	end
+	local oldTravel, oldCompat = L.Travel, Polestar.Compat.MapToWorld
+	L.Travel = function() return 5000 end
+	Polestar.Compat.MapToWorld = function() return 1, 0, 0 end
+	BP.ClearChainCache()
+	local tFar = BP.ChainSeconds(602)
+	assert(tFar >= 300 + 900 and tFar < 300 + 5000, "a long leg counts, capped")
+
+	-- Learning: a pick's quest NPC found hostile takes its chain out.
+	local oldGUID, oldReaction, oldName = UnitGUID, UnitReaction, UnitName
+	UnitGUID = function() return "Creature-0-1-2-3-953-0000" end
+	UnitReaction = function() return 2 end
+	UnitName = function() return "Grumpy" end
+	G.Watch[953] = true
+	BP.Settings().hostileNpcs = nil
+	G.Check("target")
+	assert(BP.Settings().hostileNpcs[953], "learned: hostile")
+	assert(G.QuestBlocked(qs[603]):find("Grumpy is hostile", 1, true), "its quest is blocked")
+	BP.ClearChainCache()
+	local _, _, f603 = BP.ChainSeconds(603)
+	assert(f603.hostile == "Grumpy", "the chain knows")
+	UnitReaction = function() return 4 end
+	G.Check("target")
+	assert(not BP.Settings().hostileNpcs[953], "friendly again: forgotten")
+	UnitGUID, UnitReaction, UnitName = oldGUID, oldReaction, oldName
+
+	-- The source line says the reward is the last of the chain.
+	local K = BP.UIKit
+	local text = K.sourceText({ kind = "quests", chainQuests = 7, row = { type = "quest", label = "The Morrow Stone", zone = "Feralas" } })
+	assert(text:find("The Morrow Stone (last of 7 quests)", 1, true), "the chain's length on the source line")
+	local rough = K.sourceText({ kind = "quests", rough = "A snapshot", row = { type = "quest", label = "X" } })
+	assert(rough:find("rough estimate", 1, true), "a rough estimate says so")
+
+	L.Travel, Polestar.Compat.MapToWorld = oldTravel, oldCompat
+	Polestar.Codex.Quest, L.QuestChain, L.QuestEnd, Polestar.Codex.Item, Polestar.Codex.Npc = savedQuest, savedChain, savedEnd, savedItem, savedNpc
+	GetFactionInfoByID = oldInfo
+	BP.ClearChainCache()
+end
+print("rep gates ok")
 print("harness ok")

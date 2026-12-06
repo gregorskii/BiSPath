@@ -317,7 +317,10 @@ function Z.Upgrades(map)
 	local out = {}
 	for _, q in ipairs(avail) do
 		local npcId, spot, npc = giverIn(q, map)
-		if npcId then
+		-- Not one you can go and do now: its NPCs want a standing you don't
+		-- have (the Blackmaw of Ursolan), or one was hostile to you.
+		local blocked = BP.RepGates and BP.RepGates.QuestBlocked(q)
+		if npcId and not blocked then
 			local r = bestReward(q)
 			if r and not skip[r.item] then
 				r.npc, r.npcName, r.spot = npcId, npc and npc.name, spot

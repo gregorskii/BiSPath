@@ -209,7 +209,11 @@ local function sourceText(src)
 	local row = src.row or {}
 	local color = KIND_COLOR[src.kind] or "text"
 	local parts = { (KIND_ICON[src.kind] and (inlineIcon(KIND_ICON[src.kind], 12, color) .. " ") or "") .. "|c" .. BP.Hex(color) .. (KIND_LABEL[src.kind] or src.kind) .. "|r" }
-	if row.label then parts[#parts + 1] = row.label end
+	if row.label then
+		-- A chain: the reward comes from its last quest, after all the others.
+		local n = src.chainQuests
+		parts[#parts + 1] = (row.type == "quest" and n and n > 1) and (row.label .. " (last of " .. n .. " quests)") or row.label
+	end
 	if row.chance and row.chance > 0 and row.type ~= "quest" then parts[#parts + 1] = string.format("%.0f%%", row.chance) end
 	if src.kind == "pvp" then
 		local need, mine = src.rank or 0, BP.PvPRank()
@@ -230,6 +234,7 @@ local function sourceText(src)
 	local where = row.zone
 	if not where and row.detail then where = row.detail:match("·%s*(.+)$") or nil end
 	if where and where ~= row.label then parts[#parts + 1] = where end
+	if src.rough or src.unverified then parts[#parts + 1] = colored("warning", "rough estimate") end
 	return table.concat(parts, "  ·  ")
 end
 
@@ -360,9 +365,12 @@ local function makeRow(parent, i)
 		end
 		if e.src and e.src.repNeeds and #e.src.repNeeds > 0 then
 			for _, need in ipairs(e.src.repNeeds) do
-				GameTooltip:AddLine(string.format("Needs %s with %s first", BP.STANDING and BP.STANDING[need.standing] or "?", need.name), BP.Color("warning"))
+				local needText = BP.RepGates and BP.RepGates.NeedText(need)
+					or string.format("%s with %s", BP.STANDING and BP.STANDING[need.standing] or "?", need.name)
+				GameTooltip:AddLine("Needs " .. needText .. " first: counted in its time", BP.Color("warning"))
 			end
 		end
+		BP.AddEstimateNotes(GameTooltip, e.src)
 		if e.bundle then
 			local b = e.bundle
 			GameTooltip:AddLine(string.format("Bundled with %d more from %s: %s together (%s one by one)",
