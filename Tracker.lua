@@ -162,9 +162,10 @@ local function build()
 	frame.bar = bar
 
 	-- The body: the current pick, what to do now, actions, the picks still to get.
+	-- The body fills the window under the bar: a frame with no height draws nothing.
 	local body = CreateFrame("Frame", nil, frame)
 	body:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, 0)
-	body:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+	body:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
 	frame.body = body
 	frame.icon = body:CreateTexture(nil, "ARTWORK")
 	frame.icon:SetSize(30, 30)
