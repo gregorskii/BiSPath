@@ -220,7 +220,10 @@ local function build()
 	frame.rows = {}
 	frame.listHead = K.text(body, "caption", "textMuted")
 	frame.listHead:SetText("NEXT")
-	frame.zoneHead = K.text(body, "caption", "textMuted")
+	-- The zone's own section: a rule across, then a heading in the accent.
+	frame.zoneLine = K.tex(body, "ARTWORK", "textMuted", 0.35)
+	frame.zoneLine:SetHeight(1)
+	frame.zoneHead = K.text(body, "label", "accent")
 	frame.zoneNone = K.text(body, "small", "textMuted")
 	frame.zoneNone:SetJustifyH("LEFT")
 	frame.empty = K.text(body, "note", "textMuted", "CENTER")
@@ -311,12 +314,17 @@ end
 -- "In <zone>": up to ZONE_MAX upgrades from quests here, below y. Returns the new y.
 local function zoneSection(y)
 	for _, r in ipairs(frame.zrows or {}) do r:Hide() end
-	if BP.Settings().zoneUpgrades == false or not BP.Zone then frame.zoneHead:Hide(); frame.zoneNone:Hide() return y end
+	if BP.Settings().zoneUpgrades == false or not BP.Zone then frame.zoneHead:Hide(); frame.zoneNone:Hide(); frame.zoneLine:Hide() return y end
 	local ok, ups = pcall(BP.Zone.Upgrades)
 	if not ok or type(ups) ~= "table" then ups = {} end
-	frame.zoneHead:SetText("IN " .. string.upper(BP.Zone.MapName()))
+	y = y + 6
+	frame.zoneLine:ClearAllPoints()
+	frame.zoneLine:SetPoint("TOPLEFT", 10, -y); frame.zoneLine:SetPoint("RIGHT", frame.body, "RIGHT", -10, 0)
+	frame.zoneLine:Show()
+	y = y + 9
+	frame.zoneHead:SetText(BP.InlineIcon("icon-explore", 13, "accent") .. "  In " .. BP.Zone.MapName())
 	frame.zoneHead:ClearAllPoints(); frame.zoneHead:SetPoint("TOPLEFT", 10, -y); frame.zoneHead:Show()
-	y = y + 16
+	y = y + 20
 	if #ups == 0 then
 		local min = BP.Settings().minUpgrade or 0
 		local text
