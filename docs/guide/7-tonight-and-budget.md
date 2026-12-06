@@ -1,8 +1,7 @@
 # 7. Tonight and your budget
 
 **Every pick gets a value: how much it improves you per hour it takes.** Improvement is Forever
-Leveling BiS's gain; time is the time the item *adds* to your plan (shared runs counted once, gold
-counted as time).
+Leveling BiS's gain; time is the time the item *adds* to your plan (shared runs counted once).
 
 ## How it orders the picks
 
@@ -25,7 +24,13 @@ time left; a long one that doesn't fit is skipped, and smaller ones after it can
 *Example, 2 hours: helm (20 min) + staff (30 min) + gloves (1 h) = 1 h 50 min. A 3-hour farm doesn't
 fit: it shows as "Another day".*
 
-## Gold budget
+## Gold
 
-**Pick 100g or 300g** and picks that would take you over it wait for another day ("Over budget").
-The footer shows what the plan spends.
+The **Gold** row says how much you are willing to spend:
+
+- **None**: only sources that cost no gold. It doesn't just hide expensive picks: for each slot it
+  chooses the best item you can get for free (quests, drops, crafts from gathered materials).
+- **100g or 300g**: picks are added in value order while the gold lasts; the ones that would go over
+  wait for another day ("Over budget").
+- **Any**: no limit. Prices are still shown on each row, and the footer shows what the whole plan
+  costs.

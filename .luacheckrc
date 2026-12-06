@@ -20,7 +20,7 @@ read_globals = {
 	"GameTooltip", "GetAddOnMetadata", "GetCoinTextureString", "GetCursorPosition", "geterrorhandler",
 	"GetFactionInfoByID", "GetItemCount", "GetItemIcon", "GetItemInfo", "GetMoneyString", "GetNumSkillLines",
 	"GetPVPRankInfo", "GetPVPRankProgress", "GetSkillLineInfo", "GetTime", "InCombatLockdown", "IsModifiedClick",
-	"ITEM_QUALITY_COLORS", "LOCALIZED_CLASS_NAMES_MALE", "STANDARD_TEXT_FONT", "tinsert", "UIParent",
+	"ITEM_QUALITY_COLORS", "LOCALIZED_CLASS_NAMES_MALE", "STANDARD_TEXT_FONT", "time", "tinsert", "UIParent",
 	"UISpecialFrames", "UnitClass", "UnitFactionGroup", "UnitLevel", "UnitPVPRank", "wipe",
 	_G = { other_fields = true },
 }

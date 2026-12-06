@@ -65,6 +65,9 @@ local items = {
 	[1008] = { inv = 2, req = 45, class = 4, subclass = 0, stats = { int = 30, sp = 30 } },          -- neck, Horde vendor
 	[1012] = { inv = 3, req = 58, class = 4, subclass = 1, stats = { int = 60, sp = 60 } },          -- shoulder, Alliance PvP rank 13
 	[1011] = { inv = 1, req = 58, class = 4, subclass = 1, stats = { int = 60, sp = 60 } },          -- head, PvP rank gear from an "AH" Orgrimmar vendor
+	[1014] = { inv = 6, req = 45, class = 4, subclass = 1, stats = { int = 99, sp = 99 } },          -- waist, chest luck
+	[1015] = { inv = 8, req = 45, class = 4, subclass = 1, stats = { int = 99, sp = 99 } },          -- feet, chest, chance unknown
+	[1016] = { inv = 16, req = 45, class = 4, subclass = 1, stats = { int = 99, sp = 99 } },         -- back, 0.3% world drop
 	[1013] = { inv = 2, req = 40, class = 4, subclass = 0, stats = { int = 90, sp = 90 } },          -- neck, a Darkmoon Faire vendor's
 	[1009] = { inv = 9, req = 50, class = 4, subclass = 1, stats = { int = 20, sp = 20 } },          -- wrist, Strat drop 12% (too slow alone)
 	[1010] = { inv = 10, req = 50, class = 4, subclass = 1, stats = { int = 10, sp = 10 } },         -- hands, Strat quest
@@ -82,6 +85,9 @@ local codexItems = {
 	[1012] = { sources = { { type = "vendor", npc = 906, cost = 102553 }, { type = "pvp", rank = 13, npc = 906 } } },
 	[1011] = { sources = { { type = "vendor", npc = 905, cost = 102553 }, { type = "pvp", rank = 13, npc = 905 } } },
 	[1013] = { sources = { { type = "vendor", npc = 907, cost = 50000 } } },
+	[1014] = { sources = { { type = "object", object = 3714, chance = 0.05 } } },  -- a random "Solid Chest" roll
+	[1015] = { sources = { { type = "object", object = 3715 } } },                 -- a chest with no known chance
+	[1016] = { sources = { { type = "drop", npc = 902, chance = 0.3 } } },          -- a world-drop BoE
 	[1009] = { sources = { { type = "drop", npc = 904, instance = "strat", chance = 12 } } },
 	[1010] = { sources = { { type = "quest", quest = 504 } } },
 }
@@ -104,7 +110,7 @@ Polestar = {
 		Sources = function(kind, id)
 			local rows = {}
 			for _, s in ipairs(codexItems[id].sources) do
-				local effort = ({ pvp = 3600 * 40, vendor = 60, quest = 1200, drop = s.instance == "mc" and 7200 * 6 or (s.instance and 2400 * 8 or 3600 * 3), craft = 1800 })[s.type]
+				local effort = ({ object = 240, pvp = 3600 * 40, vendor = 60, quest = 1200, drop = s.instance == "mc" and 7200 * 6 or (s.instance and 2400 * 8 or 3600 * 3), craft = 1800 })[s.type]
 				rows[#rows + 1] = { type = s.type, src = s, available = true, effort = effort, label = "Src" .. id, zone = "Somewhere", chance = s.chance, instance = s.instance, map = 1453, x = 40, y = 60 }
 			end
 			return rows

@@ -13,7 +13,7 @@ Polestar route to collect them, and a shopping list for the trip.
 
 - **Optimize for how you play:** target level (or Pre-BiS 60), Low / Medium / High effort, and the
   content you want: quests, dungeons, raids, farming, crafting, vendors, PvP, the Darkmoon Faire.
-- **Gold counts:** prices count as the time it takes you to earn them, with an optional gold budget.
+- **Gold you choose to spend:** prices on every pick; plan with no gold at all, or a budget.
 - **Your spec, or Hybrid:** plan for Holy, Shadow or any spec line you set up in Forever Leveling
   BiS, or Hybrid for the piece that is best across all of them.
 - **Gain per hour and "Tonight":** the best use of 1, 2 or 4 hours.

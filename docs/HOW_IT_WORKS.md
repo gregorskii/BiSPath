@@ -32,13 +32,14 @@ objectives and open prerequisites, a drop's expected kills or runs (40 minutes a
 2 hours a raid run), a craft's steps, a vendor's reputation grind. BiS Path then:
 
 - adds a run to a quest done inside a dungeon or raid;
-- drops world drops with no known chance (Polestar would assume 10%);
+- drops luck: world drops and chests with no known chance (Polestar would assume 10% for a mob,
+  50% for a chest), and any drop, chest or container under 1% (random world chests, world BoEs);
 - counts PvP rank gear from your current rank: hours that grow steeply with the rank (rank 13 from
   nothing is about 900 hours), or a trip to the vendor when you hold the rank;
 - counts raid-only reputations (Zandalar, Brood of Nozdormu, Hydraxian) as raids;
-- adds gold as time: a source's price (the Codex's vendor cost, or a craft's reagents at Polestar's
-  Auction House prices) divided by your gold per hour; a Darkmoon Faire prize with no gold price
-  counts 2 hours of ticket turn-ins;
+- keeps each source's gold apart from its time: the Codex's vendor cost, or a craft's reagents at
+  Polestar's Auction House prices (a Darkmoon Faire prize with no gold price adds 2 hours of ticket
+  turn-ins instead); with Gold set to None, sources that cost gold are not allowed;
 - drops Darkmoon Faire sources unless Faire is on, and holiday sources always (NPC titles name
   them; Polestar's data has no event flag);
 - drops every source for the other faction: by Polestar's faction, race and class checks, by the

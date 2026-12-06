@@ -13,8 +13,9 @@ Before choosing, BiS Path removes every way of getting an item that you can't or
 2. **It is only there during an event**: Darkmoon Faire vendors (unless you switch **Faire** on) and
    holiday vendors (Lunar Festival, Brewfest, Hallow's End and the others). You can't count on them.
 3. **It is PvP rank gear** and **PvP** is off.
-4. **It is a world drop with no known drop chance.** Without a chance, the time can't be estimated
-   honestly (it could look like minutes when it is really days).
+4. **It is luck.** A drop, chest or container with a chance **under 1%**, like the random loot of a
+   "Solid Chest" or a world-drop BoE, and a world drop or chest with **no known chance**. You can't
+   plan around luck, and without a chance the time could look like minutes when it is really days.
 5. **It is on your Forever Leveling BiS blacklist**: the item, its boss, or its dungeon.
 6. **You skipped it** in BiS Path (right-click, *Skip this item*).
 7. **Its kind of content is switched off** (for example raids), or **it takes longer than your

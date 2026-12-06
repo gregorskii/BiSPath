@@ -138,6 +138,13 @@ local function repFaction(row, itemId)
 	end
 end
 
+-- Luck is not a plan: a drop, chest or container whose chance is below this
+-- (in percent) is left out. Random world chests ("Solid Chest") and world-drop
+-- BoEs sit far below it; Polestar would also assume 50% for a chest and 10%
+-- for a mob when it knows no chance, which makes them look like minutes.
+local MIN_CHANCE = 1
+BP.MIN_CHANCE = MIN_CHANCE
+
 local OK_WHY = { level = true, profession = true, reputation = true, skill = true }
 
 -- A Lookup.Sources row -> { kind, seconds, group, label, row } or nil when the
@@ -280,7 +287,9 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		-- Out in the world, a drop with no known chance gets Polestar's 10%
 		-- guess: a BoE world drop at a fraction of a percent would look like
 		-- minutes of farming. Leave those out.
+		-- Out in the world the chance must be known; anywhere, it must not be luck.
 		if not inst and (src.chance or 0) <= 0 then return nil end
+		if src.chance and src.chance > 0 and src.chance < MIN_CHANCE then return nil end
 		kind = k or "farming"
 		local chance = (src.chance and src.chance > 0) and math.min(src.chance, 100) or 10
 		if inst then
@@ -293,6 +302,12 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		end
 	elseif (row.type == "vendor" or row.type == "rep") and RAID_REP[repFaction(row, itemId)] then
 		kind = "raids" -- reputation earned only in a raid
+	elseif row.type == "object" or row.type == "container" then
+		-- A chest or other object, or a container you open: only with a known,
+		-- not-luck chance (Polestar assumes 50% for a chest with none).
+		local chance = row.chance or src.chance
+		if not chance or chance < MIN_CHANCE then return nil end
+		kind = sourceKind(row)
 	else
 		kind = sourceKind(row)
 	end
@@ -330,19 +345,17 @@ local function goldCost(row, itemId)
 	return copper, extra, note
 end
 
--- Every source as the plan sees it: its time, plus its gold counted as the
--- time it takes you to earn it (Settings: gold per hour), and Faire sources
--- under their own switch.
+-- Every source as the plan sees it: its time, the gold it costs (kept apart:
+-- gold spent, not time), and Faire sources under their own switch. A Faire
+-- prize bought with tickets adds the turn-ins' time.
 local function judgeRow(row, target, bl, itemId, p)
 	local j = judgeRowRaw(row, target, bl, itemId, p)
 	if not j then return nil end
 	if row.src and row.src.npc and eventNpc(row.src.npc) == "faire" then j.kind = "faire" end
 	local copper, extra, note = goldCost(row, itemId)
-	local gph = math.max(1, BP.Settings().goldPerHour or 20)
-	local goldSeconds = (copper > 0) and (copper / 10000 / gph * 3600) or 0
-	j.gold, j.goldSeconds, j.goldNote = copper, goldSeconds, note
-	j.seconds = j.seconds + goldSeconds + extra
-	if j.bundle then j.bundle.base = (j.bundle.base or 0) + goldSeconds + extra end
+	j.gold, j.goldNote = copper, note
+	j.seconds = j.seconds + extra
+	if j.bundle then j.bundle.base = (j.bundle.base or 0) + extra end
 	return j
 end
 
@@ -501,6 +514,7 @@ local function run(progress)
 	local bl = BP.Blacklist()
 	local wish = s.useWishLists and BP.WishItems() or {}
 	local cap = BP.EFFORT_HOURS[s.effort] * 3600
+	local noGold = (s.goldBudget == 0) -- "None": only sources that cost no gold
 	local pinned = {}
 	for _, id in pairs(s.pins) do pinned[id] = true end
 	local me = player()
@@ -660,7 +674,28 @@ local function run(progress)
 			end
 			waiting = left
 		end
-		count("items still loading after 3 s (skipped)", #waiting)
+		-- Items the client still has not loaded: estimated from their stats with
+		-- the same weights, scaled to FLBiS's scale by the loaded ones (so no item
+		-- drops out of a plan just because its data was slow that login).
+		if #waiting > 0 then
+			local ratios = {}
+			for _, x in ipairs(all) do
+				local sc = cache.scores[x.e.id .. (x.off and "o" or "") .. ":1"]
+				local rec = x.e.rec or (scan.byId[x.e.id] and scan.byId[x.e.id].rec)
+				local r = rec and rough(rec, lines[1].weights)
+				if sc and sc > 0 and r and r > 0 then ratios[#ratios + 1] = sc / r end
+			end
+			table.sort(ratios)
+			local k = ratios[math.max(1, math.floor(#ratios / 2 + 0.5))] or 1
+			for _, x in ipairs(waiting) do
+				for _, line in ipairs(lines) do
+					local rec = x.e.rec or (scan.byId[x.e.id] and scan.byId[x.e.id].rec)
+					cache.scores[x.e.id .. (x.off and "o" or "") .. ":" .. tostring(line.index or 1)] = rec and (rough(rec, line.weights) * k) or false
+				end
+				x.e.estimated = true
+			end
+		end
+		count("items estimated (data still loading after 3 s)", #waiting)
 	else
 		count("scored with level " .. target .. " weights (approximate)", #all)
 	end
@@ -701,7 +736,7 @@ local function run(progress)
 				x.score = sum / #lines
 			end
 		end
-		table.sort(list, function(a, b) return a.score > b.score end)
+		table.sort(list, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.e.id < b.e.id end)
 		local out, allowed = {}, 0
 		local want = (need[g] or 1) + 4
 		for _, x in ipairs(list) do
@@ -724,7 +759,7 @@ local function run(progress)
 				local j = judgeRow(row, target, bl, e.id, me)
 				if j then
 					if not bestAny or j.seconds < bestAny.seconds then bestAny = j end
-					if s.content[j.kind] then
+					if s.content[j.kind] and not (noGold and (j.gold or 0) > 0) then
 						if j.seconds <= cap then
 							if not bestSrc or j.seconds < bestSrc.seconds then bestSrc = j end
 						elseif j.bundle and (not over or j.seconds < over.seconds) then
@@ -773,7 +808,7 @@ local function run(progress)
 				if c.score > ref then ref = c.score end
 			end
 		end
-		table.sort(pool, function(a, b) return a.score > b.score end)
+		table.sort(pool, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.id < b.id end)
 		local function free(c) return not (taken[c.id] and (c.unique or c.group == "finger" or c.group == "trinket" or c.group == "w1h")) end
 		local pick, why
 		local pinId = s.pins[slot.key]
@@ -881,7 +916,7 @@ local function run(progress)
 	-- (bundled runs counted once), within the session's time when one is set.
 	phase("order by gain per hour")
 	local budget = s.session and s.session * 3600 or nil
-	local goldBudget = s.goldBudget and s.goldBudget * 10000 or nil
+	local goldBudget = (s.goldBudget and s.goldBudget > 0) and s.goldBudget * 10000 or nil
 	local spent = 0
 	local left, picked, srcs, used, value = {}, 0, {}, 0, 0
 	for _, en in ipairs(plan.slots) do
@@ -912,10 +947,105 @@ local function run(progress)
 		if goldBudget and spent + (en.src.gold or 0) > goldBudget then en.overGold = true end
 	end
 	plan.session, plan.sessionSeconds, plan.sessionValue, plan.sessionCount = s.session, used, value, picked
-	plan.goldBudget, plan.goldSpent = goldBudget, spent
+	plan.goldBudget, plan.goldSpent, plan.noGold = goldBudget, spent, noGold
 	plan.limited = (budget ~= nil) or (goldBudget ~= nil)
+	-- What every planned pick costs, for the footer (all of them, not only tonight's).
+	plan.goldAll = 0
+	for _, en in ipairs(plan.slots) do
+		if en.pick and en.src and not en.have then plan.goldAll = plan.goldAll + (en.src.gold or 0) end
+	end
 	return plan
 end
+
+---------------------------------------------------------------------------
+-- The plan through reloads: saved as plain data after every run and put back
+-- as it was at login, so a /reload shows the same plan (Optimize to refresh).
+---------------------------------------------------------------------------
+
+local function rowData(row)
+	if type(row) ~= "table" then return nil end
+	return BP.DataCopy(row) -- with its trainer place, recipe source and the rest, for the route
+end
+
+local function srcData(j)
+	if not j then return nil end
+	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank,
+		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row) }
+end
+
+local function candData(c)
+	if not c then return nil end
+	return { id = c.id, score = c.score, linePct = BP.DataCopy(c.linePct), req = c.req, unique = c.unique, group = c.group,
+		wish = c.wish, pinned = c.pinned, allowed = c.src ~= nil, src = srcData(c.src or c.anySrc) }
+end
+
+local PLAN_FIELDS = { "target", "effort", "spec", "setup", "classFile", "exact", "specMode", "session", "sessionSeconds", "sessionValue",
+	"sessionCount", "goldBudget", "goldSpent", "noGold", "limited", "goldAll", "seconds", "alone" }
+
+function BP.SavePlan(plan)
+	if not plan then BP.Settings().plan = nil return end
+	local out = { at = time and time() or nil, slots = {}, lines = {}, bundles = {} }
+	for _, k in ipairs(PLAN_FIELDS) do out[k] = plan[k] end
+	for _, l in ipairs(plan.lines or {}) do out.lines[#out.lines + 1] = { index = l.index, spec = l.spec, setup = l.setup, label = l.label } end
+	for _, e in ipairs(plan.slots) do
+		local alts = {}
+		for _, a in ipairs(e.alts or {}) do alts[#alts + 1] = candData(a) end
+		out.slots[#out.slots + 1] = {
+			slot = e.slot.key, ref = e.ref, empty = e.empty, why = e.why, pct = e.pct, gain = e.gain, gains = BP.DataCopy(e.gains),
+			value = e.value, have = e.have, order = e.order, marginal = e.marginal, perHour = e.perHour, inSession = e.inSession,
+			overGold = e.overGold, added = e.added, pick = candData(e.pick), src = srcData(e.src), alts = alts,
+			bundle = e.bundle and e.bundle.key or nil,
+		}
+	end
+	for _, b in ipairs(plan.bundles or {}) do
+		local members = {}
+		for _, m in ipairs(b.members) do members[#members + 1] = m.slot.key end
+		out.bundles[#out.bundles + 1] = { key = b.key, name = b.name, kills = b.kills, seconds = b.seconds, alone = b.alone,
+			runs = b.runs, runsAlone = b.runsAlone, members = members }
+	end
+	BP.Settings().plan = out
+end
+
+function BP.RestorePlan()
+	local saved = BP.Settings().plan
+	if type(saved) ~= "table" or type(saved.slots) ~= "table" then return nil end
+	local slotByKey = {}
+	for _, sl in ipairs(BP.SLOTS) do slotByKey[sl.key] = sl end
+	local plan = { slots = {}, lines = saved.lines or {}, bundles = {}, restored = true, savedAt = saved.at }
+	for _, k in ipairs(PLAN_FIELDS) do plan[k] = saved[k] end
+	local bySlot = {}
+	for _, d in ipairs(saved.slots) do
+		local slot = slotByKey[d.slot]
+		if slot then
+			local e = {}
+			for k, v in pairs(d) do e[k] = v end
+			e.slot = slot
+			if d.pick then
+				e.pick = d.pick
+				e.pick.src = d.pick.allowed and d.pick.src or nil
+				e.pick.anySrc = d.pick.src
+			end
+			for _, a in ipairs(e.alts or {}) do a.src = a.allowed and a.src or nil end
+			e.bundle = nil
+			plan.slots[#plan.slots + 1] = e
+			bySlot[d.slot] = e
+		end
+	end
+	for _, b in ipairs(saved.bundles or {}) do
+		local bd = { key = b.key, name = b.name, kills = b.kills, seconds = b.seconds, alone = b.alone, runs = b.runs, runsAlone = b.runsAlone, members = {}, srcs = {} }
+		for _, key in ipairs(b.members or {}) do
+			local e = bySlot[key]
+			if e then e.bundle = bd; bd.members[#bd.members + 1] = e; bd.srcs[#bd.srcs + 1] = e.src end
+		end
+		plan.bundles[#plan.bundles + 1] = bd
+	end
+	return plan
+end
+
+BP.On("LOADED", function()
+	local ok, plan = pcall(BP.RestorePlan)
+	if ok and plan then BP.LastPlan = plan end
+end)
 
 local worker
 function BP.Optimize(onProgress, onDone)
@@ -943,6 +1073,7 @@ function BP.Optimize(onProgress, onDone)
 			if BP.ClearGuideDefs then BP.ClearGuideDefs() end
 			if BP.ClearChecklist then BP.ClearChecklist() end
 			BP.LastPlan = plan
+			if plan then pcall(BP.SavePlan, plan) end
 			onDone(plan, err)
 		end
 	end)

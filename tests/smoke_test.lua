@@ -46,6 +46,7 @@ for _, e in ipairs(plan.slots) do
 	assert(not (e.pick and e.pick.id == 1008 and e.pick.src), "Horde vendor item was offered")
 	assert(not (e.pick and e.pick.id == 1011), "PvP rank gear from an Orgrimmar vendor was offered")
 	assert(not (e.pick and e.pick.id == 1013 and e.pick.src), "a Darkmoon Faire vendor's item was planned")
+	assert(not (e.pick and (e.pick.id == 1014 or e.pick.id == 1015 or e.pick.id == 1016)), "a lucky roll (chest or world drop under 1%) was planned")
 end
 local wrist
 for _, e in ipairs(plan.slots) do if e.slot.key == "wrist" then wrist = e end end
@@ -114,12 +115,13 @@ print("details ok")
 -- The Darkmoon Faire: off, its vendor's item never shows; on, it does, with its
 -- gold counted as time at the gold-per-hour setting.
 S.target, S.specMode, S.session, S.effort = nil, "main", nil, "high"
-S.content.faire, S.goldPerHour = true, 20
+S.content.faire = true
 local fp = ENV.drive(BP)
 local faireItem
 for _, e in ipairs(fp.slots) do if e.pick and e.pick.id == 1013 then faireItem = e end end
 assert(faireItem and faireItem.src and faireItem.src.kind == "faire", "Faire on: the Faire item is planned")
-assert(faireItem.src.gold == 50000 and math.abs(faireItem.src.goldSeconds - 0.25 * 3600) < 1, "5g at 20g/h is a quarter hour")
+assert(faireItem.src.gold == 50000, "its price is kept as gold")
+assert(faireItem.src.seconds < 3600, "gold is not turned into time")
 -- A gold budget smaller than its price leaves it for another day.
 S.goldBudget = 1
 fp = ENV.drive(BP)
@@ -127,6 +129,11 @@ for _, e in ipairs(fp.slots) do
 	if e.pick and e.pick.id == 1013 then assert(e.inSession == false and e.overGold, "over a 1g budget") end
 end
 assert(fp.limited, "a gold budget limits the plan")
+-- "None": only sources that cost no gold; the vendor item is not even picked.
+S.goldBudget = 0
+fp = ENV.drive(BP)
+for _, e in ipairs(fp.slots) do assert(not (e.pick and e.pick.id == 1013 and e.pick.src), "no-gold plan picked a vendor item") end
+assert(fp.noGold, "no-gold plan")
 S.goldBudget, S.content.faire = nil, false
 print("faire and gold ok")
 -- One spec alone: shadow's line scores, gains and labels, not the main spec's.
@@ -138,4 +145,17 @@ for _, e in ipairs(sp.slots) do
 end
 S.specMode = "main"
 print("single spec ok")
+-- Through a reload: the saved plan comes back as it was.
+local before = ENV.drive(BP)
+local saved = BP.RestorePlan()
+assert(saved and saved.restored and #saved.slots == #before.slots, "the plan is saved and restored")
+for i, e in ipairs(before.slots) do
+	local r = saved.slots[i]
+	assert((e.pick and e.pick.id) == (r.pick and r.pick.id), "same pick in slot " .. e.slot.key)
+	assert(r.slot.key == e.slot.key, "same slot")
+end
+-- The route is saved with its steps, and the planner gives them back.
+BP.BuildRoute(before)
+assert(BP.Settings().route and #BP.Settings().route.steps > 0, "the route's steps are saved")
+print("reload ok")
 print("harness ok")

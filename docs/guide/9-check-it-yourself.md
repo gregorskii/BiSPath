@@ -12,8 +12,8 @@ Click the row. The details panel shows the source, the quest chain with your pro
 item, with its sources and map.
 
 **Why this time?**
-The tooltip shows the effort and, when there is a price, how much of the time is gold ("100g = 5 h at
-20g/h"). Use page 3 to redo the sum: runs × 40 minutes for a dungeon, 100 ÷ chance for the runs.
+The tooltip shows the effort and, when there is one, the price. Use page 3 to redo the sum: runs ×
+40 minutes for a dungeon, 100 ÷ chance for the runs.
 
 **Why this one and not another?**
 Right-click the row: *Pick instead* lists the next choices with their % of best and time. If one of

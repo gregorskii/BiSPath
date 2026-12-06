@@ -30,8 +30,7 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   Shadow), or **Hybrid** for the piece that is best across all of them.
 - **Gain per hour and "Tonight".** Picks are ranked by gain per hour; give it 1, 2 or 4 hours and it
   plans the best use of that time.
-- **Gold counts.** Prices are counted as the time it takes you to earn them, and a gold budget keeps
-  the plan affordable.
+- **Gold you choose to spend.** Every pick shows its price; set no gold at all, 100g, 300g or any.
 - **Bundled runs.** Items from one dungeon, raid or mob share their runs, and the time counts them
   once. A drop too slow alone is picked when it rides along with runs you make anyway.
 - **One Polestar route.** The picks become a single guide in its own Polestar tab, in value order,

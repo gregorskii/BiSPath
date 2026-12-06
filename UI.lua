@@ -315,7 +315,7 @@ local function makeRow(parent, i)
 		GameTooltip:AddLine(sourceText(e.src), 1, 1, 1, true)
 		if e.src then GameTooltip:AddDoubleLine("Effort", BP.EFFORT_LABEL[BP.EffortTier(e.src.seconds)] .. "  " .. BP.EffortText(e.src.seconds), 0.7, 0.7, 0.7, 1, 1, 1) end
 		if e.src and (e.src.gold or 0) > 0 then
-			GameTooltip:AddDoubleLine("  of which gold", string.format("%s  =  %s at %dg/h", (GetCoinTextureString or tostring)(e.src.gold), BP.EffortText(e.src.goldSeconds), BP.Settings().goldPerHour or 20), 0.7, 0.7, 0.7, 1, 1, 1)
+			GameTooltip:AddDoubleLine("Gold", (GetCoinTextureString or tostring)(e.src.gold), 0.7, 0.7, 0.7, 1, 1, 1)
 		end
 		if e.src and e.src.goldNote then GameTooltip:AddLine(e.src.goldNote, 0.7, 0.7, 0.7) end
 		GameTooltip:AddDoubleLine("Share of slot's best", string.format("%d%%", math.floor((e.pct or 1) * 100 + 0.5)), 0.7, 0.7, 0.7, 1, 1, 1)
@@ -380,6 +380,7 @@ local function fillRow(r, e)
 	r.name:SetTextColor(itemColor(id))
 	local extra = ""
 	if e.src and e.src.group then extra = extra .. "  ·  |c" .. BP.Hex("warning") .. "Group|r" end
+	if e.src and (e.src.gold or 0) > 0 then extra = extra .. "  ·  " .. ((GetCoinTextureString or tostring)(e.src.gold)) end
 	if e.bundle then
 		extra = extra .. "  ·  " .. BP.InlineIcon("layers", 12, "npc") .. " |c" .. BP.Hex("npc") .. "with " .. (#e.bundle.members - 1) .. " more|r"
 	end
@@ -1029,8 +1030,7 @@ local function syncControls()
 	for _, c in ipairs(BP.CONTENT) do controls.content[c.key]:SetOn(s.content[c.key]) end
 	controls.wish:SetOn(s.useWishLists)
 	for h, b in pairs(controls.session) do b:SetOn((s.session or 0) == h) end
-	for g, b in pairs(controls.gph) do b:SetOn((s.goldPerHour or 20) == g) end
-	for g, b in pairs(controls.gold) do b:SetOn((s.goldBudget or 0) == g) end
+	for g, b in pairs(controls.gold) do b:SetOn((s.goldBudget == nil and g < 0) or s.goldBudget == g) end
 	-- The spec pills follow the player's FLBiS spec lines.
 	local specLines = BP.SpecLines()
 	if #specLines == 0 then specLines = { { index = 1, label = "Main" } } end
@@ -1109,11 +1109,13 @@ function Refresh()
 	if plan.limited then
 		local goldText = ""
 		if plan.goldBudget then goldText = string.format("  ·  %dg of %dg", math.floor((plan.goldSpent or 0) / 10000 + 0.5), math.floor(plan.goldBudget / 10000)) end
+		if plan.noGold then goldText = "  ·  no gold" end
 		frame.summary:SetText(string.format("|c%s%s:|r %d picks  ·  %s  ·  +%.0f gain%s   |c%s%d upgrades in all, %s|r",
 			BP.Hex("accent"), plan.session and "Tonight" or "Planned", plan.sessionCount or 0, BP.EffortText(plan.sessionSeconds or 0), plan.sessionValue or 0, goldText,
 			BP.Hex("textMuted"), count, BP.EffortText(together)))
 	else
-		frame.summary:SetText(string.format("%d upgrades to chase  ·  %s in all%s", count, BP.EffortText(together), saved))
+		local cost = (plan.goldAll or 0) > 0 and ("  ·  " .. ((GetCoinTextureString or tostring)(plan.goldAll))) or (plan.noGold and "  ·  no gold" or "")
+		frame.summary:SetText(string.format("%d upgrades to chase  ·  %s in all%s%s", count, BP.EffortText(together), saved, cost))
 	end
 	if pages.guide and pages.guide:IsShown() then renderGuide(pages.guide) end
 end
@@ -1320,31 +1322,20 @@ local function build()
 	controls.specHybrid = pill(card, "Hybrid", function() s.specMode = "both"; syncControls() end, 60)
 	local c7 = caption(card, "Gold")
 	c7:SetPoint("TOPLEFT", LABEL_X, -208)
-	controls.gph = {}
+	controls.gold = {}
 	prev = nil
-	for _, g in ipairs({ 10, 20, 40 }) do
-		local b = pill(card, g .. "g/h", function() s.goldPerHour = g; syncControls() end, 50)
+	for _, g in ipairs({ 0, 100, 300, -1 }) do
+		local label = (g == 0 and "None") or (g < 0 and "Any") or (g .. "g")
+		local b = pill(card, label, function() s.goldBudget = (g >= 0) and g or nil; syncControls() end, 52)
 		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -212) end
 		b.tooltip = function(tt)
-			tt:AddLine("Gold you make in an hour")
-			tt:AddLine("Prices count as the time it takes you to earn them: at " .. g .. "g an hour, a 100g item adds " .. string.format("%.1f", 100 / g) .. " hours.", 0.7, 0.7, 0.7, true)
-		end
-		controls.gph[g] = b
-		prev = b
-	end
-	local c8 = caption(card, "Budget")
-	c8:SetPoint("LEFT", prev, "RIGHT", 22, 0)
-	controls.gold = {}
-	local prevB
-	for _, g in ipairs({ 0, 100, 300 }) do
-		local b = pill(card, g == 0 and "Any" or (g .. "g"), function() s.goldBudget = (g > 0) and g or nil; syncControls() end, g == 0 and 44 or 52)
-		if prevB then b:SetPoint("LEFT", prevB, "RIGHT", 6, 0) else b:SetPoint("LEFT", c8, "RIGHT", 10, 0) end
-		b.tooltip = function(tt)
 			tt:AddLine("Gold to spend on the plan")
-			tt:AddLine("Picks that would go over it wait for another day.", 0.7, 0.7, 0.7, true)
+			if g == 0 then tt:AddLine("Only sources that cost no gold: quests, drops, your own crafts with gathered materials.", 0.7, 0.7, 0.7, true)
+			elseif g < 0 then tt:AddLine("No limit: prices are shown, nothing is left out for them.", 0.7, 0.7, 0.7, true)
+			else tt:AddLine("Picks that would take the plan over " .. g .. "g wait for another day.", 0.7, 0.7, 0.7, true) end
 		end
 		controls.gold[g] = b
-		prevB = b
+		prev = b
 	end
 
 	controls.specHybrid.tooltip = function(tt)
@@ -1428,6 +1419,10 @@ local function build()
 	plan = BP.LastPlan
 	selectTab("plan")
 	Refresh()
+	if plan and plan.restored then
+		local when = plan.savedAt and date and date("%b %d, %H:%M", plan.savedAt) or "earlier"
+		controls.status:SetText("Your plan from " .. when .. "  ·  Optimize to refresh it")
+	end
 end
 
 do

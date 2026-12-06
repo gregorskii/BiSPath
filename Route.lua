@@ -112,15 +112,22 @@ local function buildSteps(list)
 	return deduped, failed
 end
 
+-- The route's guide: this session's steps, else the steps saved with the
+-- route (a copy each time: Polestar keeps and escapes what it registers).
 local function planner()
 	if not current then
 		local saved = BP.Settings().route
-		if not (saved and saved.picks and #saved.picks > 0) then return nil, "noguide" end
-		local steps = buildSteps(saved.picks)
-		if #steps == 0 then return nil, "noguide" end
-		current = { title = saved.title, steps = steps }
+		if saved and type(saved.steps) == "table" and #saved.steps > 0 then
+			current = { title = saved.title, steps = saved.steps }
+		elseif saved and saved.picks and #saved.picks > 0 then
+			local steps = buildSteps(saved.picks) -- routes saved before steps were kept
+			if #steps == 0 then return nil, "noguide" end
+			current = { title = saved.title, steps = steps }
+		else
+			return nil, "noguide"
+		end
 	end
-	return { title = current.title, steps = current.steps, category = "Lookup" }
+	return { title = current.title, steps = BP.DataCopy(current.steps), category = "Lookup" }
 end
 
 local registered = false
@@ -169,8 +176,10 @@ function BP.BuildRoute(plan)
 
 	local title = string.format("BiS Path · level %d · %s effort", plan.target, BP.EFFORT_LABEL[plan.effort] or plan.effort)
 	if plan.session then title = title .. string.format(" · %d h session", plan.session) end
-	current = { title = title, steps = steps }
-	BP.Settings().route = { title = title, picks = saved }
+	current = { title = title, steps = BP.DataCopy(steps) }
+	-- Saved whole: after a /reload the guide comes back from these steps,
+	-- exactly as built, without asking Polestar again.
+	BP.Settings().route = { title = title, picks = saved, steps = BP.DataCopy(steps), at = time and time() or nil }
 	-- Open it in a tab of its own, as Polestar opens its item guides
 	-- (Lookup.Guide: register, then a new tab; a BiS Path tab already open is
 	-- rebuilt in place). Never Engine.SetGuide: that replaces the active tab,
@@ -197,5 +206,16 @@ function BP.BuildRoute(plan)
 	return guide.id, #picks - #failed
 end
 
--- Polestar loads first (a dependency): register now, so a route tab restored at login finds its planner.
+-- Polestar rebuilds generated tabs while it loads, before BiS Path's files
+-- run, so it cannot rebuild this one. Register the saved route as soon as the
+-- saved variables are in (before PLAYER_LOGIN, when Polestar reopens the
+-- tabs): the tab finds its guide and stays.
 ensurePlanner()
+BP.On("LOADED", function()
+	local saved = BP.Settings().route
+	if not (saved and ((saved.steps and #saved.steps > 0) or (saved.picks and #saved.picks > 0))) then return end
+	local L = Polestar and Polestar.Lookup
+	if not (L and L.BuildGuide and Polestar.RegisterGuide) then return end
+	local ok, guide = pcall(L.BuildGuide, "bispath", 1)
+	if ok and guide then pcall(Polestar.RegisterGuide, guide) end
+end)

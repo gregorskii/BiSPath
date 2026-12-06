@@ -15,10 +15,9 @@ estimates the time from what the source asks:
 **Then BiS Path adjusts a few cases:**
 
 - **A quest done inside a dungeon** gets a dungeon run (40 minutes) added.
-- **Gold counts as time.** You tell it how much gold you make in an hour (10, 20 or 40). A price is
-  turned into the hours it takes you to earn it. *Example: at 20g an hour, a 100g item adds 5 hours.*
-- **Craft reagents** are priced with Polestar's Auction House prices, then turned into time the same
-  way.
+- **Gold is kept as gold, not time.** Each source's price (a vendor's price, or a craft's reagents
+  at Polestar's Auction House prices) is shown on the row and added up for the plan; your **Gold**
+  setting decides how much of it you are willing to spend (see page 7).
 - **PvP rank gear** counts the honour you still need, from your current rank: ranks 1–5 take days,
   6–9 weeks, 10–14 months (rank 13 from nothing is about 900 hours). If you already hold the rank,
   it is just a trip to the vendor.

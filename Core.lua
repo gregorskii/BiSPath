@@ -24,8 +24,7 @@ local DEFAULTS = {
 	target = nil,                   -- nil = the character's level
 	minPct = 80,                    -- flag picks below this share of the slot's best
 	content = { quests = true, dungeons = true, raids = false, farming = true, crafting = true, vendors = true, pvp = false, faire = false },
-	goldPerHour = 20,               -- gold you make in an hour: prices count as that much time
-	goldBudget = nil,               -- gold to spend on the plan, in gold; nil = no limit
+	goldBudget = nil,               -- gold to spend on the plan, in gold: nil = any, 0 = none (only free sources)
 	useWishLists = true,
 	specMode = "main",              -- main | line:N (one FLBiS spec line) | both (Hybrid: every line)
 	session = nil,                  -- hours to spend this session; nil = no limit
@@ -364,6 +363,28 @@ function BP.SpecLines()
 	return out
 end
 
+-- A copy of plain data for the saved variables: tables, strings, numbers,
+-- booleans; functions and frames left out; shared tables copied once.
+function BP.DataCopy(v, seen)
+	if type(v) ~= "table" then
+		local t = type(v)
+		if t == "string" or t == "number" or t == "boolean" then return v end
+		return nil
+	end
+	seen = seen or {}
+	if seen[v] then return seen[v] end
+	local out = {}
+	seen[v] = out
+	for k, x in pairs(v) do
+		local kt = type(k)
+		if kt == "string" or kt == "number" then
+			local c = BP.DataCopy(x, seen)
+			if c ~= nil then out[k] = c end
+		end
+	end
+	return out
+end
+
 ---------------------------------------------------------------------------
 -- Messages
 ---------------------------------------------------------------------------
@@ -387,6 +408,7 @@ ev:RegisterEvent("PLAYER_LOGIN")
 ev:SetScript("OnEvent", function(_, event, name)
 	if event == "ADDON_LOADED" and name == ADDON then
 		BP.Settings(); BP.Account()
+		BP.Fire("LOADED") -- saved variables are in; before PLAYER_LOGIN (Polestar reopens tabs then)
 	elseif event == "PLAYER_LOGIN" then
 		BP.Fire("LOGIN")
 	end
