@@ -336,6 +336,12 @@ local function makeRow(parent, i)
 		if e.why == "wish" then GameTooltip:AddLine("On your Forever Leveling BiS wish list", BP.Color("accent")) end
 		if e.why == "pinned" then GameTooltip:AddLine("Pinned to this slot", BP.Color("accent")) end
 		if e.why == "bundled" then GameTooltip:AddLine("Picked because it shares runs with your other picks", BP.Color("npc")) end
+		if e.conflict then GameTooltip:AddLine("Changed: " .. e.conflict .. " (you can only climb with one side)", BP.Color("warning")) end
+		if e.src and e.src.repNeeds and #e.src.repNeeds > 0 then
+			for _, need in ipairs(e.src.repNeeds) do
+				GameTooltip:AddLine(string.format("Needs %s with %s first", BP.STANDING and BP.STANDING[need.standing] or "?", need.name), BP.Color("warning"))
+			end
+		end
 		if e.bundle then
 			local b = e.bundle
 			GameTooltip:AddLine(string.format("Bundled with %d more from %s: %s together (%s one by one)",
@@ -381,6 +387,7 @@ local function fillRow(r, e)
 	local extra = ""
 	if e.src and e.src.group then extra = extra .. "  ·  |c" .. BP.Hex("warning") .. "Group|r" end
 	if e.src and (e.src.gold or 0) > 0 then extra = extra .. "  ·  " .. ((GetCoinTextureString or tostring)(e.src.gold)) end
+	if e.src and e.src.repNeeds and #e.src.repNeeds > 0 then extra = extra .. "  ·  |c" .. BP.Hex("warning") .. "reputation first|r" end
 	if e.bundle then
 		extra = extra .. "  ·  " .. BP.InlineIcon("layers", 12, "npc") .. " |c" .. BP.Hex("npc") .. "with " .. (#e.bundle.members - 1) .. " more|r"
 	end
@@ -673,8 +680,16 @@ local function renderGuide(page)
 					local _, _, standing = GetFactionInfoByID(r.faction)
 					if standing then cur = colored("textMuted", "  (you: " .. standingLabel(standing) .. ")") end
 				end
-				line(colored("text", (r.name or "?") .. ": " .. standingLabel(r.standing)) .. cur .. colored("textMuted", "  for ") .. itemName(r.id))
+				local _, guideTitle = BP.RepGuide(r.faction, r.name)
+				line(colored("text", (r.name or "?") .. ": " .. standingLabel(r.standing)) .. cur .. colored("textMuted", "  for ") .. itemName(r.id)
+					.. (r.stage and colored("textMuted", " (" .. r.stage .. ")") or "")
+					.. (guideTitle and colored("textMuted", "  ·  Polestar: \"" .. guideTitle .. "\"") or ""))
 			end
+		end
+		local WAR = { centaur = "Desolace's centaur clans", pirates = "The Bloodsail Buccaneers and the goblin towns" }
+		for _, c in ipairs(plan.conflicts or {}) do
+			line(colored("warning", (WAR[c.war] or c.war) .. ": ") .. "planned for the " .. c.keep:gsub("^%l", string.upper)
+				.. colored("textMuted", "; picks needing the " .. c.drop:gsub("^%l", string.upper) .. " were changed (you can only climb with one side)."))
 		end
 
 		local profs = {}
@@ -964,6 +979,32 @@ function showDetails(e)
 			add("note", "textDim", "- " .. itemName(r.item) .. colored("textMuted", "  x" .. (r.count or 1)), 8, 1)
 		end
 	end
+	if e.src and e.src.repNeeds and #e.src.repNeeds > 0 then
+		head("Reputation first")
+		for _, need in ipairs(e.src.repNeeds) do
+			local want = BP.STANDING and BP.STANDING[need.standing] or tostring(need.standing)
+			local have = BP.STANDING and BP.STANDING[need.have] or "?"
+			add("note", "textDim", colored("warning", (need.questTitle or "A quest in the chain")) .. " wants " .. colored("text", want .. " with " .. need.name)
+				.. colored("textMuted", "  (you: " .. have .. ", about " .. BP.EffortText(need.seconds) .. ")"), 4, 1)
+			local gid, title = BP.RepGuide(need.faction, need.name)
+			if gid then
+				flyout.repButtons = flyout.repButtons or {}
+				local b = flyout.repButtons[need.faction]
+				if not b then
+					b = pill(child, "Open Polestar's guide", nil)
+					flyout.repButtons[need.faction] = b
+				end
+				b.label:SetText("Open \"" .. title .. "\"")
+				b:SetWidth(b.label:GetStringWidth() + 18)
+				b:SetScript("OnClick", function() BP.OpenPolestarGuide(gid) end)
+				b:ClearAllPoints()
+				b:SetPoint("TOPLEFT", 8, y - 2)
+				b:Show()
+				flyout.regions[#flyout.regions + 1] = b
+				y = y - 30
+			end
+		end
+	end
 	if e.bundle then
 		head("Bundled")
 		local names = {}
@@ -1132,7 +1173,7 @@ function BP.RunOptimize()
 		controls.go:SetBusy(false)
 		controls.bar:Hide()
 		local l = BP.LastLog
-		local done = l and string.format("Done in %.1f s  ·  /bis log for details", (l.totalMs or 0) / 1000) or ""
+		local done = l and string.format("Done in %.1f s  ·  /bpath log for details", (l.totalMs or 0) / 1000) or ""
 		controls.status:SetText(err and ("|c" .. BP.Hex("danger") .. err .. "|r") or done)
 		if p then plan = p end
 		Refresh()
@@ -1177,6 +1218,15 @@ local function build()
 		local p, _, rel, x, y = frame:GetPoint()
 		local w = BP.Account().window
 		w.point, w.rel, w.x, w.y = p, rel, x, y
+	end)
+	-- Right-click the header: put the window back, or every choice.
+	header:SetScript("OnMouseUp", function(_, button)
+		if button ~= "RightButton" then return end
+		showMenu(nil, {
+			{ text = "BiS Path", header = true },
+			{ text = "Reset window position", func = function() BP.ResetUI() end },
+			{ text = "Reset all settings", color = "danger", func = function() BP.ResetSettings() end },
+		})
 	end)
 	local star = header:CreateTexture(nil, "ARTWORK")
 	star:SetSize(22, 22)
@@ -1441,6 +1491,30 @@ do
 	end)
 end
 
+-- The window back in the middle of the screen, on the Plan tab, details closed.
+function BP.ResetUI()
+	BP.Account().window = {}
+	if frame then
+		frame:ClearAllPoints()
+		frame:SetPoint("CENTER")
+		if flyout then flyout:Hide() end
+		hideMenu()
+		frame:Show()
+		selectTab("plan")
+	end
+	BP.Print("Window reset.")
+end
+
+-- Every choice back to its default, pins and skips too. The plan shown stays
+-- until the next Optimize.
+function BP.ResetSettings()
+	local keepPlan, keepRoute = BiSPathChar and BiSPathChar.plan, BiSPathChar and BiSPathChar.route
+	BiSPathChar = { plan = keepPlan, route = keepRoute }
+	BP.Settings()
+	if frame then syncControls(); Refresh() end
+	BP.Print("Settings back to their defaults.")
+end
+
 function BP.Toggle(tab)
 	if not frame then build() end
 	if frame:IsShown() and not tab then frame:Hide() return end
@@ -1456,7 +1530,11 @@ SlashCmdList.BISPATH = function(msg)
 	msg = (msg or ""):lower()
 	if msg == "guide" or msg == "checklist" or msg == "list" then BP.Toggle("guide")
 	elseif msg == "log" then BP.PrintLog()
-	elseif msg == "reset" then BP.ClearCache(); BP.Print("Caches cleared.")
+	elseif msg == "reset ui" or msg == "resetui" then BP.ResetUI()
+	elseif msg == "reset settings" then BP.ResetSettings()
+	elseif msg == "reset" or msg == "reset cache" then BP.ClearCache(); BP.Print("Caches cleared.")
+	elseif msg == "help" then
+		BP.Print("/bpath  ·  go  ·  list  ·  log  ·  reset ui  ·  reset settings  ·  reset cache")
 	elseif msg == "go" or msg == "optimize" then BP.Toggle("plan"); BP.RunOptimize()
 	else BP.Toggle() end
 end

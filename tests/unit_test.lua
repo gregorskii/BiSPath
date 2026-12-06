@@ -106,5 +106,13 @@ test("event NPCs are recognised by their title", function()
 	assert(not BP.EventNpc(905), "an everyday quartermaster")
 end)
 
+test("stages from different picks are ordered by travel, each pick's in order", function()
+	local A1 = { goals = { { t = "accept", map = 1, x = 10, y = 10 } } }
+	local A2 = { goals = { { t = "turnin", map = 2, x = 50, y = 50 } } }
+	local B1 = { goals = { { t = "accept", map = 1, x = 12, y = 10 } } }
+	local out = BP.Interleave({ { A1, A2 }, { B1 } })
+	assert(out[1] == A1 and out[2] == B1 and out[3] == A2, "A1, then B1 next door, then A2 on another map")
+end)
+
 print(string.format("unit tests: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

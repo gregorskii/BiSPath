@@ -15,3 +15,18 @@ another neck scores a little higher, BiS Path picks the chain, marks it with a s
 in its tooltip that it came from your wish list.
 
 The four next-best choices for each slot are kept: right-click a row, *Pick instead*.
+
+## Sides you can't take both of
+
+**Some factions are at war:** you can only climb with one. Desolace's **Gelkis** and **Magram**
+centaurs (each one's quests and kills cost you the other), and the **Bloodsail Buccaneers** against the
+goblin towns.
+
+**If your picks need both sides**, BiS Path keeps one side:
+
+1. **First, the side you already stand better with.**
+2. **If that's equal, the side whose picks are worth more to you.**
+3. **If that's equal too, the first by name**, so the plan is always the same.
+
+The other side's picks are swapped for their next choice, or left empty. The row's tooltip says why,
+and the Checklist names the side it planned for.

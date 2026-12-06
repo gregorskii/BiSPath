@@ -119,6 +119,82 @@ local function questKind(questId)
 	return kind, extra, group, where
 end
 
+-- The whole chain's time, quest by quest, at Polestar's own rates (its
+-- Lookup.KillSeconds for kills; a minute an item, half a minute an object, two
+-- for anything else). Polestar's estimate for a quest reward counts the reward
+-- quest's objectives but only a flat ten minutes for each earlier quest still
+-- open: a chain step like "Mountain of Bones" (426 bones) then looked like
+-- minutes. Cached per quest for the session.
+local QUEST_BASE, QUEST_ITEM, QUEST_OBJECT, QUEST_EVENT = 300, 60, 30, 120
+local chainCache = {}
+BP.On("LOGIN", function()
+	local f = CreateFrame("Frame")
+	pcall(f.RegisterEvent, f, "QUEST_TURNED_IN")
+	pcall(f.RegisterEvent, f, "PLAYER_LEVEL_UP")
+	pcall(f.RegisterEvent, f, "UPDATE_FACTION")
+	f:SetScript("OnEvent", function() chainCache, chainReps = {}, {} end)
+end)
+-- The character's standing with a faction (1 Hated .. 8 Exalted), by Polestar's
+-- Compat, else the client.
+local function standing(faction)
+	local K = Polestar and Polestar.Compat
+	if K and K.GetFactionStanding then
+		local ok, v = pcall(K.GetFactionStanding, faction)
+		if ok and tonumber(v) then return tonumber(v) end
+	end
+	if GetFactionInfoByID then
+		local _, _, st = GetFactionInfoByID(faction)
+		if st then return st end
+	end
+	return 4 -- Neutral, as Polestar assumes
+end
+BP.Standing = standing
+
+local REP_STANDING = 14400 -- Polestar's own: four hours a standing to climb
+local chainReps = {}
+
+local function chainSeconds(questId)
+	if chainCache[questId] ~= nil then return chainCache[questId], chainReps[questId] end
+	local C, L = codex(), Polestar and Polestar.Lookup
+	if not (C and L and L.QuestChain) then return 0 end
+	local okP, p = pcall(L.PlayerInfo)
+	local ok, order = pcall(L.QuestChain, questId, okP and p or nil)
+	local level = UnitLevel("player") or 1
+	local total, reps = 0, nil
+	for _, q in ipairs(ok and type(order) == "table" and order or {}) do
+		if type(q) == "number" then q = C.Quest(q) end
+		if type(q) == "table" then
+			total = total + QUEST_BASE
+			-- A stage that wants a standing first (Brutal Politics: the Magram).
+			-- Polestar checks this only on the reward quest; every stage counts here.
+			if q.repFaction and q.repStanding and q.id ~= questId then
+				local have = standing(q.repFaction)
+				if have < q.repStanding then
+					local f = C.Faction and C.Faction(q.repFaction)
+					reps = reps or {}
+					reps[#reps + 1] = { faction = q.repFaction, name = f and f.name or ("Faction " .. q.repFaction),
+						standing = q.repStanding, have = have, quest = q.id, questTitle = q.title,
+						seconds = (q.repStanding - have) * REP_STANDING }
+					total = total + (q.repStanding - have) * REP_STANDING
+				end
+			end
+			for _, o in ipairs(q.objectives or {}) do
+				local n = o.count or 1
+				if o.type == "kill" then
+					local npc = o.id and C.Npc(o.id)
+					local per = (L.KillSeconds and L.KillSeconds(npc and npc.level, level, npc and npc.elite)) or 40
+					total = total + n * per
+				elseif o.type == "item" then total = total + n * QUEST_ITEM
+				elseif o.type == "object" then total = total + n * QUEST_OBJECT
+				else total = total + QUEST_EVENT end
+			end
+		end
+	end
+	chainCache[questId], chainReps[questId] = total, reps
+	return total, reps
+end
+BP.ChainSeconds = chainSeconds
+
 -- Reputations earned only inside a raid: Zandalar Tribe (Zul'Gurub),
 -- Brood of Nozdormu (Ahn'Qiraj), Hydraxian Waterlords (Molten Core).
 local RAID_REP = { [270] = true, [910] = true, [749] = true }
@@ -273,9 +349,15 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	local kind, extra, group
 	extra, group = 0, false
 	local bundle -- { key, name, runSec, p, base }: runs shared with other picks
+	local repNeeds -- standings a quest chain's stages want first
 	if row.type == "quest" then
 		local where
 		kind, extra, group, where = questKind(src.quest)
+		-- Every quest of the chain counted, not ten minutes for each earlier one.
+		local chain, reps = 0, nil
+		if src.quest then chain, reps = chainSeconds(src.quest) end
+		if chain > (row.effort or 0) then extra = extra + (chain - (row.effort or 0)) end
+		repNeeds = reps
 		if where and extra > 0 then
 			-- The quest's dungeon run is shared; its own errands are not.
 			bundle = { key = "i:" .. tostring(where.key), name = where.name, runSec = extra, p = 1, base = row.effort or 0 }
@@ -312,7 +394,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		kind = sourceKind(row)
 	end
 	if not kind then return nil end
-	return { kind = kind, seconds = (row.effort or 0) + extra, group = group, row = row, bundle = bundle }
+	return { kind = kind, seconds = (row.effort or 0) + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds }
 end
 
 -- Gold a source costs, in copper: a vendor's price (the Codex's), a craft's
@@ -880,6 +962,79 @@ local function run(progress)
 		end
 	end
 
+	-- Opposed factions: you can only climb with one of the Desolace centaur
+	-- clans (each one's quests and kills cost you the other), and the Bloodsail
+	-- Buccaneers against the goblin towns. A plan whose picks want both keeps
+	-- the side you already stand better with (else the picks worth more) and
+	-- swaps the other side's picks for their next choice.
+	phase("faction conflicts")
+	local function sideOf(name)
+		name = (name or ""):lower()
+		if name:find("gelkis", 1, true) then return "centaur", "gelkis" end
+		if name:find("magram", 1, true) then return "centaur", "magram" end
+		if name:find("bloodsail", 1, true) then return "pirates", "bloodsail" end
+		if name:find("booty bay", 1, true) or name:find("ratchet", 1, true) or name:find("gadgetzan", 1, true)
+			or name:find("everlook", 1, true) then return "pirates", "goblins" end
+	end
+	local function sidesOf(src)
+		local out = {}
+		for _, r in ipairs(src and src.repNeeds or {}) do
+			local war, side = sideOf(r.name)
+			if war then out[war] = { side = side, faction = r.faction } end
+		end
+		return out
+	end
+	local wars = {} -- war -> side -> { value, standing, entries }
+	for _, en in ipairs(plan.slots) do
+		if en.pick and en.src and not en.have then
+			for war, info in pairs(sidesOf(en.src)) do
+				wars[war] = wars[war] or {}
+				local w = wars[war][info.side] or { value = 0, standing = standing(info.faction), entries = {} }
+				wars[war][info.side] = w
+				w.value = w.value + (en.value or 0)
+				table.insert(w.entries, en)
+			end
+		end
+	end
+	plan.conflicts = {}
+	for war, sides in pairs(wars) do
+		local keep, drop
+		local names = {}
+		for side in pairs(sides) do names[#names + 1] = side end
+		table.sort(names) -- a fixed order: the same plan every time on a full tie
+		for _, side in ipairs(names) do
+			local w = sides[side]
+			if not keep or w.standing > sides[keep].standing or (w.standing == sides[keep].standing and w.value > sides[keep].value) then keep = side end
+		end
+		for side, w in pairs(sides) do
+			if side ~= keep then
+				drop = side
+				for _, en in ipairs(w.entries) do
+					local swapped
+					for _, alt in ipairs(en.alts or {}) do
+						local altSides = sidesOf(alt.src)
+						if not (altSides[war] and altSides[war].side ~= keep) and not taken[alt.id] then
+							taken[en.pick.id] = nil
+							taken[alt.id] = true
+							en.pick, en.src, en.why = alt, alt.src, "best"
+							en.pct = (en.ref or 0) > 0 and alt.score / en.ref or 1
+							gains(en, alt.id)
+							swapped = true
+							break
+						end
+					end
+					if not swapped then
+						taken[en.pick.id] = nil
+						en.pick, en.src, en.gain, en.gains, en.value = nil, nil, nil, nil, nil
+					end
+					en.conflict = drop .. " vs " .. keep
+					count("picks swapped for a faction conflict")
+				end
+			end
+		end
+		if drop then plan.conflicts[#plan.conflicts + 1] = { war = war, keep = keep, drop = drop } end
+	end
+
 	-- Bundles in the final plan, for the rows and the totals.
 	local byKey = {}
 	for _, en in ipairs(plan.slots) do
@@ -970,7 +1125,7 @@ end
 local function srcData(j)
 	if not j then return nil end
 	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank,
-		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row) }
+		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds) }
 end
 
 local function candData(c)

@@ -197,6 +197,10 @@ function BP.Checklist(plan)
 				table.insert(data.groups[key].items, id)
 			end
 			if entry.price then data.money.vendor = data.money.vendor + entry.price end
+			-- Standings a chain's stages want (Polestar's steps ask only the reward quest's).
+			for _, need in ipairs(e.src.repNeeds or {}) do
+				data.reps[#data.reps + 1] = { faction = need.faction, name = need.name, standing = need.standing, id = id, stage = need.questTitle }
+			end
 		end
 	end
 

@@ -16,6 +16,8 @@
 
 ---
 
+<p align="center"><img src="docs/media/screenshots/plan.png" width="860" alt="BiS Path: the plan for a level 51 shadow priest, with the details of one pick"></p>
+
 Forever Leveling BiS knows which gear is best for your class, spec and level. Polestar knows where
 everything comes from and how to get you there. **BiS Path joins them**: pick a target level, how
 much effort you want to spend and what you like to do, press **Optimize**, and get the best item per
@@ -33,8 +35,12 @@ slot, a Polestar route to collect them and a shopping list for the trip.
 - **Gold you choose to spend.** Every pick shows its price; set no gold at all, 100g, 300g or any.
 - **Bundled runs.** Items from one dungeon, raid or mob share their runs, and the time counts them
   once. A drop too slow alone is picked when it rides along with runs you make anyway.
-- **One Polestar route.** The picks become a single guide in its own Polestar tab, in value order,
-  without repeated quests.
+- **One Polestar route.** The picks become a single guide in its own Polestar tab: each quest
+  chain stage by stage, in the order quickest to travel, using Polestar's hand-written guides where
+  it has them, without repeated quests.
+- **Reputation handled.** A chain that needs a standing first (the Desolace centaur clans) counts
+  the climb, gets a reputation step before it, and opens Polestar's reputation guide; picks that
+  need opposed factions are not planned together.
 - **Details and directions.** Click a pick for its quest chain with your progress, the next quest
   giver and where they stand, drop chances and runs, vendor and reputation, and a *Take me there*
   button for Polestar's arrow.
@@ -44,6 +50,22 @@ slot, a Polestar route to collect them and a shopping list for the trip.
 - **Steer it.** Star items in Forever Leveling BiS and they win their slot; pin, skip or switch any
   pick.
 - **Polestar's look.** Its palette, type and icons, following your Polestar skin.
+
+## Screenshots
+
+**The plan**: target level, effort, content, tonight, specs and gold, then the best item per slot
+with its share of the best, effort and gain. Click a pick for its quest chain, the next stop and
+*Take me there*.
+
+<img src="docs/media/screenshots/plan.png" width="860" alt="The Plan tab and the details panel">
+
+**The Checklist**: what the plan needs, as a shopping list that ticks itself off from your bags.
+
+<img src="docs/media/screenshots/checklist.png" width="520" alt="The Checklist tab: money and the shopping list">
+
+**In Polestar**: the picks as one route, in its own tab next to your levelling guide.
+
+<img src="docs/media/screenshots/polestar-route.png" width="420" alt="The BiS Path route in Polestar's guide window">
 
 ## It adds, it does not replace
 
@@ -68,9 +90,33 @@ bundled runs, the merged route and the shopping list.
 
 ## Install
 
-Download the latest `BiSPath-<version>.zip` from
-[Releases](https://github.com/gregorskii/BiSPath/releases) (or CurseForge), unzip it into
-`World of Warcraft/_forever_/Interface/AddOns/`, and restart the game.
+Install Polestar and Forever Leveling BiS first. Then one of these:
+
+**From a release** (once one is out): download `BiSPath-<version>.zip` from
+[Releases](https://github.com/gregorskii/BiSPath/releases) or CurseForge and unzip it into
+`World of Warcraft/_forever_/Interface/AddOns/`. You get a `BiSPath` folder there.
+
+**From the code, by hand** (until then):
+
+1. On this page, **Code → Download ZIP**.
+2. Unzip it into `World of Warcraft/_forever_/Interface/AddOns/`.
+3. **Rename the folder** from `BiSPath-main` to `BiSPath`. The game only loads an add-on whose
+   folder has the same name as its `.toc` file, `BiSPath.toc`.
+4. The `docs`, `tests` and `tools` folders inside are not needed by the game; you can leave or delete
+   them.
+
+**With git** (easy to update with `git pull`):
+
+```sh
+cd "World of Warcraft/_forever_/Interface/AddOns"
+git clone https://github.com/gregorskii/BiSPath.git BiSPath
+```
+
+Then **restart the game completely** (a `/reload` does not load a new add-on folder) and make sure
+*BiS Path* is ticked in the add-on list. Type `/bpath` to open it.
+
+The add-on list shows its version as "dev" when installed from the code; release zips show the
+version number.
 
 ## Use
 
@@ -83,7 +129,11 @@ BiS's own command.)
 | `/bpath go` | Optimize |
 | `/bpath list` | Open the Checklist (shopping list) |
 | `/bpath log` | Where the last Optimize spent its time |
-| `/bpath reset` | Clear the caches |
+| `/bpath reset ui` | Put the window back in the middle of the screen |
+| `/bpath reset settings` | Every choice back to its default (pins and skips too) |
+| `/bpath reset cache` | Clear the caches |
+
+Right-click the window's header for the same resets.
 
 Hover a pick for the item and why it was chosen, click it for details and directions, right-click
 it to pin, skip or pick another. **Build Polestar route** opens the plan in Polestar.

@@ -3,6 +3,8 @@
 This folder explains, step by step and without code, how BiS Path picks your gear and plans your
 time. Every rule is written so you can check it against what you see in the game.
 
+![The plan and the details of one pick](../media/screenshots/plan.png)
+
 ## The whole thing in eight steps
 
 1. **First, it lists every item you could wear** at your target level. → [1. What it picks from](1-what-it-picks-from.md)

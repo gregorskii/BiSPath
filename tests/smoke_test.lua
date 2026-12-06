@@ -158,4 +158,42 @@ end
 BP.BuildRoute(before)
 assert(BP.Settings().route and #BP.Settings().route.steps > 0, "the route's steps are saved")
 print("reload ok")
+-- Resets: the window and every setting.
+SlashCmdList.BISPATH("reset ui")
+BP.Settings().effort = "high"
+SlashCmdList.BISPATH("reset settings")
+assert(BP.Settings().effort == "medium", "settings back to defaults")
+print("reset ok")
+-- A chain with a 426-item step counts that step: hours, not minutes.
+assert(BP.ChainSeconds(503) >= 426 * 60, "the whole chain is timed")
+print("chain ok")
+-- Reputation: a chain stage that wants a standing counts its climb, and the
+-- Desolace clans can't both be planned.
+S.effort, S.specMode, S.session, S.goldBudget, S.target = "high", "main", nil, nil, nil
+local rp = ENV.drive(BP)
+local legs
+for _, e in ipairs(rp.slots) do if e.slot.key == "legs" then legs = e end end
+assert(legs, "a legs row")
+assert(#rp.conflicts == 1 and rp.conflicts[1].war == "centaur", "the clan conflict is found")
+local hands
+for _, e in ipairs(rp.slots) do if e.slot.key == "feet" then hands = e end end
+-- A full tie (same standing, same value): the first side by name, the Gelkis, is kept.
+assert(rp.conflicts[1].keep == "gelkis", "kept the Gelkis on a tie")
+assert(hands.pick and hands.pick.id == 1018 and hands.src.repNeeds[1].seconds == 4 * 3600, "the Gelkis feet, one standing to climb: four hours")
+assert(legs.conflict and not (legs.pick and legs.pick.id == 1017), "the Magram legs were swapped out")
+-- The route: the reputation step before the gated stage, and Polestar's own guide for the curated pick.
+BP.BuildRoute(rp)
+local steps = BP.Settings().route.steps
+local repAt, stageAt, curated
+for i, st in ipairs(steps) do
+	for _, g in ipairs(st.goals or {}) do
+		if g.t == "rep" then repAt = repAt or i end
+		if g.t == "accept" and (g.quest == 506 or g.quest == 508) then stageAt = stageAt or i end
+	end
+	if st.title == "Curated step" then curated = true end
+end
+assert(repAt and (not stageAt or repAt <= stageAt), "the reputation step comes first")
+assert(curated, "Polestar's hand-written guide is used")
+assert(select(2, BP.RepGuide(93, "Magram Clan Centaur")) == "Gelkis and Magram Centaur Reputation", "the clan's guide is found")
+print("reputation ok")
 print("harness ok")

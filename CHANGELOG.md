@@ -18,8 +18,23 @@ All notable changes to BiS Path. The format follows
   game's calendar where the client has one); ticket prizes count about 2 hours of turn-ins.
 - A plain-language guide in `docs/guide/`: how BiS Path decides, step by step, with worked examples.
 
+- Reputation: every quest chain stage that needs a standing counts the climb (Polestar checks only
+  the reward quest), gets a reputation step in the route, and the details panel opens Polestar's
+  reputation guide for it.
+- Opposed factions (the Gelkis and Magram centaurs; the Bloodsail Buccaneers and the goblin towns)
+  are never planned together: the side you stand better with is kept.
+- The route uses Polestar's hand-written guide for an item when it has one, and orders the picks'
+  stages by travel instead of one chain after another.
+- Manual install steps (from the code, or with git) until the first release.
+- Reset the window (`/bpath reset ui`) or every setting (`/bpath reset settings`), also from the
+  header's right-click menu.
+- Screenshots in the README and the guide.
+
 ### Fixed
 
+- The status line named `/bis log`; it is `/bpath log`.
+- A quest chain's earlier quests are timed by their objectives: a chain with "Mountain of Bones"
+  (426 bones) no longer shows as a 15-minute pick.
 - "Take me there" now hands Polestar's arrow the full place.
 - Darkmoon Faire and holiday vendors are no longer planned when they are not there.
 - Random chests ("Solid Chest") and other luck under 1%, or with no known chance, are no longer

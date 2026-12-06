@@ -11,6 +11,8 @@
    - Release type: Release (CurseForge lists a project only once it has one)
    - Relations: **Required dependency** on Polestar and on Forever Leveling BiS
    - Changelog: the version's section from `CHANGELOG.md`
+   - Images: `docs/media/icon-400.png` as the avatar, and the screenshots in
+     `docs/media/screenshots/` for the gallery
 
 `tools/package.sh X.Y.Z` builds the same zip locally into `dist/`.
 

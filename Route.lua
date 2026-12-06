@@ -76,9 +76,137 @@ local function dedupe(steps)
 end
 BP.DedupeSteps = dedupe
 
+-- Polestar's reputation guide for a faction: a guide of its Reputation
+-- category whose title or keywords name it ("Gelkis and Magram Centaur
+-- Reputation" for the Magram). -> guideId, title | nil
+local repGuides = {}
+function BP.RepGuide(faction, name)
+	local key = tostring(faction or name)
+	local hit = repGuides[key]
+	if hit == false then return nil end
+	if hit then return hit.id, hit.title end
+	local G = Polestar and Polestar.Guides
+	local found = false
+	if G and G.List and G.Get and name then
+		local want = name:lower():gsub(" clan centaur$", ""):gsub("^the ", "")
+		for _, h in ipairs(G.List() or {}) do
+			local def = G.Get(h.id)
+			if def and (def.category == "Reputation" or def.kind == "reputation") then
+				local kw = type(def.keywords) == "table" and table.concat(def.keywords, ", ") or tostring(def.keywords or "")
+				local text = ((def.title or "") .. " " .. kw):lower()
+				if text:find(want, 1, true) then found = { id = h.id, title = def.title or h.id }; break end
+			end
+		end
+	end
+	repGuides[key] = found
+	if found then return found.id, found.title end
+end
+
+-- Opens one of Polestar's guides in a tab of its own (the levelling guide stays).
+function BP.OpenPolestarGuide(guideId)
+	local E = Polestar and Polestar.Engine
+	if E and E.OpenTab then
+		local ok, res = pcall(E.OpenTab, guideId, true)
+		if ok and res then return true end
+	end
+	BP.Print("Open it from Polestar's guide menu.")
+	return false
+end
+
+-- Polestar's hand-written guide for an item, when it has one (a class quest
+-- guide such as Blood of Morphaz): its steps carry the tips, warnings and the
+-- best way in. Whole reputation guides are left to their own tab.
+local function curatedSteps(id, row)
+	local L, G = Polestar and Polestar.Lookup, Polestar and Polestar.Guides
+	if not (L and L.CuratedGuide and G and G.Get and G.ReadSteps) then return nil end
+	local ok, gid = pcall(L.CuratedGuide, "item", id)
+	if not (ok and gid) and row and row.type == "quest" and row.src and row.src.quest then
+		ok, gid = pcall(L.CuratedGuide, "quest", row.src.quest)
+	end
+	if not (ok and gid) then return nil end
+	local def = G.Get(gid)
+	if not def or def.category == "Reputation" or def.kind == "reputation" then return nil end
+	local okS, steps = pcall(G.ReadSteps, def)
+	if okS and type(steps) == "table" and #steps > 0 and #steps <= 40 then return BP.DataCopy(steps), def.title end
+end
+
+local STANDING = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
+BP.STANDING = STANDING
+
+-- A step that asks for the standing a chain's stage wants, before that stage.
+local function repStep(need)
+	local _, title = BP.RepGuide(need.faction, need.name)
+	local want = STANDING[need.standing] or tostring(need.standing)
+	local note = string.format("%s wants %s with %s first (you are %s).", need.questTitle or "The next quest", want, need.name, STANDING[need.have] or "?")
+	if title then note = note .. " Polestar's guide \"" .. title .. "\" shows how: BiS Path's details panel opens it." end
+	return { title = need.name, note = note,
+		goals = { { t = "rep", faction = need.faction, factionName = need.name, standing = need.standing } } }
+end
+
+local function located(g)
+	if g.map and g.x and g.y then return { map = g.map, x = g.x, y = g.y } end
+	local sp = type(g.spots) == "table" and g.spots[1]
+	if type(sp) == "table" and sp.map and sp.x and sp.y then return { map = sp.map, x = sp.x, y = sp.y } end
+end
+local function stepStart(st)
+	for _, g in ipairs(st.goals or {}) do local p = located(g); if p then return p end end
+end
+local function stepEnd(st)
+	local goals = st.goals or {}
+	for i = #goals, 1, -1 do local p = located(goals[i]); if p then return p end end
+end
+
+-- Travel time between two places: Polestar's documented estimate, else a
+-- rough one (same map: the distance; another map: a flight's worth).
+local function travel(from, to)
+	if not (from and to) then return 0 end
+	local Nav = Polestar and Polestar.Nav and Polestar.Nav.API
+	if Nav and Nav.Estimate then
+		local ok, secs = pcall(Nav.Estimate, from.map, from.x, from.y, to.map, to.x, to.y)
+		if ok and type(secs) == "number" then return secs end
+	end
+	if from.map == to.map then
+		local dx, dy = (from.x or 0) - (to.x or 0), (from.y or 0) - (to.y or 0)
+		return math.sqrt(dx * dx + dy * dy) * 6
+	end
+	return 900
+end
+
+-- The picks' stages in one line: each pick's own steps stay in order, and the
+-- next step is always the quickest to reach of the picks' next ones, from
+-- where the last one ended (ties: the pick worth more first).
+local function interleave(segments)
+	local out = {}
+	local pos
+	if Polestar and Polestar.PlayerPoint then
+		local ok, p = pcall(Polestar.PlayerPoint)
+		if ok and type(p) == "table" and p.map then pos = p end
+	end
+	local at = {}
+	for i = 1, #segments do at[i] = 1 end
+	while true do
+		local best, bestCost
+		for i, seg in ipairs(segments) do
+			local st = seg[at[i]]
+			if st then
+				local place = stepStart(st)
+				local cost = place and travel(pos, place) or 0
+				if not bestCost or cost < bestCost then best, bestCost = i, cost end
+			end
+		end
+		if not best then break end
+		local st = segments[best][at[best]]
+		at[best] = at[best] + 1
+		out[#out + 1] = st
+		pos = stepEnd(st) or pos
+	end
+	return out
+end
+BP.Interleave = interleave
+
 local function buildSteps(list)
 	local PS = Polestar
-	local steps, failed = {}, {}
+	local segments, failed = {}, {}
 	for _, p in ipairs(list) do
 		local row = p.row
 		if not row then
@@ -86,13 +214,18 @@ local function buildSteps(list)
 				if rowKey(r) == p.key then row = r break end
 			end
 		end
+		local seg = {}
+		local curated, title = curatedSteps(p.id, row)
 		local def, why
-		if row then def, why = BP.GuideDef(p.id, row) else why = "source gone" end
-		local enemy = def and def.steps and BP.EnemyCapital(def.steps)
-		if enemy then
-			def, why = nil, "it leads to " .. enemy
+		if curated then
+			for _, st in ipairs(curated) do seg[#seg + 1] = st end
+			p.curated = title
+		elseif row then
+			def, why = BP.GuideDef(p.id, row)
+		else
+			why = "source gone"
 		end
-		if def and def.steps and #def.steps > 0 then
+		if not curated and def and def.steps and #def.steps > 0 then
 			-- Copies: the merge drops repeated goals, and the cached def is shared
 			-- (the Checklist, a later build in another order).
 			for _, st in ipairs(def.steps) do
@@ -100,20 +233,33 @@ local function buildSteps(list)
 				for k, v in pairs(st) do c[k] = v end
 				c.goals = {}
 				for i, g in ipairs(st.goals or {}) do c.goals[i] = g end
-				steps[#steps + 1] = c
+				seg[#seg + 1] = c
 			end
+		end
+		if #seg > 0 then
+			-- A standing a stage wants: its step just before that stage.
+			for _, need in ipairs(p.repNeeds or {}) do
+				local at = 1
+				for i, st in ipairs(seg) do
+					for _, g in ipairs(st.goals or {}) do
+						if g.t == "accept" and g.quest == need.quest then at = i break end
+					end
+					if at ~= 1 then break end
+				end
+				table.insert(seg, at, repStep(need))
+			end
+			segments[#segments + 1] = seg
 		else
 			local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(p.id) or ("item " .. p.id)
 			failed[#failed + 1] = (name or "?") .. " (" .. tostring(why) .. ")"
 		end
 	end
+	local steps = interleave(segments)
 	local deduped, dropped = dedupe(steps)
 	if dropped > 0 and BP.LastLog then BP.LastLog.routeDropped = dropped end
 	return deduped, failed
 end
 
--- The route's guide: this session's steps, else the steps saved with the
--- route (a copy each time: Polestar keeps and escapes what it registers).
 local function planner()
 	if not current then
 		local saved = BP.Settings().route
@@ -168,8 +314,8 @@ function BP.BuildRoute(plan)
 
 	local list, saved = {}, {}
 	for _, e in ipairs(picks) do
-		list[#list + 1] = { id = e.pick.id, row = e.src.row }
-		saved[#saved + 1] = { id = e.pick.id, key = rowKey(e.src.row) }
+		list[#list + 1] = { id = e.pick.id, row = e.src.row, repNeeds = e.src.repNeeds }
+		saved[#saved + 1] = { id = e.pick.id, key = rowKey(e.src.row), repNeeds = BP.DataCopy(e.src.repNeeds) }
 	end
 	local steps, failed = buildSteps(list)
 	if #steps == 0 then return nil, "Polestar could not build a guide for any pick." end

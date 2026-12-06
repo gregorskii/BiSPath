@@ -14,6 +14,13 @@ estimates the time from what the source asks:
 
 **Then BiS Path adjusts a few cases:**
 
+- **A quest chain is timed quest by quest.** Polestar counts only ten minutes for each earlier quest
+  in a chain; BiS Path counts each one's own objectives (about a minute an item, kills by the mobs'
+  level). *Example: the Greatstaff of the Necrokhans comes from Khan Jehn, whose chain includes
+  "Mountain of Bones": 426 bones, about 7 hours, not 15 minutes.*
+- **A quest chain that needs reputation** counts the climb: about **4 hours per standing** (Polestar's
+  own figure), for every stage that wants one, not only the last. *Example: "Brutal Politics" wants
+  Friendly with the Magram centaurs; from Neutral, that adds about 4 hours.*
 - **A quest done inside a dungeon** gets a dungeon run (40 minutes) added.
 - **Gold is kept as gold, not time.** Each source's price (a vendor's price, or a craft's reagents
   at Polestar's Auction House prices) is shown on the row and added up for the plan; your **Gold**

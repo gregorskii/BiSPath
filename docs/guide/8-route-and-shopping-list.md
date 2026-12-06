@@ -3,13 +3,25 @@
 ## The route
 
 **First, for each pick, Polestar itself builds the steps** to get it from the source BiS Path
-chose: the quest chain from its first quest, the dungeon, the vendor, the craft.
+chose. **If Polestar has a hand-written guide for that item** (a class quest guide, for example),
+those steps are used: they carry its tips and warnings. Otherwise Polestar builds them: for a quest,
+**one step per stage of the chain**, from picking it up to handing it in, with the objectives in
+between (Polestar tours those in the best order by place).
 
-**Then BiS Path puts those steps together in value order** into one guide, in its own Polestar tab
-(your levelling guide stays where it is).
+**Then, if a stage needs a reputation you don't have yet**, a reputation step goes in just before it,
+naming Polestar's reputation guide for that faction. The details panel opens that guide.
+
+**Then BiS Path puts all the stages in one line, by travel.** Each chain keeps its own order (a stage
+never comes before the one it needs), but the next stage is always the quickest to reach from where
+the last one ended, from any of your picks. That way you finish what's in a zone before flying off.
+The guide goes into its own Polestar tab (your levelling guide stays where it is).
 
 **Then it removes repeats**: a quest you'd take, finish or hand in twice, a profession you'd train
 twice, or the same trip twice in a row.
+
+![The BiS Path route in Polestar's guide window](../media/screenshots/polestar-route.png)
+
+The route and your plan are saved: after a `/reload` the tab comes back with the same steps.
 
 ## The Checklist
 
@@ -25,3 +37,5 @@ It reads the same steps and adds them up:
 
 **Tick boxes tick themselves** as items arrive in your bags, bank or mail. Click a row to tick it by
 hand (a friend is sending it, for example).
+
+![The Checklist: money and the shopping list](../media/screenshots/checklist.png)

@@ -65,6 +65,9 @@ local items = {
 	[1008] = { inv = 2, req = 45, class = 4, subclass = 0, stats = { int = 30, sp = 30 } },          -- neck, Horde vendor
 	[1012] = { inv = 3, req = 58, class = 4, subclass = 1, stats = { int = 60, sp = 60 } },          -- shoulder, Alliance PvP rank 13
 	[1011] = { inv = 1, req = 58, class = 4, subclass = 1, stats = { int = 60, sp = 60 } },          -- head, PvP rank gear from an "AH" Orgrimmar vendor
+	[1017] = { inv = 7, req = 45, class = 4, subclass = 1, stats = { int = 40, sp = 40 } },          -- legs, Magram chain
+	[1018] = { inv = 8, req = 45, class = 4, subclass = 1, stats = { int = 39, sp = 39 } },          -- feet, Gelkis chain
+	[1019] = { inv = 3, req = 45, class = 4, subclass = 1, stats = { int = 20, sp = 20 } },          -- shoulder, curated
 	[1014] = { inv = 6, req = 45, class = 4, subclass = 1, stats = { int = 99, sp = 99 } },          -- waist, chest luck
 	[1015] = { inv = 8, req = 45, class = 4, subclass = 1, stats = { int = 99, sp = 99 } },          -- feet, chest, chance unknown
 	[1016] = { inv = 16, req = 45, class = 4, subclass = 1, stats = { int = 99, sp = 99 } },         -- back, 0.3% world drop
@@ -85,6 +88,9 @@ local codexItems = {
 	[1012] = { sources = { { type = "vendor", npc = 906, cost = 102553 }, { type = "pvp", rank = 13, npc = 906 } } },
 	[1011] = { sources = { { type = "vendor", npc = 905, cost = 102553 }, { type = "pvp", rank = 13, npc = 905 } } },
 	[1013] = { sources = { { type = "vendor", npc = 907, cost = 50000 } } },
+	[1017] = { sources = { { type = "quest", quest = 505 } } },                     -- legs: a chain wanting the Magram
+	[1018] = { sources = { { type = "quest", quest = 507 } } },                     -- feet: a chain wanting the Gelkis
+	[1019] = { sources = { { type = "quest", quest = 509 } } },                     -- shoulder: a pick with Polestar's own guide
 	[1014] = { sources = { { type = "object", object = 3714, chance = 0.05 } } },  -- a random "Solid Chest" roll
 	[1015] = { sources = { { type = "object", object = 3715 } } },                 -- a chest with no known chance
 	[1016] = { sources = { { type = "drop", npc = 902, chance = 0.3 } } },          -- a world-drop BoE
@@ -93,7 +99,13 @@ local codexItems = {
 }
 local instances = { mc = { key = "mc", kind = "raid", name = "Molten Core" }, strat = { key = "strat", kind = "dungeon", name = "Stratholme" } }
 local npcs = { [900] = { instance = "mc" }, [901] = { instance = "strat" }, [902] = { level = 52 }, [903] = { faction = "H" }, [904] = { instance = "strat" }, [905] = { faction = "AH", spawns = { { map = 1454, x = 56, y = 37 } } }, [906] = { faction = "AH", spawns = { { map = 1453, x = 75, y = 66 } } }, [907] = { subName = "Darkmoon Faire Exotic Goods", spawns = { { map = 1429, x = 41, y = 70 } } } }
-local quests = { [504] = { objectives = { { type = "kill", id = 904, count = 1 } } }, [501] = { objectives = { { type = "kill", id = 902, count = 5 } } }, [503] = { objectives = { { type = "kill", id = 901, count = 1 } } } }
+local quests = {
+	[505] = { id = 505, title = "Magram reward", objectives = {} },
+	[506] = { id = 506, title = "Brutal Politics", repFaction = 93, repStanding = 5, objectives = {} },
+	[507] = { id = 507, title = "Gelkis reward", objectives = {} },
+	[508] = { id = 508, title = "Valley of Bones", repFaction = 92, repStanding = 5, objectives = {} },
+	[509] = { id = 509, title = "Curated quest", objectives = {} },
+	[504] = { objectives = { { type = "kill", id = 904, count = 1 } } }, [501] = { objectives = { { type = "kill", id = 902, count = 5 } } }, [503] = { objectives = { { type = "kill", id = 901, count = 1 } } } }
 
 Polestar = {
 	Codex = {
@@ -103,6 +115,7 @@ Polestar = {
 		Npc = function(id) return npcs[id] end,
 		Instance = function(k) return instances[k] end,
 		Quest = function(id) return quests[id] end,
+		Faction = function(id) return ({ [92] = { id = 92, name = "Gelkis Clan Centaur" }, [93] = { id = 93, name = "Magram Clan Centaur" } })[id] end,
 		Name = function(_, id) return "Item" .. id end,
 	},
 	ItemDB = { Load = function() return true end, IsLoaded = function() return true end, Get = function(id) return items[id] end },
@@ -117,6 +130,14 @@ Polestar = {
 		end,
 		ChainProgress = function(q) return { quests = { { id = 1, title = "First", state = "done" }, { id = q, title = "Reward quest", state = "open" } }, step = 2, total = 2 } end,
 		QuestEnd = function() return { name = "Giver", spawn = { map = 1453, x = 50, y = 50 } } end,
+		QuestChain = function(q)
+			if q == 505 then return { quests[506], quests[505] } end
+			if q == 507 then return { quests[508], quests[507] } end
+			if q == 503 then return { { id = 599, objectives = { { type = "item", id = 2099, count = 426 } } }, quests[503] } end
+			return { quests[q] or { id = q } }
+		end,
+		KillSeconds = function() return 40 end,
+		CuratedGuide = function(kind, id) if kind == "item" and id == 1019 then return "forever/class/curated" end end,
 		PlayerInfo = function() return { code = "A", race = "NightElf", class = "PRIEST", level = 50 } end,
 		RegisterPlanner = function(kind, fn) Polestar._planner = fn end,
 		Guide = function(kind, id)
@@ -135,12 +156,20 @@ Polestar = {
 	},
 	Materials = { Price = function(item, n) return item == 2001 and 150 * n or nil end, Have = function(item) return item == 2001 and 4 or 0 end },
 	Guides = {
-		List = function() return { { id = "tailoring" } } end,
-		Get = function() return { kind = "profession" } end,
-		ReadSteps = function() return { { goals = { { t = "craft", spell = 77, item = 1006, reagents = { { item = 2002, itemName = "Runecloth", count = 6 } } } } } } end,
+		List = function() return { { id = "tailoring" }, { id = "centaurs" }, { id = "forever/class/curated" } } end,
+		Get = function(id)
+			if id == "centaurs" then return { category = "Reputation", title = "Gelkis and Magram Centaur Reputation", keywords = "Gelkis Clan Centaur, Magram Clan Centaur" } end
+			if id == "forever/class/curated" then return { category = "Class", title = "Curated guide", steps = { { title = "Curated step", goals = { { t = "accept", quest = 509 }, { t = "turnin", quest = 509 } } } } } end
+			return { kind = "profession", steps = { { goals = { { t = "craft", spell = 77, item = 1006, reagents = { { item = 2002, itemName = "Runecloth", count = 6 } } } } } } }
+		end,
+		ReadSteps = function(def) return def.steps end,
 	},
+	Compat = { GetFactionStanding = function() return 4 end },
 	RegisterGuide = function(g) print("RegisterGuide " .. g.id .. " steps=" .. #g.steps) return true end,
-	Nav = { API = { Navigate = function(owner, map, x, y, title) print("Navigate", owner, map, x, y, title) return true end } },
+	Nav = { API = {
+		Navigate = function(owner, map, x, y, title) print("Navigate", owner, map, x, y, title) return true end,
+		Estimate = function(m1, x1, y1, m2, x2, y2) if m1 ~= m2 then return 1000 end return math.abs(x1 - x2) + math.abs(y1 - y2) end,
+	} },
 	PlayerPoint = function() return { map = 1453, x = 1, y = 1 } end,
 	Engine = { SetGuide = function(id) error("SetGuide would replace the active tab") end },
 	Theme = nil, -- exercise the fallbacks
