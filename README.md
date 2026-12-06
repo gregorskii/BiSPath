@@ -36,6 +36,8 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   quests; as you finish picks, BiS Path times them and scales later estimates to how fast you play.
 - **Gain per hour and "Tonight".** Picks are ranked by gain per hour; give it 1, 2 or 4 hours and it
   plans the best use of that time.
+- **Only upgrades worth it.** Gains show as Polestar shows them ("+23%" over what you wear); set
+  *Upgrade at least* to +5%, +10% or +20% to leave smaller ones out of the route.
 - **Gold you choose to spend.** Every pick shows its price; set no gold at all, 100g, 300g or any.
 - **Bundled runs.** Items from one dungeon, raid or mob share their runs, and the time counts them
   once. A drop too slow alone is picked when it rides along with runs you make anyway.

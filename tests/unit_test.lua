@@ -139,6 +139,7 @@ test("your pace: the median of your picks, per kind, once two are timed", functi
 	near(BP.Pace("quests+group"), 1, 1e-9, "one pick is not enough")
 	BP.RecordPace("quests+group", 1500, 2700)
 	near(BP.Pace("quests+group"), 1.9, 1e-9, "median of 2.0 and 1.8")
+	assert(not BP.RecordPace("quests", 1260, 300), "5 min of a 21 min pick: timed part-way, not counted")
 	BP.RecordPace("quests", 1000, 1000)
 	near(BP.Pace("dungeons"), 1.8, 1e-9, "another kind: the pace over all kinds once three are timed")
 	BP.RecordPace("quests+group", 100, 100000)
@@ -159,11 +160,24 @@ test("time on the current pick becomes your pace when the item arrives", functio
 	local e = { pick = { id = 4242 }, marginal = 1200, src = { kind = "quests", seconds = 900 } }
 	for _ = 1, 12 do BP.PaceTick(e, 150) end
 	assert(BP.PaceSpent(4242) == 1800)
-	local spent, est = BP.PaceDone(4242)
-	assert(spent == 1800 and est == 1200, "spent against the estimate with travel")
+	local spent, est, partial = BP.PaceDone(4242)
+	assert(spent == 1800 and est == 1200 and not partial, "spent against the estimate with travel")
 	assert(BP.PaceSpent(4242) == 0, "cleared")
 	BP.RecordPace("quests", 1000, 2000)
 	near(BP.Pace("quests"), 1.75, 1e-9, "1.5 and 2.0")
+	-- A pick already under way when its timing started is not counted.
+	local C = Polestar.Compat
+	local was = C.IsOnQuest
+	C.IsOnQuest = function() return true end
+	local q = { pick = { id = 4243 }, marginal = 1200, src = { kind = "quests", seconds = 900, row = { type = "quest", src = { quest = 501 } } } }
+	BP.PaceTick(q, 3000)
+	local _, _, part = BP.PaceDone(4243)
+	C.IsOnQuest = was
+	assert(part, "under way: partial")
+	near(BP.Pace("quests"), 1.75, 1e-9, "unchanged")
+	-- Old partial readings already saved are ignored.
+	BP.Settings().pace.kinds.quests.ratios[3] = 0.25
+	near(BP.Pace("quests"), 1.75, 1e-9, "a 0.25 reading is ignored")
 	BP.Settings().pace = nil
 end)
 

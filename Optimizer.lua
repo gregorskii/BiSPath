@@ -917,6 +917,25 @@ local function run(progress)
 		en.gain = en.gains[1]
 		en.have = known and not up
 		if not known then en.value = 0.5 end -- unknown gain: a small default, never zero
+		-- How much better than what you wear, in percent (as Polestar shows it:
+		-- the gain's share of the worn piece's score). An empty slot has none.
+		local sum, n, empty = 0, 0, false
+		for li, line in ipairs(lines) do
+			local gn = en.gains[li]
+			if gn and gn > 0 and FLB.ScoreItem then
+				local okS, sc = pcall(FLB.ScoreItem, id, nil, line.index)
+				if okS and type(sc) == "number" then
+					local old = sc - gn
+					if old > 0 then sum, n = sum + gn / old * 100, n + 1 else empty = true end
+				end
+			end
+		end
+		en.newSlot = empty or nil
+		en.gainPct = (not empty and n > 0) and (sum / n) or nil
+		-- Under your threshold: not worth the trip (a starred or pinned item still is).
+		local min = s.minUpgrade
+		en.small = (min and min > 0 and en.gainPct and en.gainPct < min and not en.have
+			and en.why ~= "wish" and en.why ~= "pinned") or nil
 	end
 	BP._gains = gains
 	local taken = {}
@@ -984,7 +1003,7 @@ local function run(progress)
 	local function chosen(except)
 		local list = {}
 		for _, en in ipairs(plan.slots) do
-			if en ~= except and en.pick and en.src and not en.have then list[#list + 1] = en.src end
+			if en ~= except and en.pick and en.src and not en.have and not en.small then list[#list + 1] = en.src end
 		end
 		return list
 	end
@@ -1039,7 +1058,7 @@ local function run(progress)
 	end
 	local wars = {} -- war -> side -> { value, standing, entries }
 	for _, en in ipairs(plan.slots) do
-		if en.pick and en.src and not en.have then
+		if en.pick and en.src and not en.have and not en.small then
 			for war, info in pairs(sidesOf(en.src)) do
 				wars[war] = wars[war] or {}
 				local w = wars[war][info.side] or { value = 0, standing = standing(info.faction), entries = {} }
@@ -1092,7 +1111,7 @@ local function run(progress)
 	local byKey = {}
 	for _, en in ipairs(plan.slots) do
 		local b = en.pick and en.src and en.src.bundle
-		if b and not en.have then
+		if b and not en.have and not en.small then
 			byKey[b.key] = byKey[b.key] or { key = b.key, name = b.name, kills = b.kills, members = {}, srcs = {} }
 			table.insert(byKey[b.key].members, en)
 			table.insert(byKey[b.key].srcs, en.src)
@@ -1128,7 +1147,7 @@ local function run(progress)
 	local spent = 0
 	local left, picked, srcs, used, value = {}, 0, {}, 0, 0
 	for _, en in ipairs(plan.slots) do
-		if en.pick and en.src and not en.have then left[#left + 1] = en end
+		if en.pick and en.src and not en.have and not en.small then left[#left + 1] = en end
 	end
 	-- Getting there counts: from where you are now, then from each pick's place
 	-- to the next's (Polestar's travel estimate). Picks near you, or on your way,
@@ -1177,11 +1196,12 @@ local function run(progress)
 	plan.session, plan.sessionSeconds, plan.sessionValue, plan.sessionCount = s.session, used, value, picked
 	plan.goldBudget, plan.goldSpent, plan.noGold = goldBudget, spent, noGold
 	plan.order = s.order or "value"
+	plan.minUpgrade = s.minUpgrade
 	plan.limited = (budget ~= nil) or (goldBudget ~= nil)
 	-- What every planned pick costs, for the footer (all of them, not only tonight's).
 	plan.goldAll = 0
 	for _, en in ipairs(plan.slots) do
-		if en.pick and en.src and not en.have then plan.goldAll = plan.goldAll + (en.src.gold or 0) end
+		if en.pick and en.src and not en.have and not en.small then plan.goldAll = plan.goldAll + (en.src.gold or 0) end
 	end
 	return plan
 end
@@ -1210,7 +1230,7 @@ local function candData(c)
 end
 
 local PLAN_FIELDS = { "target", "effort", "spec", "setup", "classFile", "exact", "specMode", "session", "sessionSeconds", "sessionValue",
-	"sessionCount", "goldBudget", "goldSpent", "noGold", "limited", "goldAll", "seconds", "alone", "order" }
+	"sessionCount", "goldBudget", "goldSpent", "noGold", "limited", "goldAll", "seconds", "alone", "order", "minUpgrade" }
 
 function BP.SavePlan(plan)
 	if not plan then BP.Settings().plan = nil return end
@@ -1223,7 +1243,8 @@ function BP.SavePlan(plan)
 		out.slots[#out.slots + 1] = {
 			slot = e.slot.key, ref = e.ref, empty = e.empty, why = e.why, pct = e.pct, gain = e.gain, gains = BP.DataCopy(e.gains),
 			value = e.value, have = e.have, order = e.order, marginal = e.marginal, perHour = e.perHour, inSession = e.inSession,
-			overGold = e.overGold, added = e.added, conflict = e.conflict, trip = e.trip, pick = candData(e.pick), src = srcData(e.src), alts = alts,
+			overGold = e.overGold, added = e.added, conflict = e.conflict, trip = e.trip,
+			gainPct = e.gainPct, newSlot = e.newSlot, small = e.small, pick = candData(e.pick), src = srcData(e.src), alts = alts,
 			bundle = e.bundle and e.bundle.key or nil,
 		}
 	end

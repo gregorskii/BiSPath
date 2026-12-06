@@ -329,4 +329,30 @@ do
 	BP.Account().tracker.focus, BP.Account().tracker.psStep = nil, nil
 end
 print("follow ok")
+-- Upgrade at least: the gain as a share of the worn piece; smaller ones stay
+-- listed but leave the order, the route and the tracker.
+do
+	S.minUpgrade = nil
+	local any = ENV.drive(BP)
+	local pcts = {}
+	for _, e in ipairs(any.slots) do
+		if e.pick and not e.have and e.gainPct then pcts[#pcts + 1] = e.gainPct end
+	end
+	assert(#pcts > 0, "gains in percent")
+	table.sort(pcts)
+	S.minUpgrade = math.floor(pcts[#pcts]) + 1 -- above every pick's gain
+	local mp = ENV.drive(BP)
+	local smalls = 0
+	for _, e in ipairs(mp.slots) do
+		if e.small then
+			smalls = smalls + 1
+			assert(not e.order, "a small upgrade is not ordered")
+			assert(e.why == "best" or e.why == "ilvl" or e.why == "bundled", "starred or pinned picks are never small")
+		end
+	end
+	assert(smalls > 0, "picks under the threshold are marked")
+	assert(BP.GainText({ gainPct = 23.4 }) == "+23%" and BP.GainText({ newSlot = true }) == "new", "gain text")
+	S.minUpgrade = nil
+end
+print("upgrade threshold ok")
 print("harness ok")

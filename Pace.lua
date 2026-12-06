@@ -10,6 +10,7 @@ local KEEP = 8          -- ratios kept per kind (the newest)
 local MIN_SPENT = 120   -- a pick done in under 2 minutes says nothing about pace
 local LO, HI = 0.25, 6  -- one odd pick can't swing it too far
 local TICK = 5          -- seconds between counts
+local PARTIAL = 1 / 3   -- faster than this, the timing missed part of the pick
 
 local function store()
 	local s = BP.Settings()
@@ -39,19 +40,24 @@ end
 -- fewer, your pace over all kinds once three picks are timed.
 function BP.Pace(key)
 	local p = store()
-	local own = key and p.kinds[key] and p.kinds[key].ratios or {}
+	local function real(t)
+		local out = {}
+		for _, r in ipairs(t or {}) do if r >= PARTIAL then out[#out + 1] = r end end
+		return out
+	end
+	local own = real(key and p.kinds[key] and p.kinds[key].ratios)
 	if #own >= 2 then
 		return math.max(0.5, math.min(3, median(own))), #own
 	end
 	local all = {}
-	for _, k in pairs(p.kinds) do for _, r in ipairs(k.ratios or {}) do all[#all + 1] = r end end
+	for _, k in pairs(p.kinds) do for _, r in ipairs(real(k.ratios)) do all[#all + 1] = r end end
 	if #all >= 3 then return math.max(0.5, math.min(3, median(all))), #all end
 	return 1, 0
 end
 
 -- Record one pick done: spent seconds against the estimate.
 function BP.RecordPace(key, est, spent)
-	if not key or not est or est <= 0 or spent < MIN_SPENT then return nil end
+	if not key or not est or est <= 0 or spent < MIN_SPENT or spent / est < PARTIAL then return nil end
 	local p = store()
 	p.kinds[key] = p.kinds[key] or { ratios = {} }
 	local r = p.kinds[key].ratios
@@ -73,6 +79,25 @@ local function estimate(e)
 	return secs / f
 end
 
+-- Was the pick under way before its timing started (a quest chain past its
+-- first stage, or the quest already in your log)? Then it can't say your pace.
+local function underWay(e)
+	local row = e.src and e.src.row
+	local q = row and row.type == "quest" and row.src and row.src.quest
+	if not q then return false end
+	local L = Polestar and Polestar.Lookup
+	if L and L.ChainProgress then
+		local ok, prog = pcall(L.ChainProgress, q)
+		if ok and type(prog) == "table" and (prog.step or 1) > 1 then return true end
+	end
+	local K = Polestar and Polestar.Compat
+	if K and K.IsOnQuest then
+		local ok, on = pcall(K.IsOnQuest, q)
+		if ok and on then return true end
+	end
+	return false
+end
+
 -- Count time on the current pick (called every few seconds).
 function BP.PaceTick(e, dt)
 	if not (e and e.pick and e.src) then return end
@@ -80,7 +105,7 @@ function BP.PaceTick(e, dt)
 	local t = store().timing
 	local rec = t[e.pick.id]
 	if not rec then
-		rec = { est = estimate(e), spent = 0, key = BP.PaceKey(e.src) }
+		rec = { est = estimate(e), spent = 0, key = BP.PaceKey(e.src), partial = underWay(e) or nil }
 		t[e.pick.id] = rec
 	end
 	rec.spent = rec.spent + dt
@@ -98,8 +123,9 @@ function BP.PaceDone(id)
 	local rec = t[id]
 	t[id] = nil
 	if not rec then return nil end
-	BP.RecordPace(rec.key, rec.est, rec.spent)
-	return rec.spent, rec.est
+	local partial = rec.partial or (rec.est > 0 and rec.spent / rec.est < PARTIAL)
+	if not partial then BP.RecordPace(rec.key, rec.est, rec.spent) end
+	return rec.spent, rec.est, partial
 end
 
 -- The few seconds' clock (a ticker: nothing runs every frame).

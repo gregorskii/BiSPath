@@ -393,7 +393,7 @@ function BP.BuildRoute(plan)
 	-- counted once); with a session budget, only what fits it.
 	local picks = {}
 	for _, e in ipairs(plan.slots) do
-		if e.pick and e.src and not e.skipRoute and not e.have and (not plan.limited or e.inSession) then
+		if e.pick and e.src and not e.skipRoute and not e.have and not e.small and (not plan.limited or e.inSession) then
 			picks[#picks + 1] = e
 		end
 	end

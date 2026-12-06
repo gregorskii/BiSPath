@@ -35,7 +35,7 @@ local function picks()
 	local plan = BP.LastPlan
 	local out = {}
 	for _, e in ipairs(plan and plan.slots or {}) do
-		if e.pick and e.src and not e.have and (not plan.limited or e.inSession) then out[#out + 1] = e end
+		if e.pick and e.src and not e.have and not e.small and (not plan.limited or e.inSession) then out[#out + 1] = e end
 	end
 	table.sort(out, function(a, b) return (a.order or 999) < (b.order or 999) end)
 	return out
@@ -330,7 +330,7 @@ function T.Refresh()
 	local plan = BP.LastPlan
 	local total, got = 0, 0
 	for _, e in ipairs(plan and plan.slots or {}) do
-		if e.pick and e.src and (not plan.limited or e.inSession or e.have) then
+		if e.pick and e.src and not e.small and (not plan.limited or e.inSession or e.have) then
 			total = total + 1
 			if e.have or have(e.pick.id) then got = got + 1 end
 		end
@@ -342,7 +342,7 @@ function T.Refresh()
 	frame.fold.icon:SetTexture(K.MEDIA .. (collapsed and "chevron-down" or "chevron-up"))
 
 	if current then
-		frame.title:SetText(K.itemName(current.pick.id))
+		frame.title:SetText(K.itemName(current.pick.id) .. "  " .. K.colored("textMuted", current.slot.label))
 		frame.title:SetTextColor(K.itemColor(current.pick.id))
 	else
 		frame.title:SetText(total > 0 and "All picks in hand" or "BiS Path")
@@ -433,9 +433,13 @@ local function noteGains()
 		end
 	end
 	for _, id in ipairs(gained) do
-		local spent, est = nil, nil
-		if BP.PaceDone then spent, est = BP.PaceDone(id) end
-		local took = (spent and est and spent >= 60) and ("  ·  took " .. BP.EffortText(spent):gsub("^~", "") .. " (estimated " .. BP.EffortText(est):gsub("^~", "") .. ")") or ""
+		local spent, est, partial = nil, nil, nil
+		if BP.PaceDone then spent, est, partial = BP.PaceDone(id) end
+		local took = ""
+		if spent and est and spent >= 60 then
+			took = "  ·  " .. (partial and "timed " or "took ") .. BP.EffortText(spent):gsub("^~", "")
+				.. (partial and " (started part-way: not counted in your pace)" or (" (estimated " .. BP.EffortText(est):gsub("^~", "") .. ")"))
+		end
 		BP.Print("Got " .. (K and K.itemName(id) or ("item " .. id)) .. took .. "  ·  " .. left .. (left == 1 and " pick" or " picks") .. " left")
 	end
 end

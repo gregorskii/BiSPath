@@ -51,6 +51,9 @@ says how long they take. The only real timings are **yours**, so BiS Path keeps 
    in game counts toward it (not while you are away).
 2. **When the item reaches your bags**, chat says how long it took against the estimate, and that
    ratio goes into your pace for that kind of content (solo quests, group quests, dungeons, ...).
+   **A pick that was already under way when its timing started** (the quest in your log, or a chain
+   past its first stage), or one timed at under a third of its estimate, is not counted: its timing
+   missed part of the work. Chat says "started part-way: not counted in your pace".
 3. **Once two picks of a kind are timed**, estimates for that kind are multiplied by your pace (the
    middle of your last eight, between half and three times). With fewer, your pace over all kinds is
    used once three picks are timed.

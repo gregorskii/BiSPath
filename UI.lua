@@ -322,6 +322,10 @@ local function makeRow(parent, i)
 			GameTooltip:AddDoubleLine("Gold", (GetCoinTextureString or tostring)(e.src.gold), 0.7, 0.7, 0.7, 1, 1, 1)
 		end
 		if e.src and e.src.goldNote then GameTooltip:AddLine(e.src.goldNote, 0.7, 0.7, 0.7) end
+		if e.gain ~= nil and not e.have then
+			GameTooltip:AddDoubleLine("Upgrade", BP.GainText(e) .. (e.gainPct and string.format("  (+%.1f points)", e.value or 0) or ""), 0.7, 0.7, 0.7, 1, 1, 1)
+		end
+		if e.small then GameTooltip:AddLine("Under your Upgrade at least setting: left out of the route.", BP.Color("warning")) end
 		GameTooltip:AddDoubleLine("Share of slot's best", string.format("%d%%", math.floor((e.pct or 1) * 100 + 0.5)), 0.7, 0.7, 0.7, 1, 1, 1)
 		if plan and plan.lines and #plan.lines > 1 then
 			for li, line in ipairs(plan.lines) do
@@ -418,14 +422,15 @@ local function fillRow(r, e)
 	if e.have then
 		r.gain:SetText("have"); r.gain:SetTextColor(BP.Color("textMuted"))
 	elseif (e.value or 0) > 0 and e.gains and e.gain ~= nil then
-		r.gain:SetText(string.format("+%.1f", e.value)); r.gain:SetTextColor(BP.Color("success"))
+		r.gain:SetText(BP.GainText(e)); r.gain:SetTextColor(BP.Color(e.small and "textMuted" or "success"))
 	end
 	if e.why == "wish" then r.flag:SetText(inlineIcon("star", 14, "accent"))
 	elseif e.why == "pinned" then r.flag:SetText(inlineIcon("lock", 13, "accent"))
 	elseif e.order then r.flag:SetText(colored("textMuted", "#" .. e.order)) end
 	local later = plan and plan.limited and e.order == nil and not e.have
-	r:SetAlpha(later and 0.45 or 1)
+	r:SetAlpha((later or e.small) and 0.45 or 1)
 	if later then r.effort:Set(e.overGold and "Over budget" or "Another day", "textMuted") end
+	if e.small then r.effort:Set("Under " .. (plan and plan.minUpgrade or BP.Settings().minUpgrade or 0) .. "%", "textMuted") end
 	-- Names arrive late for uncached items.
 	if not (C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) and Item and Item.CreateFromItemID then
 		Item:CreateFromItemID(id):ContinueOnItemLoad(function()
@@ -904,7 +909,7 @@ function showDetails(e)
 	local pct = math.floor((e.pct or 1) * 100 + 0.5)
 	local bits = { e.slot.label, pct .. "% of best" }
 	if e.src then bits[#bits + 1] = BP.EffortText(BP.PickSeconds(e)) end
-	if e.value and e.value > 0 and not e.have then bits[#bits + 1] = string.format("+%.1f", e.value) end
+	if e.value and e.value > 0 and not e.have then bits[#bits + 1] = BP.GainText(e) end
 	flyout.sub:SetText(table.concat(bits, "  ·  "))
 
 	local child = flyout.scroll.child
@@ -1089,8 +1094,9 @@ local function syncControls()
 	-- More options: shown or folded, with what is set while folded.
 	local open = s.showMore and true or false
 	for _, w in ipairs(controls.advanced) do w:SetShown(open) end
-	controls.card:SetHeight(open and 272 or 158)
+	controls.card:SetHeight(open and 310 or 158)
 	for k, b in pairs(controls.order) do b:SetOn((s.order or "value") == k) end
+	for k, b in pairs(controls.minUp) do b:SetOn((s.minUpgrade or 0) == k) end
 	controls.more.label:SetText(open and "Fewer options" or "More options")
 	controls.more:SetWidth(controls.more.label:GetStringWidth() + 6)
 	if open then
@@ -1102,6 +1108,7 @@ local function syncControls()
 		if s.useWishLists then bits[#bits + 1] = "wishes" end
 		if s.hideHave then bits[#bits + 1] = "upgrades" end
 		if s.preferIlvl then bits[#bits + 1] = "ilvl" end
+		if s.minUpgrade then bits[#bits + 1] = "+" .. s.minUpgrade .. "% or more" end
 		if s.order == "fastest" then bits[#bits + 1] = "fastest first" elseif s.order == "impact" then bits[#bits + 1] = "biggest first" end
 		controls.moreSummary:SetText(table.concat(bits, " · "))
 	end
@@ -1457,10 +1464,27 @@ local function build()
 		prevO = b
 	end
 
+	local c10 = caption(card, "Upgrade at least")
+	c10:SetPoint("TOPLEFT", LABEL_X, -246)
+	controls.advanced[#controls.advanced + 1] = c10
+	controls.minUp = {}
+	local prevM
+	for _, pctv in ipairs({ 0, 5, 10, 20 }) do
+		local b = pill(card, pctv == 0 and "Any" or ("+" .. pctv .. "%"), function() s.minUpgrade = (pctv > 0) and pctv or nil; syncControls() end, pctv == 0 and 44 or 52)
+		if prevM then b:SetPoint("LEFT", prevM, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -250) end
+		b.tooltip = function(tt)
+			tt:AddLine(pctv == 0 and "Any upgrade" or ("Upgrades of " .. pctv .. "% or more"))
+			tt:AddLine("How much better than what you wear, as Polestar shows it (\"+23%\"). Smaller upgrades stay in the list, dimmed, but are left out of the route and the tracker. Items you starred or pinned always count.", 0.7, 0.7, 0.7, true)
+		end
+		controls.minUp[pctv] = b
+		controls.advanced[#controls.advanced + 1] = b
+		prevM = b
+	end
+
 	local c4 = caption(card, "Preferences")
-	c4:SetPoint("TOPLEFT", LABEL_X, -246)
+	c4:SetPoint("TOPLEFT", LABEL_X, -284)
 	controls.wish = pill(card, "Use FLBiS wish lists", function() s.useWishLists = not s.useWishLists; syncControls() end)
-	controls.wish:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -250)
+	controls.wish:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -288)
 	controls.hide = pill(card, "Only show upgrades", function() s.hideHave = not s.hideHave; syncControls(); Refresh() end)
 	controls.hide:SetPoint("LEFT", controls.wish, "RIGHT", 6, 0)
 	for _, w in ipairs({ c4, controls.wish, controls.hide }) do controls.advanced[#controls.advanced + 1] = w end

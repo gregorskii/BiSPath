@@ -24,6 +24,7 @@ local DEFAULTS = {
 	target = nil,                   -- nil = the character's level
 	minPct = 80,                    -- flag picks below this share of the slot's best
 	content = { quests = true, dungeons = true, raids = false, farming = true, crafting = true, vendors = true, pvp = false, faire = false },
+	minUpgrade = nil,               -- skip picks under this % better than what you wear (nil = any)
 	order = "value",                -- value (gain per hour) | fastest | impact (biggest gain)
 	preferIlvl = false,             -- among picks within 2% of the best score, the higher item level
 	goldBudget = nil,               -- gold to spend on the plan, in gold: nil = any, 0 = none (only free sources)
@@ -230,6 +231,14 @@ end
 -- with other picks (its share), else the source's own time.
 function BP.PickSeconds(e)
 	return e and (e.marginal or e.added or (e.src and e.src.seconds)) or nil
+end
+
+-- A pick's upgrade, as Polestar shows it: "+23%" over what you wear, "new"
+-- for an empty slot, else Forever Leveling BiS's points ("+3.6").
+function BP.GainText(e)
+	if e.gainPct then return string.format("+%d%%", math.floor(e.gainPct + 0.5)) end
+	if e.newSlot then return "new" end
+	return string.format("+%.1f", e.value or 0)
 end
 
 -- What a pick's time is made of, as short lines (for tooltips and details).

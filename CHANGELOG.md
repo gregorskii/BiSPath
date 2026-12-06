@@ -11,8 +11,14 @@ All notable changes to BiS Path. The format follows
 - Your pace: while a pick is the tracker's current one, BiS Path times it; when the item arrives,
   chat says how long it took against the estimate, and later estimates for that kind of content
   (solo quests, group quests, dungeons, ...) follow your pace. *Forget my pace* in the menu, or
-  `/bpath reset pace`, starts over.
+  `/bpath reset pace`, starts over. A pick already under way when its timing started is not
+  counted.
 - The tracker shows the current pick's time and the time so far.
+- Upgrade at least (More options: Any, +5%, +10%, +20%): smaller upgrades stay listed, dimmed, but
+  leave the route, the tracker and the shopping list. Starred and pinned items always count.
+- Gains show in percent over what you wear, as Polestar shows them ("+23%"), with Forever Leveling
+  BiS's points in the tooltip; "new" for an empty slot.
+- The tracker's bar names the slot next to the item.
 - The tracker follows Polestar: while the BiS Path tab is the one guiding you, the tracker shows
   the pick Polestar's current step is for. A pick you click in the tracker holds until Polestar
   moves to another step.

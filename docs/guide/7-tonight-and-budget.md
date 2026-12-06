@@ -30,6 +30,17 @@ Under **More options**, **Order** changes the first rule:
 
 Your time tonight and gold limits apply the same way to all three, and shared runs still count once.
 
+## Upgrade at least
+
+A pick's **gain** is shown as Polestar shows it: how much better it is than what you wear, in
+percent (*"+23%"*: the gain's share of your worn piece's score; *"new"* for an empty slot).
+
+Under **More options**, **Upgrade at least** (Any, +5%, +10%, +20%) leaves smaller upgrades out:
+they stay in the list, dimmed and marked *"Under 10%"*, but get no place in the order, the route,
+the tracker or the shopping list. Items you starred in Forever Leveling BiS or pinned always count.
+
+*Example: with +10%, a ring that is 4% better than yours waits; a cloak 23% better goes in.*
+
 ## Tonight
 
 **Pick 1, 2 or 4 hours** and it plans only what fits. Picks are added in value order while there is
