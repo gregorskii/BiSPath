@@ -32,8 +32,12 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   crafting, vendors, PvP, and the Darkmoon Faire when it is in town.
 - **Pick your spec, or both.** One button per spec you set up in Forever Leveling BiS (say Holy or
   Shadow), or **Hybrid** for the piece that is best across all of them.
-- **Times that learn your pace.** A pick's time counts getting there and finding a group for elite
-  quests; as you finish picks, BiS Path times them and scales later estimates to how fast you play.
+- **Honest times.** A pick's time counts getting there, the whole quest chain with the travel
+  between each giver, objective and turn-in, items at their real drop chance, the reputation still
+  to earn, and finding a group for elite quests. A reward's source says where it sits in its chain
+  ("last of 7 quests"), and a time with a guess in it says *rough estimate*.
+- **Times that learn your pace.** As you finish picks, BiS Path times them and scales later
+  estimates to how fast you play.
 - **Gain per hour and "Tonight".** Picks are ranked by gain per hour; give it 1, 2 or 4 hours and it
   plans the best use of that time.
 - **Only upgrades worth it.** Gains show as Polestar shows them ("+23%" over what you wear); set
@@ -45,11 +49,13 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   chain stage by stage, in the order quickest to travel, using Polestar's hand-written guides where
   it has them, without repeated quests.
 - **Reputation handled.** A chain that needs a standing first (the Desolace centaur clans) counts
-  the climb, gets a reputation step before it, and opens Polestar's reputation guide; picks that
-  need opposed factions are not planned together.
+  the reputation still to earn, gets a reputation step before it, and opens Polestar's reputation
+  guide; picks that need opposed factions are not planned together. NPCs the data doesn't gate
+  are covered too: Forever's Blackmaw furbolgs of Ursolan want Neutral with Timbermaw Hold, and a
+  pick's quest NPC you find hostile takes its chain out of the plan until that changes.
 - **Details and directions.** Click a pick for its quest chain with your progress, the next quest
-  giver and where they stand, drop chances and runs, vendor and reputation, and a *Take me there*
-  button for Polestar's arrow.
+  giver and where they stand, drop chances and runs, vendor and reputation, and **Guide me** for
+  Polestar's guide.
 - **Tracker.** A small window on screen, like Polestar's: the gear you're after now, what to do next
   ("Reach Friendly with the Magram", "Take Brutal Politics from Captain Pentigast", "Run Stratholme"),
   following the pick Polestar's current step is for while you follow the BiS Path tab. **Guide me**
@@ -70,11 +76,19 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   improved.
 - **Your other characters.** Unbound upgrades in your alts' bags or bank, listed for the character
   they'd help: mail them over.
+- **Auction House upgrades.** A window beside the Auction House (the game's or DaylightUI's):
+  *Find upgrades* searches what's listed now, for your level and the next five, scores every
+  listing for your spec (random suffixes too), and lists the upgrades by upgrade, price or upgrade
+  per gold, filtered by armor, weapons, jewelry, slot and price. A click searches it in the Auction
+  House window, to buy there.
 - **Shopping list.** What to buy at the Auction House, from vendors, and what drops along the way,
   ticked off by itself as your bags, bank and mail fill, priced by Polestar.
 - **Your faction only.** Sources for the other faction, by flag or by place, never show.
 - **Steer it.** Star items in Forever Leveling BiS and they win their slot; pin, skip or switch any
   pick.
+- **Settings and keys.** A Settings tab for the tracker, discovery, tooltips and rolls, the
+  Auction House, chat (All, Important or Off) and your pace; key bindings to open BiS Path, show
+  the tracker and Guide me.
 - **Polestar's look.** Its palette, type and icons, following your Polestar skin.
 
 ## Screenshots
@@ -219,6 +233,12 @@ it to pin, skip or pick another. **Build Polestar route** opens the plan in Pole
 - Forever Leveling BiS scores exactly only at your own level; for another target level BiS Path
   uses its weights for that level, an estimate.
 - Forever Leveling BiS cannot yet be opened on a given item from another add-on.
+- Reputation is costed at 750 an hour, and travel between a chain's places is a straight-line
+  estimate held to what flights make of it: both are estimates, kept on the long side.
+- Quests new in WoW: Forever may have requirements no data records yet; BiS Path says *rough
+  estimate* where it can't tell.
+- Find upgrades uses the Auction House's own browse search, so the Auction House window's browse
+  list shows that search too.
 
 ## Privacy and security
 
