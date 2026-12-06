@@ -62,6 +62,14 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   ("lasts to 55": get it while you're here), and what your next level opens ("Soon"). Chat notes
   when you enter a zone with upgrades, leave one with upgrades still there, or a level opens one.
   Quest givers' tooltips name the upgrade. **Full** detail or **hints** only, your choice.
+  A quest that goes grey soon says "grey at 53": last chance.
+- **In the moment.** Inside a dungeon, what drops there that is an upgrade, boss by boss. On a
+  loot roll, a line saying it's a plan pick or how much of an upgrade it is. Picks and their
+  reagents in your bags warn you at a vendor (and offer the buyback if you sell one). Equip
+  something better and the picks it outdoes leave the plan. Each new level, how much your gear
+  improved.
+- **Your other characters.** Unbound upgrades in your alts' bags or bank, listed for the character
+  they'd help: mail them over.
 - **Shopping list.** What to buy at the Auction House, from vendors, and what drops along the way,
   ticked off by itself as your bags, bank and mail fill, priced by Polestar.
 - **Your faction only.** Sources for the other faction, by flag or by place, never show.
@@ -172,6 +180,8 @@ BiS's own command.)
 | `/bpath reset settings` | Every choice back to its default (pins and skips too); the plan stays |
 | `/bpath reset all` | Both: settings back to defaults and the plan cleared |
 | `/bpath zone` | What the zone's upgrade list found, step by step |
+| `/bpath progress` | How much your gear improved since the last level, and since the first |
+| `/bpath alts` | Upgrades your other characters hold for this one |
 | `/bpath reset pace` | Forget your timed picks (estimates go back to Polestar's) |
 | `/bpath reset cache` | Clear the caches |
 
@@ -203,7 +213,8 @@ it to pin, skip or pick another. **Build Polestar route** opens the plan in Pole
 
 ## Privacy and security
 
-BiS Path makes no network requests, stores only its own settings in its SavedVariables, and reads
+BiS Path makes no network requests, stores only its own settings in its SavedVariables (and, for
+the other-characters list, your characters' names and the unbound gear they hold, on this computer), and reads
 Forever Leveling BiS's and Polestar's data in the game without writing to it. It never touches
 protected (combat) UI and waits until you leave combat to plan. See [SECURITY.md](SECURITY.md).
 

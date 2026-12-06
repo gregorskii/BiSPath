@@ -64,6 +64,33 @@ local function worthIt(points, pct)
 	if min <= 0 or pct == nil then return true end -- an empty slot is always worth filling
 	return pct >= min
 end
+BP.WorthIt = worthIt
+
+-- The highest quest level that is grey (trivial) at a player level: Polestar's
+-- rule, else the Classic one it follows.
+local function greyLevel(level)
+	local QDB = Polestar and Polestar.QuestDB
+	if QDB and QDB.GreyLevel then
+		local ok, g = pcall(QDB.GreyLevel, level)
+		if ok and type(g) == "number" then return g end
+	end
+	if level <= 5 then return 0 end
+	if level <= 39 then return level - 5 - math.floor(level / 10) end
+	if level <= 59 then return level - 1 - math.floor(level / 5) end
+	return level - 9
+end
+
+-- The level at which a quest of level qLevel goes grey for you (after it,
+-- Polestar and this list stop offering it, and it pays little XP), or nil.
+function BP.GreyAt(qLevel, level)
+	if not qLevel or qLevel <= 0 then return nil end
+	level = level or UnitLevel("player") or 1
+	for l = level + 1, 60 do
+		if greyLevel(l) >= qLevel then return l end
+	end
+	return nil
+end
+BP.LAST_CHANCE = 2 -- levels: "goes grey at 53" shows from 51
 
 -- The best gear reward of a quest for you: { item, points, pct, slot } or nil.
 local function bestReward(q, atLevel)
@@ -90,6 +117,9 @@ local function bestReward(q, atLevel)
 		-- How long it stays good: "lasts to 55" when that is 5 levels or more away.
 		local to = BP.LastsTo and BP.LastsTo(best.item)
 		if to and to - level >= 5 then best.lasts = to end
+		-- Last chance: the quest goes grey within two levels.
+		local grey = BP.GreyAt(rec.level, UnitLevel("player") or 1)
+		if grey and grey - (UnitLevel("player") or 1) <= BP.LAST_CHANCE then best.greyAt = grey end
 	end
 	return best
 end
@@ -351,7 +381,7 @@ end
 -- One line for chat: "+34% Hands (lasts to 55)" or "Earth Warder's Gloves +34%".
 local function short(r, hints)
 	local gain = BP.GainText({ gainPct = r.pct, newSlot = r.pct == nil, value = r.points })
-	local lasts = r.lasts and (", lasts to " .. r.lasts) or ""
+	local lasts = (r.lasts and (", lasts to " .. r.lasts) or "") .. (r.greyAt and (", grey at " .. r.greyAt) or "")
 	if hints then return gain .. " " .. r.slot .. lasts end
 	local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(r.item)) or ("item " .. r.item)
 	return name .. " " .. gain .. " " .. r.slot .. lasts
@@ -373,7 +403,7 @@ local function onZone()
 	if here.map and here.ups and now - here.at > 120 then
 		local left = {}
 		for _, r in ipairs(here.ups) do
-			if canTake(r.quest) and (r.lasts or (r.pct or 100) >= 20) then left[#left + 1] = r end
+			if canTake(r.quest) and (r.lasts or r.greyAt or (r.pct or 100) >= 20) then left[#left + 1] = r end
 			if #left >= 2 then break end
 		end
 		if #left > 0 then
@@ -410,6 +440,20 @@ local function onLevel(newLevel)
 			bits[#bits + 1] = (Z.Hints() and "" or ((r.title or "a quest") .. ": ")) .. short(r, Z.Hints())
 		end
 		BP.Print("Level " .. newLevel .. " opened " .. #opened .. (#opened == 1 and " upgrade quest" or " upgrade quests") .. " here: " .. table.concat(bits, "; "))
+	end
+	-- Last chance: upgrade quests here that go grey at your next level.
+	local closing = {}
+	for _, r in ipairs(Z.Upgrades()) do
+		if r.greyAt and r.greyAt == newLevel + 1 then closing[#closing + 1] = r end
+	end
+	if #closing > 0 then
+		local bits = {}
+		for i, r in ipairs(closing) do
+			if i > 2 then break end
+			bits[#bits + 1] = (Z.Hints() and "" or ((r.title or "a quest") .. ": ")) .. short(r, Z.Hints())
+		end
+		BP.Print("|c" .. BP.Hex("warning") .. "Last chance|r here: " .. table.concat(bits, "; ")
+			.. ". At " .. (newLevel + 1) .. " " .. (#closing == 1 and "it goes" or "they go") .. " grey, and Polestar stops offering " .. (#closing == 1 and "it" or "them") .. ".")
 	end
 end
 Z.OnZone, Z.OnLevel = onZone, onLevel

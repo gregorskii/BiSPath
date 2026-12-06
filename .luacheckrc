@@ -9,7 +9,7 @@ files["tests/"] = { std = "+lua51c", globals = { "*" }, ignore = { "1", "2", "4"
 -- What BiS Path defines.
 globals = {
 	"BiSPath", "BiSPathDB", "BiSPathChar", "BiSPath_OnCompartmentClick",
-	"SLASH_BISPATH1", "SLASH_BISPATH2", "SlashCmdList",
+	"SLASH_BISPATH1", "SLASH_BISPATH2", "SlashCmdList", "StaticPopupDialogs",
 }
 
 -- What it reads: the WoW client, Polestar and Forever Leveling BiS.
@@ -22,5 +22,9 @@ read_globals = {
 	"GetPVPRankInfo", "GetPVPRankProgress", "GetSkillLineInfo", "GetTime", "InCombatLockdown", "IsModifiedClick",
 	"ITEM_QUALITY_COLORS", "LOCALIZED_CLASS_NAMES_MALE", "STANDARD_TEXT_FONT", "time", "tinsert", "UIParent",
 	"UISpecialFrames", "UnitClass", "UnitFactionGroup", "UnitIsAFK", "UnitLevel", "UnitPVPRank", "wipe",
+	"C_Container", "GetContainerNumSlots", "GetContainerItemID", "GetContainerItemInfo", "GetInventoryItemID",
+	"GetInventoryItemLink", "GetLootRollItemLink", "GroupLootContainer", "GroupLootFrame1", "GetNumBuybackItems",
+	"GetBuybackItemLink", "GetBuybackItemInfo", "BuybackItem", "GetMoney", "StaticPopup_Show", "YES", "NO",
+	"UnitName", "GetRealmName",
 	_G = { other_fields = true },
 }

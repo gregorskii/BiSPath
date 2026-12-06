@@ -18,6 +18,7 @@ local LIST_MAX = 6
 local ZONE_MAX = 3 -- upgrades listed from the zone you are in
 local frame
 local owned = {} -- itemId -> true once seen in your bags or equipped (for the "Got it" line)
+local ready = {}  -- craft pick -> true once every reagent is in your bags (for its line in chat)
 
 ---------------------------------------------------------------------------
 -- What the plan is after, and what to do now
@@ -40,6 +41,41 @@ local function picks()
 	end
 	table.sort(out, function(a, b) return (a.order or 999) < (b.order or 999) end)
 	return out
+end
+
+-- A craft pick's reagents against your bags: { "Runecloth 4/6", ... } (the
+-- ones still short, three at most) and how many are short; nil when
+-- Polestar's profession guides don't list them.
+function T.ReagentState(e)
+	local row = e and e.src and e.src.row
+	if not (row and row.type == "craft" and BP.Reagents) then return nil end
+	local reag = BP.Reagents(e.pick.id, row.src and row.src.spell)
+	if not (reag and reag[1]) then return nil end
+	local bits, short = {}, 0
+	for _, r in ipairs(reag) do
+		local n = BP.Have and BP.Have(r.item) or 0
+		local need = r.count or 1
+		if n < need then
+			short = short + 1
+			if #bits < 3 then
+				local name = r.name or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(r.item)) or ("item " .. r.item)
+				bits[#bits + 1] = name .. " " .. math.min(n, need) .. "/" .. need
+			end
+		end
+	end
+	return bits, short
+end
+
+-- The level a quest pick's reward quest goes grey at, when that is close
+-- (BP.LAST_CHANCE levels): after it, Polestar stops offering the quest.
+function T.GreyAt(e)
+	local row = e and e.src and e.src.row
+	local q = row and row.type == "quest" and row.src and row.src.quest
+	local C = codex()
+	local rec = q and C and C.Quest(q)
+	local lv = UnitLevel("player") or 1
+	local at = rec and BP.GreyAt and BP.GreyAt(rec.level, lv)
+	if at and at - lv <= (BP.LAST_CHANCE or 2) then return at end
 end
 
 local STANDING = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
@@ -97,7 +133,11 @@ function BP.NowText(e)
 	elseif row.type == "vendor" or row.type == "rep" then
 		return "Buy from " .. (row.label or "the vendor") .. (row.zone and (", " .. row.zone) or "")
 	elseif row.type == "craft" then
-		return "Craft it" .. (row.label and (": " .. row.label) or "")
+		local text = "Craft it" .. (row.label and (": " .. row.label) or "")
+		local bits, short = T.ReagentState(e)
+		if bits and short == 0 then return text .. "  ·  every reagent in your bags" end
+		if bits then return text .. "  ·  " .. table.concat(bits, ", ") end
+		return text
 	elseif row.type == "pvp" then
 		return "PvP rank " .. tostring(src.rank or "?") .. ", then buy it"
 	elseif row.type == "object" then
@@ -329,6 +369,7 @@ local function zoneRow(i)
 	r:SetScript("OnClick", function(self)
 		local z = self.up
 		if self.hints then return end -- hints only: you find it
+		if z and (z.boss or z.owner) then return end -- a drop here, or the mail: no arrow
 		local Nav = Polestar and Polestar.Nav and Polestar.Nav.API
 		if z and z.spot and Nav and Nav.Navigate then
 			Nav.Navigate("BiSPath", z.spot.map, z.spot.x, z.spot.y, (z.npcName or "Quest giver") .. ": " .. (z.title or ""))
@@ -338,6 +379,21 @@ local function zoneRow(i)
 		local z = self.up
 		if not z then return end
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		if z.boss or z.owner then
+			if self.hints then GameTooltip:AddLine("An upgrade " .. (z.owner and "one of your characters holds" or "drops here"))
+			else GameTooltip:SetItemByID(z.item); GameTooltip:AddLine(" ") end
+			local gain = BP.GainText({ gainPct = z.pct, newSlot = z.pct == nil, value = z.points }) .. " " .. z.slot
+			GameTooltip:AddLine("|cffe6ba66BiS Path|r  " .. gain .. (z.atLevel and (" at level " .. z.atLevel) or ""), 1, 1, 1, true)
+			if z.owner then
+				GameTooltip:AddLine("In " .. z.owner .. "'s " .. z.where .. ", not bound: mail it over.", 0.7, 0.7, 0.7, true)
+			else
+				GameTooltip:AddLine("From " .. (z.boss or "a boss here") .. (z.chance and string.format(", %.0f%% chance", z.chance) or "")
+					.. (z.planned and ". A pick of your plan: Need it." or "."), 0.7, 0.7, 0.7, true)
+			end
+			if z.lasts then GameTooltip:AddLine("Stays good to level " .. z.lasts .. ".", BP.Color("accent")) end
+			GameTooltip:Show()
+			return
+		end
 		if self.hints then
 			GameTooltip:AddLine("An upgrade waits in this zone")
 			GameTooltip:AddLine(BP.GainText({ gainPct = z.pct, newSlot = z.pct == nil, value = z.points }) .. " " .. z.slot
@@ -354,6 +410,9 @@ local function zoneRow(i)
 			.. (z.atLevel and (", a quest here at level " .. z.atLevel) or ", a quest you can take now here"), 0.42, 0.85, 0.6, true)
 		if z.lasts then
 			GameTooltip:AddLine("Stays good to level " .. z.lasts .. ": nothing you can get from quests, dungeons, crafts or vendors beats it by 10% before then. Worth getting while you're here.", BP.Color("accent"))
+		end
+		if z.greyAt then
+			GameTooltip:AddLine("Last chance: at level " .. z.greyAt .. " the quest goes grey, and Polestar and this list stop offering it.", BP.Color("warning"))
 		end
 		GameTooltip:AddLine("Click: Polestar's arrow to the quest giver", 0.6, 0.6, 0.6)
 		GameTooltip:Show()
@@ -498,9 +557,13 @@ local function zoneRowAt(i, z, y, hints)
 	r.up, r.hints = z, hints
 	r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", frame.body, "RIGHT", 0, 0)
 	r.icon:SetTexture(hints and (K.MEDIA .. "info") or K.itemIcon(z.item))
-	local name = hints and ("A quest here: " .. z.slot) or K.itemName(z.item)
+	local kind = (z.owner and "Your other characters: ") or (z.boss and (z.boss .. ": ")) or "A quest here: "
+	local name = hints and (kind .. z.slot) or K.itemName(z.item)
+	if z.planned then name = name .. "  " .. K.colored("accent", "your pick") end
+	if z.owner and not hints then name = name .. "  " .. K.colored("textMuted", z.owner .. (z.where == "bank" and "'s bank" or "")) end
 	if z.atLevel then name = name .. "  " .. K.colored("textMuted", "at " .. z.atLevel) end
 	if z.lasts then name = name .. "  " .. K.colored("accent", "lasts to " .. z.lasts) end
+	if z.greyAt then name = name .. "  " .. K.colored("warning", "grey at " .. z.greyAt) end
 	r.name:SetText(name)
 	r.gain:SetText(BP.GainText({ gainPct = z.pct, newSlot = z.pct == nil, value = z.points }))
 	r:Show()
@@ -509,60 +572,84 @@ end
 
 -- "In <zone>": a rule, the heading with the hint switch, up to ZONE_MAX
 -- upgrades from quests here (lasting ones first), then what opens at your
--- next levels. Returns the new y.
+-- next levels. Inside a dungeon, "In <dungeon>": what drops here that is an
+-- upgrade (your plan's picks first), boss by boss. Then, when they hold any,
+-- your other characters' upgrades for you. Returns the new y.
+local DUNGEON_MAX, ALT_MAX = 5, 2
 local function zoneSection(y)
 	for _, r in ipairs(frame.zrows or {}) do r:Hide() end
 	frame.soonHead:Hide()
-	if BP.Settings().zoneUpgrades == false or not BP.Zone then
-		frame.zoneHead:Hide(); frame.zoneNone:Hide(); frame.zoneLine:Hide(); frame.hintSwitch:Hide()
-		return y
-	end
-	local Z = BP.Zone
-	local hints = Z.Hints and Z.Hints()
-	local ok, ups = pcall(Z.Upgrades)
-	if not ok or type(ups) ~= "table" then ups = {} end
-	y = y + 6
-	frame.zoneLine:ClearAllPoints()
-	frame.zoneLine:SetPoint("TOPLEFT", 10, -y); frame.zoneLine:SetPoint("RIGHT", frame.body, "RIGHT", -10, 0)
-	frame.zoneLine:Show()
-	y = y + 9
-	frame.zoneHead:SetText(BP.InlineIcon("icon-explore", 13, "accent") .. "  In " .. Z.MapName())
-	frame.zoneHead:ClearAllPoints(); frame.zoneHead:SetPoint("TOPLEFT", 10, -y); frame.zoneHead:Show()
-	frame.hintSwitch.label:SetText(hints and "Hints" or "Full")
-	frame.hintSwitch:SetWidth(frame.hintSwitch.label:GetStringWidth() + 8)
-	frame.hintSwitch:ClearAllPoints(); frame.hintSwitch:SetPoint("RIGHT", frame.body, "TOPRIGHT", -10, -y - 8)
-	frame.hintSwitch:Show()
-	y = y + 20
+	if frame.altHead then frame.altHead:Hide() end
 	local n = 0
-	if #ups == 0 then
-		local min = BP.Settings().minUpgrade or 0
-		local text
-		if Z.Reading and Z.Reading() then
-			text = "Reading this zone's quests..."
-		else
-			text = "No quest you can take here gives " .. (min > 0 and ("an upgrade of " .. min .. "% or more") or "an upgrade") .. "."
-		end
-		frame.zoneNone:SetText(text)
-		frame.zoneNone:ClearAllPoints(); frame.zoneNone:SetPoint("TOPLEFT", 10, -y); frame.zoneNone:SetPoint("RIGHT", frame.body, "RIGHT", -10, 0)
-		frame.zoneNone:Show()
-		y = y + frame.zoneNone:GetStringHeight() + 4
+	local Z = BP.Zone
+	local hints = Z and Z.Hints and Z.Hints()
+	if BP.Settings().zoneUpgrades == false or not Z then
+		frame.zoneHead:Hide(); frame.zoneNone:Hide(); frame.zoneLine:Hide(); frame.hintSwitch:Hide()
 	else
-		frame.zoneNone:Hide()
-		for i = 1, math.min(ZONE_MAX, #ups) do
-			n = n + 1
-			y = zoneRowAt(n, ups[i], y, hints)
+		local inst = BP.Moments and BP.Moments.Instance and BP.Moments.Instance()
+		local ok, ups
+		if inst then ok, ups = pcall(BP.Moments.DungeonUpgrades, inst) else ok, ups = pcall(Z.Upgrades) end
+		if not ok or type(ups) ~= "table" then ups = {} end
+		y = y + 6
+		frame.zoneLine:ClearAllPoints()
+		frame.zoneLine:SetPoint("TOPLEFT", 10, -y); frame.zoneLine:SetPoint("RIGHT", frame.body, "RIGHT", -10, 0)
+		frame.zoneLine:Show()
+		y = y + 9
+		frame.zoneHead:SetText(BP.InlineIcon("icon-explore", 13, "accent") .. "  In " .. (inst and inst.name or Z.MapName()))
+		frame.zoneHead:ClearAllPoints(); frame.zoneHead:SetPoint("TOPLEFT", 10, -y); frame.zoneHead:Show()
+		frame.hintSwitch.label:SetText(hints and "Hints" or "Full")
+		frame.hintSwitch:SetWidth(frame.hintSwitch.label:GetStringWidth() + 8)
+		frame.hintSwitch:ClearAllPoints(); frame.hintSwitch:SetPoint("RIGHT", frame.body, "TOPRIGHT", -10, -y - 8)
+		frame.hintSwitch:Show()
+		y = y + 20
+		if #ups == 0 then
+			local min = BP.Settings().minUpgrade or 0
+			local bar = min > 0 and ("an upgrade of " .. min .. "% or more") or "an upgrade"
+			local text
+			if inst then
+				text = "Nothing that drops here is " .. bar .. "."
+			elseif Z.Reading and Z.Reading() then
+				text = "Reading this zone's quests..."
+			else
+				text = "No quest you can take here gives " .. bar .. "."
+			end
+			frame.zoneNone:SetText(text)
+			frame.zoneNone:ClearAllPoints(); frame.zoneNone:SetPoint("TOPLEFT", 10, -y); frame.zoneNone:SetPoint("RIGHT", frame.body, "RIGHT", -10, 0)
+			frame.zoneNone:Show()
+			y = y + frame.zoneNone:GetStringHeight() + 4
+		else
+			frame.zoneNone:Hide()
+			for i = 1, math.min(inst and DUNGEON_MAX or ZONE_MAX, #ups) do
+				n = n + 1
+				y = zoneRowAt(n, ups[i], y, hints)
+			end
+		end
+		-- What your next levels open here (out in the world).
+		local okS, soon = false, nil
+		if not inst then okS, soon = pcall(Z.Soon) end
+		if okS and type(soon) == "table" and #soon > 0 then
+			y = y + 4
+			frame.soonHead:SetText("SOON")
+			frame.soonHead:ClearAllPoints(); frame.soonHead:SetPoint("TOPLEFT", 10, -y); frame.soonHead:Show()
+			y = y + 16
+			for i = 1, math.min(2, #soon) do
+				n = n + 1
+				y = zoneRowAt(n, soon[i], y, hints)
+			end
 		end
 	end
-	-- What your next levels open here.
-	local okS, soon = pcall(Z.Soon)
-	if okS and type(soon) == "table" and #soon > 0 then
+	-- Your other characters: upgrades they hold for you, a letter away.
+	local okA, alts = false, nil
+	if BP.Alts then okA, alts = pcall(BP.Alts.Upgrades) end
+	if okA and type(alts) == "table" and #alts > 0 then
+		if not frame.altHead then frame.altHead = K.text(frame.body, "caption", "textMuted") end
 		y = y + 4
-		frame.soonHead:SetText("SOON")
-		frame.soonHead:ClearAllPoints(); frame.soonHead:SetPoint("TOPLEFT", 10, -y); frame.soonHead:Show()
+		frame.altHead:SetText("ON YOUR OTHER CHARACTERS")
+		frame.altHead:ClearAllPoints(); frame.altHead:SetPoint("TOPLEFT", 10, -y); frame.altHead:Show()
 		y = y + 16
-		for i = 1, math.min(2, #soon) do
+		for i = 1, math.min(ALT_MAX, #alts) do
 			n = n + 1
-			y = zoneRowAt(n, soon[i], y, hints)
+			y = zoneRowAt(n, alts[i], y, hints)
 		end
 	end
 	return y
@@ -675,8 +762,10 @@ function T.Refresh()
 	frame.icon:Show(); frame.name:Show(); frame.src:Show(); frame.now:Show(); frame.go:Show(); frame.open:Show()
 	frame.icon:SetTexture(K.itemIcon(current.pick.id))
 	local spent = BP.PaceSpent and BP.PaceSpent(current.pick.id) or 0
+	local grey = T.GreyAt(current)
 	frame.name:SetText(current.slot.label .. "  ·  " .. BP.EffortText(BP.PickSeconds(current))
-		.. (spent >= 60 and ("  ·  " .. BP.EffortText(spent):gsub("^~", "") .. " so far") or ""))
+		.. (spent >= 60 and ("  ·  " .. BP.EffortText(spent):gsub("^~", "") .. " so far") or "")
+		.. (grey and ("  ·  " .. K.colored("warning", "grey at " .. grey)) or ""))
 	frame.name:SetTextColor(BP.Color("textMuted"))
 	frame.src:SetText(K.sourceText(current.src))
 	frame.now:SetText(K.colored("accent", (save().focus == current.pick.id) and "Now (your pick): " or "Now: ") .. BP.NowText(current))
@@ -709,8 +798,10 @@ function T.Refresh()
 			local done = have(e.pick.id)
 			r.icon:SetDesaturated(done)
 			local isOpen = save().open == e.pick.id
+			local greyAt = T.GreyAt(e)
 			r.name:SetText((done and (BP.InlineIcon("check", 10, "success") .. " ") or "") .. K.itemName(e.pick.id)
-				.. " " .. BP.InlineIcon(isOpen and "chevron-down" or "chevron-right", 9, "textMuted"))
+				.. " " .. BP.InlineIcon(isOpen and "chevron-down" or "chevron-right", 9, "textMuted")
+				.. (greyAt and ("  " .. K.colored("warning", "grey at " .. greyAt)) or ""))
 			r.effort:SetText(BP.EffortText(BP.PickSeconds(e)))
 			r:Show()
 			y = y + 18
@@ -778,6 +869,18 @@ local function noteGains()
 				.. (partial and " (started part-way: not counted in your pace)" or (" (estimated " .. BP.EffortText(est):gsub("^~", "") .. ")"))
 		end
 		BP.Print("Got " .. (K and K.itemName(id) or ("item " .. id)) .. took .. "  ·  " .. left .. (left == 1 and " pick" or " picks") .. " left")
+		if BP.Moments and BP.Moments.NoteGot then BP.Moments.NoteGot() end
+	end
+	-- A craft pick whose reagents are now all in your bags: time to craft it.
+	for _, e in ipairs(picks()) do
+		local bits, short = T.ReagentState(e)
+		if bits then
+			local now = short == 0
+			if now and ready[e.pick.id] == false then
+				BP.Print("Every reagent for " .. (K and K.itemName(e.pick.id) or ("item " .. e.pick.id)) .. " is in your bags: craft it.")
+			end
+			ready[e.pick.id] = now
+		end
 	end
 end
 

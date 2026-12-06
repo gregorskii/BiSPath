@@ -332,7 +332,8 @@ local function makeRow(parent, i)
 		if e.gain ~= nil and not e.have then
 			GameTooltip:AddDoubleLine("Upgrade", BP.GainText(e) .. (e.gainPct and string.format("  (+%.1f points)", e.value or 0) or ""), 0.7, 0.7, 0.7, 1, 1, 1)
 		end
-		if e.small then GameTooltip:AddLine("Under your Upgrade at least setting: left out of the route.", BP.Color("warning")) end
+		if e.small and e.passedBy then GameTooltip:AddLine("Outdone by " .. itemName(e.passedBy) .. ", which you equipped: left out of the plan.", BP.Color("warning"))
+		elseif e.small then GameTooltip:AddLine("Under your Upgrade at least setting: left out of the route.", BP.Color("warning")) end
 		GameTooltip:AddDoubleLine("Share of slot's best", string.format("%d%%", math.floor((e.pct or 1) * 100 + 0.5)), 0.7, 0.7, 0.7, 1, 1, 1)
 		if plan and plan.lines and #plan.lines > 1 then
 			for li, line in ipairs(plan.lines) do
@@ -437,7 +438,7 @@ local function fillRow(r, e)
 	local later = plan and plan.limited and e.order == nil and not e.have
 	r:SetAlpha((later or e.small) and 0.45 or 1)
 	if later then r.effort:Set(e.overGold and "Over budget" or "Another day", "textMuted") end
-	if e.small then r.effort:Set("Under " .. (plan and plan.minUpgrade or BP.Settings().minUpgrade or 0) .. "%", "textMuted") end
+	if e.small then r.effort:Set(e.passedBy and "Outdone" or ("Under " .. (plan and plan.minUpgrade or BP.Settings().minUpgrade or 0) .. "%"), "textMuted") end
 	-- Names arrive late for uncached items.
 	if not (C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) and Item and Item.CreateFromItemID then
 		Item:CreateFromItemID(id):ContinueOnItemLoad(function()
@@ -1402,7 +1403,18 @@ local function build()
 			{ text = (BP.Settings().giverTips == false and "Show" or "Hide") .. " upgrades on quest givers' tooltips", func = function()
 				local s2 = BP.Settings(); if s2.giverTips == false then s2.giverTips = nil else s2.giverTips = false end
 			end },
-			{ text = (BP.Settings().discoverChat == false and "Turn on" or "Turn off") .. " zone notes in chat (entering, leaving, new level)", func = function()
+			{ text = (BP.Settings().rollTips == false and "Show" or "Hide") .. " upgrades over loot rolls", func = function()
+				local s2 = BP.Settings(); if s2.rollTips == false then s2.rollTips = nil else s2.rollTips = false end
+			end },
+			{ text = (BP.Settings().keepWarn == false and "Turn on" or "Turn off") .. " don't-sell warnings (picks and reagents)", func = function()
+				local s2 = BP.Settings(); if s2.keepWarn == false then s2.keepWarn = nil else s2.keepWarn = false end
+			end },
+			{ text = (BP.Settings().altItems == false and "Show" or "Hide") .. " upgrades your other characters hold", func = function()
+				local s2 = BP.Settings(); if s2.altItems == false then s2.altItems = nil else s2.altItems = false end
+				if BP.Alts then BP.Alts.Clear() end
+				if BP.Tracker then BP.Tracker.Refresh() end
+			end },
+			{ text = (BP.Settings().discoverChat == false and "Turn on" or "Turn off") .. " notes in chat (zones, dungeons, new level)", func = function()
 				local s2 = BP.Settings(); if s2.discoverChat == false then s2.discoverChat = nil else s2.discoverChat = false end
 			end },
 			{ text = "Zone upgrades: " .. (BP.Settings().discoverHints == "hints" and "show everything" or "hints only"), func = function()
@@ -1792,6 +1804,11 @@ function BP.ResetUI()
 	BP.Print("Window reset.")
 end
 
+-- The plan changed in place (a pick dropped by Moments' drift): redraw it.
+function BP.RefreshPlanView()
+	if frame and frame:IsShown() then Refresh() end
+end
+
 -- The current plan gone: on screen, saved, and its route (with its Polestar tab).
 function BP.ClearPlan(quiet)
 	BP.LastPlan = nil
@@ -1849,9 +1866,11 @@ SlashCmdList.BISPATH = function(msg)
 	elseif msg == "reset" or msg == "reset cache" then BP.ClearCache(); BP.Print("Caches cleared.")
 	elseif msg == "reset pace" then BP.ForgetPace()
 	elseif msg == "zone" then if BP.Zone then BP.Zone.Explain() end
+	elseif msg == "progress" then if BP.Moments then BP.Moments.PrintProgress() end
+	elseif msg == "alts" then if BP.Alts then BP.Alts.Record(false); BP.Alts.Clear(); BP.Alts.Announce() end
 	elseif msg == "tracker" then if BP.Tracker then BP.Tracker.Toggle() end
 	elseif msg == "help" then
-		BP.Print("/bpath  ·  go  ·  list  ·  tracker  ·  log  ·  reset ui  ·  reset plan  ·  reset settings  ·  zone  ·  reset all  ·  reset pace  ·  reset cache")
+		BP.Print("/bpath  ·  go  ·  list  ·  tracker  ·  log  ·  reset ui  ·  reset plan  ·  reset settings  ·  zone  ·  progress  ·  alts  ·  reset all  ·  reset pace  ·  reset cache")
 	elseif msg == "go" or msg == "optimize" then BP.Toggle("plan"); BP.RunOptimize()
 	else BP.Toggle() end
 end

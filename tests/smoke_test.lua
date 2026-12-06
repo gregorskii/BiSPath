@@ -614,4 +614,172 @@ do
 	BP.Tracker.ListMax = nil
 end
 print("show all ok")
+-- Chat lines, caught for the tests below.
+local function catchChat(fn)
+	local out, old = {}, DEFAULT_CHAT_FRAME.AddMessage
+	DEFAULT_CHAT_FRAME.AddMessage = function(_, m) out[#out + 1] = m end
+	local ok, err = pcall(fn)
+	DEFAULT_CHAT_FRAME.AddMessage = old
+	assert(ok, err)
+	return table.concat(out, "\n")
+end
+
+-- Dungeons: inside one, what drops there that is an upgrade, your plan's
+-- picks first, boss by boss; the tracker's section is the dungeon's.
+do
+	local P = Polestar
+	local M = BP.Moments
+	S.minUpgrade = 0
+	local oldInst, oldEach, oldCompat, oldPlan = P.Codex.Instance, P.Codex.Each, P.Compat, BP.LastPlan
+	local strat = { key = "strat", kind = "dungeon", name = "Stratholme", map = 329,
+		bosses = { { name = "Baron Rivendare", npc = 901, items = { 1004, 1009, 1003 } } } }
+	P.Codex.Instance = function(k) if k == "strat" then return strat end return oldInst(k) end
+	P.Codex.Each = function(kind, fn) if kind == "instance" then fn("mc"); fn("strat") return end return oldEach(kind, fn) end
+	P.Compat = setmetatable({ GetInstanceMapID = function() return 329 end }, { __index = oldCompat })
+	BP.LastPlan = { slots = { { pick = { id = 1009 }, slot = { key = "wrist", label = "Wrist", inv = 9 }, gainPct = 12,
+		src = { kind = "dungeons", row = { type = "drop", instance = "strat" } } } } }
+	M.ClearDungeon()
+	assert(M.Instance() == strat, "the dungeon you are in, by its map")
+	local ups = M.DungeonUpgrades()
+	assert(#ups == 2, "the ring and the wrist; the leather is not for a priest")
+	assert(ups[1].item == 1009 and ups[1].planned and ups[1].boss == "Baron Rivendare", "the plan's pick first, with its boss")
+	assert(ups[2].item == 1004 and ups[2].chance == 12, "then the rest, with the drop chance")
+	local said = catchChat(M.OnEnter)
+	assert(said:find("Stratholme: 2 upgrades drop here, 1 on your plan", 1, true), "a line on the way in: " .. said)
+	BP.Tracker.Show(); BP.Tracker.Refresh()
+	assert(BiSPathTracker.zoneHead:GetText():find("In Stratholme", 1, true), "the tracker's section is the dungeon's")
+	P.Codex.Instance, P.Codex.Each, P.Compat, BP.LastPlan = oldInst, oldEach, oldCompat, oldPlan
+	M.ClearDungeon()
+end
+print("dungeon ok")
+
+-- Loot rolls: a line for an upgrade or a plan pick, none for gear you can't wear.
+do
+	local M = BP.Moments
+	local oldPlan = BP.LastPlan
+	S.minUpgrade = 0
+	BP.LastPlan = { slots = { { pick = { id = 1009 }, slot = { key = "wrist", label = "Wrist", inv = 9 }, gainPct = 12, src = { kind = "dungeons" } } } }
+	assert(M.RollText(1009):find("pick", 1, true) and M.RollText(1009):find("+12%", 1, true), "a plan pick: say Need")
+	assert(M.RollText(1004):find("%%"), "an upgrade: by how much")
+	assert(M.RollText(1003) == nil, "leather on a priest: nothing")
+	GetLootRollItemLink = function() return "|Hitem:1004::|h[Ring]|h" end
+	local said = catchChat(function() M.OnRoll(7) end)
+	assert(said:find("BiS Path", 1, true), "no roll frame: the line in chat")
+	S.rollTips = false
+	assert(catchChat(function() M.OnRoll(8) end) == "", "turned off: nothing")
+	S.rollTips = nil
+	GetLootRollItemLink = nil
+	BP.LastPlan = oldPlan
+end
+print("rolls ok")
+
+-- Keep: a pick and a craft pick's reagents are named on their tooltips and at
+-- a vendor; selling one asks to buy it back.
+do
+	local M = BP.Moments
+	local oldPlan = BP.LastPlan
+	BP.LastPlan = { slots = {
+		{ pick = { id = 1006 }, slot = { key = "mainhand", label = "Main hand", inv = 16 }, gainPct = 30,
+			src = { kind = "crafting", row = { type = "craft", src = { spell = 77 } } } },
+		{ pick = { id = 1001 }, slot = { key = "head", label = "Head", inv = 1 }, gainPct = 5, src = { kind = "quests" } } } }
+	local kept = M.Kept()
+	assert(kept[1006] and kept[1006].pick and kept[2002] and kept[2002].reagent == 6, "the pick, and its reagent")
+	assert(select(1, M.KeepText(2002)):find("reagent", 1, true), "the reagent's tooltip line")
+	assert(M.KeepText(1001) == nil, "not on gear you wear")
+	local bag = { [1] = { itemID = 2002, stackCount = 6 } }
+	C_Container = { GetContainerNumSlots = function(b) return b == 0 and 2 or 0 end,
+		GetContainerItemInfo = function(b, i) return b == 0 and bag[i] or nil end }
+	GetItemInfo = function() return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, 50 end
+	local said = catchChat(M.OnMerchant)
+	assert(said:find("Don't sell", 1, true) and said:find("Item2002", 1, true), "named at the vendor: " .. said)
+	bag[1] = nil
+	GetNumBuybackItems = function() return 1 end
+	GetBuybackItemLink = function() return "|Hitem:2002::|h[Runecloth]|h" end
+	GetBuybackItemInfo = function() return "Runecloth", nil, 300 end
+	said = catchChat(M.OnBags)
+	assert(said:find("buy it back", 1, true), "sold: asked to buy it back")
+	M.MerchantClosed()
+	C_Container, GetItemInfo, GetNumBuybackItems, GetBuybackItemLink, GetBuybackItemInfo = nil, nil, nil, nil, nil
+	-- The tracker counts a craft pick's reagents.
+	assert(BP.NowText(BP.LastPlan.slots[1]):find("Item2002 0/6", 1, true) or BP.NowText(BP.LastPlan.slots[1]):find("Runecloth 0/6", 1, true),
+		"reagents counted: " .. BP.NowText(BP.LastPlan.slots[1]))
+	BP.LastPlan = oldPlan
+end
+print("keep ok")
+
+-- Drift: equip something better, and a pick for that slot it outdoes leaves the plan.
+do
+	local M = BP.Moments
+	local FLB = ForeverLevelingBiS_API
+	local oldGain, oldPlan = FLB.GetGain, BP.LastPlan
+	S.minUpgrade = 5
+	BP.LastPlan = { slots = {
+		{ pick = { id = 1010 }, slot = { key = "hands", label = "Hands", inv = 10 }, gainPct = 20, src = { kind = "quests" } },
+		{ pick = { id = 1009 }, slot = { key = "wrist", label = "Wrist", inv = 9 }, gainPct = 20, src = { kind = "quests" } } } }
+	-- Still loading (nil): no answer, nothing leaves the plan.
+	FLB.GetGain = function(id, line) if id == 1010 then return nil end return oldGain(id, line) end
+	GetInventoryItemID = function() return 4242 end
+	assert(#M.CheckDrift(10) == 0 and not BP.LastPlan.slots[1].small, "loading: the pick stays")
+	FLB.GetGain = function(id, line) if id == 1010 then return -2 end return oldGain(id, line) end
+	assert(#M.CheckDrift(1) == 0, "another slot: nothing")
+	local said = catchChat(function() assert(#M.CheckDrift(10) == 1, "the hands pick goes") end)
+	local e = BP.LastPlan.slots[1]
+	assert(e.small and e.passedBy == 4242 and not BP.LastPlan.slots[2].small, "marked outdone, the wrist stays")
+	assert(said:find("no longer worth it", 1, true), "and chat says so")
+	FLB.GetGain, GetInventoryItemID, BP.LastPlan = oldGain, nil, oldPlan
+	S.minUpgrade = 0
+end
+print("drift ok")
+
+-- Progress: each level's gear is compared with the level before.
+do
+	local M = BP.Moments
+	S.progress = nil
+	local worn = 1001
+	GetInventoryItemLink = function(_, inv) if inv == 1 then return worn end end
+	assert(M.MarkLevel(59) == nil, "the first mark: nothing to compare")
+	worn = 1002
+	local text = M.MarkLevel(60)
+	assert(text and text:find("better than at level 59", 1, true), "a level later: " .. tostring(text))
+	GetInventoryItemLink = nil
+	S.progress = nil
+end
+print("progress ok")
+
+-- Last chance: a quest that goes grey within two levels says so.
+do
+	assert(BP.GreyAt(45, 50) == 57 and BP.GreyAt(45, 58) == 59 and BP.GreyAt(55, 50) == nil, "the Classic grey rule")
+	local oldLevel, oldQ = UnitLevel, Polestar.Codex.Quest
+	UnitLevel = function() return 55 end
+	Polestar.Codex.Quest = function(id) if id == 9301 then return { id = 9301, level = 45, title = "Old quest" } end return oldQ(id) end
+	local e = { pick = { id = 1001 }, src = { row = { type = "quest", src = { quest = 9301 } } } }
+	assert(BP.Tracker.GreyAt(e) == 57, "grey at 57, two levels away")
+	UnitLevel = function() return 50 end
+	assert(BP.Tracker.GreyAt(e) == nil, "seven levels away: not yet")
+	UnitLevel, Polestar.Codex.Quest = oldLevel, oldQ
+end
+print("last chance ok")
+
+-- Your other characters: unbound upgrades they hold, for this character.
+do
+	local A = BP.Alts
+	S.minUpgrade = 0
+	UnitName = function() return "Me" end
+	GetRealmName = function() return "Forever" end
+	BiSPathDB.chars = { ["Forever-Alt"] = { name = "Alt", realm = "Forever", faction = "Alliance", class = "MAGE", bags = { [1009] = 1, [1003] = 1 } },
+		["Forever-Enemy"] = { name = "Enemy", realm = "Forever", faction = "Horde", bags = { [1004] = 1 } } }
+	A.Clear()
+	local ups = A.Upgrades()
+	assert(#ups == 1 and ups[1].item == 1009 and ups[1].owner == "Alt" and ups[1].where == "bags", "the wrist, not the leather or the Horde's ring")
+	local said = catchChat(A.Announce)
+	assert(said:find("Mail it over", 1, true), "a line in chat: " .. said)
+	C_Container = { GetContainerNumSlots = function(b) return b == 0 and 1 or 0 end,
+		GetContainerItemInfo = function() return { itemID = 1004, stackCount = 1, isBound = false } end }
+	local me = A.Record(false)
+	assert(me.bags[1004] == 1 and BiSPathDB.chars["Forever-Me"] == me, "this character's bags are written down")
+	C_Container, UnitName, GetRealmName = nil, nil, nil
+	BiSPathDB.chars = nil
+	A.Clear()
+end
+print("alts ok")
 print("harness ok")

@@ -19,5 +19,7 @@ Optimizer.lua
 Route.lua
 Checklist.lua
 Zone.lua
+Moments.lua
+Alts.lua
 UI.lua
 Tracker.lua

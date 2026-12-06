@@ -8,6 +8,26 @@ All notable changes to BiS Path. The format follows
 
 ### Added
 
+- Dungeons: inside one, the tracker's section becomes "In <dungeon>" and lists what drops there
+  that is an upgrade for you, boss by boss with the drop chance, your plan's picks first; a line in
+  chat on the way in.
+- Loot rolls: a line over a Need/Greed roll when the item is one of your plan's picks or an upgrade
+  for you (by how much, and from what level). The menu turns it off.
+- Last chance: a quest pick or zone upgrade whose quest goes grey within two levels says "grey at
+  53" (after that Polestar and the zone list stop offering it); chat warns the level before.
+- Don't sell: a pick in your bags, or a reagent a craft pick needs, says so on its tooltip; opening
+  a vendor names any you carry, and selling one asks to buy it back. Deleting one warns in chat.
+  The menu turns these off.
+- Outdone picks: equip something better (a lucky drop) and the picks for that slot it outdoes
+  leave the plan, with a line in chat; the plan marks them "Outdone".
+- Craft picks count their reagents on the tracker ("Runecloth 4/6"), and chat says when every
+  reagent is in your bags.
+- Your other characters: their unbound gear (bags, and bank once opened) is written down; on
+  another character of the same realm and faction, any upgrade among it is listed on the tracker
+  and in chat at login: mail it over. `/bpath alts`; the menu turns it off.
+- Gear progress: on each new level, chat says how much better your gear is than at the last (and
+  how many plan picks you got). `/bpath progress` for the whole way.
+
 - Your pace: while a pick is the tracker's current one, BiS Path times it; when the item arrives,
   chat says how long it took against the estimate, and later estimates for that kind of content
   (solo quests, group quests, dungeons, ...) follow your pace. *Forget my pace* in the menu, or

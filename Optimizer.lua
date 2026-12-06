@@ -1244,7 +1244,7 @@ function BP.SavePlan(plan)
 			slot = e.slot.key, ref = e.ref, empty = e.empty, why = e.why, pct = e.pct, gain = e.gain, gains = BP.DataCopy(e.gains),
 			value = e.value, have = e.have, order = e.order, marginal = e.marginal, perHour = e.perHour, inSession = e.inSession,
 			overGold = e.overGold, added = e.added, conflict = e.conflict, trip = e.trip,
-			gainPct = e.gainPct, newSlot = e.newSlot, small = e.small, pick = candData(e.pick), src = srcData(e.src), alts = alts,
+			gainPct = e.gainPct, newSlot = e.newSlot, small = e.small, passedBy = e.passedBy, pick = candData(e.pick), src = srcData(e.src), alts = alts,
 			bundle = e.bundle and e.bundle.key or nil,
 		}
 	end
