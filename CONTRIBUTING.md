@@ -1,6 +1,7 @@
 # Contributing
 
-Thanks for helping. BiS Path is an add-on **on top of** Polestar and Forever Leveling BiS: a
+Thanks for helping. BiS Path is an add-on **on top of** [Polestar](https://github.com/fitzforge/polestar) and
+[Forever Leveling BiS](https://www.curseforge.com/wow/addons/forever-leveling-bis): a
 change should add what neither has, never re-implement what one already does.
 
 ## Set up

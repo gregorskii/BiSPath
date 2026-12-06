@@ -24,6 +24,9 @@ Want to check a result yourself? → [9. Check it yourself](9-check-it-yourself.
 
 ## Who does what
 
+BiS Path needs two other add-ons: [Forever Leveling BiS](https://www.curseforge.com/wow/addons/forever-leveling-bis) (on CurseForge) and
+[Polestar](https://github.com/fitzforge/polestar).
+
 | | Forever Leveling BiS | Polestar | BiS Path |
 |---|---|---|---|
 | How good an item is for you | ✔ | | |

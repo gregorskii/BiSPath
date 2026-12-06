@@ -7,7 +7,8 @@ everything comes from and how to get you there. BiS Path joins them: choose a ta
 effort level and what you like to do, press **Optimize**, and get the best item per slot, one
 Polestar route to collect them, and a shopping list for the trip.
 
-**Requires** Polestar and Forever Leveling BiS. BiS Path adds to them; it does not replace either.
+**Requires** [Polestar](https://github.com/fitzforge/polestar) and
+[Forever Leveling BiS](https://www.curseforge.com/wow/addons/forever-leveling-bis). BiS Path adds to them; it does not replace either.
 
 ## Features
 

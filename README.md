@@ -5,7 +5,8 @@
 <p align="center">
   Your best gear for the time you have, as a route you can follow.<br>
   An add-on for <b>World of Warcraft: Forever</b> on top of
-  <a href="https://github.com/fitzforge/polestar">Polestar</a> and Forever Leveling BiS.
+  <a href="https://github.com/fitzforge/polestar">Polestar</a> and
+  <a href="https://www.curseforge.com/wow/addons/forever-leveling-bis">Forever Leveling BiS</a>.
 </p>
 
 <p align="center">
@@ -103,11 +104,12 @@ bundled runs, the merged route and the shopping list.
 - World of Warcraft: Forever (Interface 16001)
 - [Polestar](https://github.com/fitzforge/polestar) 0.4.4 or later, with its data add-ons
   (`Polestar_Codex`, `Polestar_ItemDB`)
-- Forever Leveling BiS 1.12 or later (API version 4 or later)
+- [Forever Leveling BiS](https://www.curseforge.com/wow/addons/forever-leveling-bis) 1.12 or later (API version 4 or later)
 
 ## Install
 
-Install Polestar and Forever Leveling BiS first. Then one of these:
+Install [Polestar](https://github.com/fitzforge/polestar) and
+[Forever Leveling BiS](https://www.curseforge.com/wow/addons/forever-leveling-bis) (CurseForge) first. Then one of these:
 
 **From a release** (recommended): download `BiSPath-<version>.zip` from
 [Releases](https://github.com/gregorskii/BiSPath/releases) (the first is the **0.1.0 alpha**) and
@@ -206,7 +208,7 @@ It relies on, and is not affiliated with:
 
 - **Polestar** by the Polestar authors (GPL-3.0). BiS Path calls Polestar at run time and uses its
   interface art by path; it ships none of Polestar's code, data or art.
-- **Forever Leveling BiS** by Thunder (all rights reserved). BiS Path uses its public API and reads
+- **[Forever Leveling BiS](https://www.curseforge.com/wow/addons/forever-leveling-bis)** by Thunder (all rights reserved). BiS Path uses its public API and reads
   your own wish lists and blacklist; it ships none of its code, data or weights.
 
 BiS Path's icon is original artwork, under the same licence as the add-on.
