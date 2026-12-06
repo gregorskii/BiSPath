@@ -117,18 +117,152 @@ end
 local cache = {}
 function Z.Clear() cache = {} end
 
+---------------------------------------------------------------------------
+-- Quests by zone, read once in the background: map -> quests whose giver
+-- stands there and that reward gear; npc -> those quests too. Polestar's own
+-- list of quests you can take is used when it runs (its quest markers on);
+-- else each quest is checked here with Polestar's own rule (CheckAvailable).
+---------------------------------------------------------------------------
+
+local index -- { byMap = { [map] = { q, ... } }, byNpc = { [npc] = { q, ... } }, done = bool, n, total }
+
+local function givesGear(rec)
+	local IDB = Polestar and Polestar.ItemDB
+	if not (IDB and IDB.Get) then return false end
+	for _, list in ipairs({ rec.rewards or {}, rec.choices or {} }) do
+		for _, id in ipairs(list) do
+			local it = IDB.Get(id)
+			if it and BP.INV_GROUP[it.inv] then return true end
+		end
+	end
+	return false
+end
+
+local function addTo(t, k, q)
+	local list = t[k]
+	if not list then list = {}; t[k] = list end
+	if list[#list] ~= q then list[#list + 1] = q end
+end
+
+local function buildSome(budget)
+	local C = codex()
+	if not (C and C.Load and C.Load()) then return false end
+	if not index.ids then
+		index.ids = {}
+		C.Each("quest", function(k) index.ids[#index.ids + 1] = tonumber(k) end)
+		index.total, index.n = #index.ids, 0
+	end
+	local stop = math.min(index.total, index.n + budget)
+	for i = index.n + 1, stop do
+		local q = index.ids[i]
+		local rec = q and C.Quest(q)
+		if rec and givesGear(rec) then
+			for _, npcId in ipairs(rec.start and rec.start.npc or {}) do
+				addTo(index.byNpc, npcId, q)
+				local npc = C.Npc(npcId)
+				local seen = {}
+				for _, sp in ipairs(npc and npc.spawns or {}) do
+					if sp.map and not seen[sp.map] then seen[sp.map] = true; addTo(index.byMap, sp.map, q) end
+				end
+			end
+		end
+	end
+	index.n = stop
+	if stop >= index.total then index.done, index.ids = true, nil end
+	return true
+end
+
+local worker
+local function ensureIndex()
+	if index and index.done then return true end
+	if not index then index = { byMap = {}, byNpc = {}, done = false } end
+	if worker then return false end
+	worker = CreateFrame("Frame")
+	worker:SetScript("OnUpdate", function(self)
+		local ok, more = pcall(buildSome, 300)
+		if not ok or not more or index.done then
+			self:SetScript("OnUpdate", nil)
+			worker = nil
+			Z.Clear()
+			if BP.Tracker and BP.Tracker.Refresh then BP.Tracker.Refresh() end
+		end
+	end)
+	return false
+end
+
+-- Still reading the zone index (the tracker says so instead of "nothing").
+function Z.Reading()
+	local QDB = Polestar and Polestar.QuestDB
+	if QDB and QDB.GetAvailableQuests then
+		local ok, avail = pcall(QDB.GetAvailableQuests)
+		if ok and type(avail) == "table" and #avail > 0 then return false end
+	end
+	return not (index and index.done)
+end
+
+-- For tests and /bpath zone: read the rest now.
+function Z.BuildNow()
+	if not index then index = { byMap = {}, byNpc = {}, done = false } end
+	while not index.done do
+		if not buildSome(1e9) then break end
+	end
+	if worker then worker:SetScript("OnUpdate", nil); worker = nil end
+	return index.done
+end
+
+-- Can you take quest q now? Polestar's rule (level, grey, faction, race,
+-- class, done, in your log, earlier quests, exclusive ones).
+local function canTake(q)
+	local QDB = Polestar and Polestar.QuestDB
+	local K = Polestar and Polestar.Compat
+	local function isDone(id)
+		if C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then return C_QuestLog.IsQuestFlaggedCompleted(id) == true end
+		return K and K.IsQuestComplete and K.IsQuestComplete(id) or false
+	end
+	local function isOn(id) return K and K.IsOnQuest and K.IsOnQuest(id) or false end
+	if QDB and QDB.CheckAvailable and QDB.PlayerContext then
+		local ok, can, why = pcall(QDB.CheckAvailable, q, QDB.PlayerContext(), isDone, isOn, {})
+		if ok and why ~= "unknown" then return can == true end
+	end
+	-- Polestar's quest data not loaded: the plain checks.
+	if isDone(q) or isOn(q) then return false end
+	local rec = codex() and codex().Quest(q)
+	if rec and rec.minLevel and rec.minLevel > (UnitLevel("player") or 1) then return false end
+	local fac = UnitFactionGroup and UnitFactionGroup("player")
+	if rec and rec.faction and ((rec.faction == "A" and fac ~= "Alliance") or (rec.faction == "H" and fac ~= "Horde")) then return false end
+	return true
+end
+
+-- Quests to consider in map: Polestar's list when it runs, else the index.
+local function questsIn(map)
+	local QDB = Polestar and Polestar.QuestDB
+	if QDB and QDB.GetAvailableQuests then
+		local ok, avail = pcall(QDB.GetAvailableQuests)
+		if ok and type(avail) == "table" and #avail > 0 then return avail, "polestar" end
+	end
+	if not ensureIndex() then return {}, "reading" end
+	local out = {}
+	for _, q in ipairs(index.byMap[map] or {}) do
+		if canTake(q) then out[#out + 1] = q end
+	end
+	return out, "index"
+end
+
 -- Upgrades from quests you can take now whose giver is in map (the zone you
 -- are in), best first; with a plan, the ones it doesn't already chase.
 function Z.Upgrades(map)
 	map = map or playerMap()
 	if not map then return {} end
-	if cache.map == map and cache.list then return cache.list end
-	local QDB = Polestar and Polestar.QuestDB
-	if not (QDB and QDB.GetAvailableQuests and codex() and codex().Load and codex().Load()) then return {} end
-	local ok, avail = pcall(QDB.GetAvailableQuests)
+	-- Asked again when the zone, Upgrade at least or the spec change.
+	local s = BP.Settings()
+	local key = tostring(map) .. ":" .. tostring(s.minUpgrade) .. ":" .. tostring(s.specMode)
+	if cache.key == key and cache.list then return cache.list end
+	if not (codex() and codex().Load and codex().Load()) then return {} end
+	local avail, how = questsIn(map)
+	if how == "reading" then return {} end -- not cached: asked again once read
 	local skip = planned()
 	local out = {}
-	for _, q in ipairs(ok and avail or {}) do
+	for _, q in ipairs(avail) do
 		local npcId, spot, npc = giverIn(q, map)
 		if npcId then
 			local r = bestReward(q)
@@ -142,8 +276,29 @@ function Z.Upgrades(map)
 		if (a.pct or 1e9) ~= (b.pct or 1e9) then return (a.pct or 1e9) > (b.pct or 1e9) end
 		return a.quest < b.quest
 	end)
-	cache.map, cache.list = map, out
+	cache.key, cache.list = key, out
 	return out
+end
+
+-- /bpath zone: what each step found, in chat (why the list is empty, or not).
+function Z.Explain()
+	local map = playerMap()
+	BP.Print("Zone: " .. Z.MapName(map) .. " (map " .. tostring(map) .. ")")
+	Z.BuildNow()
+	local avail, how = questsIn(map)
+	local gear = 0
+	for _, q in ipairs(avail) do if giverIn(q, map) then gear = gear + 1 end end
+	BP.Print(string.format("Quests with gear rewards you can take now, giver in this zone: %d (%s)", gear,
+		how == "polestar" and "Polestar's list" or "checked with Polestar's rules"))
+	Z.Clear()
+	local ups = Z.Upgrades(map)
+	local min = BP.Settings().minUpgrade or 0
+	BP.Print(string.format("Upgrades for you here%s: %d", min > 0 and (" (" .. min .. "% or more)") or "", #ups))
+	for i, r in ipairs(ups) do
+		if i > 5 then break end
+		local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(r.item)) or ("item " .. r.item)
+		BP.Print("  " .. (r.title or "?") .. ": " .. name .. "  " .. BP.GainText({ gainPct = r.pct, newSlot = r.pct == nil, value = r.points }) .. " " .. r.slot)
+	end
 end
 
 -- The zone's name, for the tracker's heading.
@@ -156,11 +311,27 @@ end
 -- What a quest giver starts that is an upgrade for you (any zone): lines for
 -- its tooltip.
 function Z.GiverLines(npcId)
+	if not npcId then return {} end
 	local QDB = Polestar and Polestar.QuestDB
-	if not (npcId and QDB and QDB.AvailableFrom) then return {} end
-	local ok, qs = pcall(QDB.AvailableFrom, npcId)
+	local qs
+	if QDB and QDB.AvailableFrom then
+		local ok, got = pcall(QDB.AvailableFrom, npcId)
+		if ok and type(got) == "table" then qs = got end
+	end
+	if not qs then
+		-- Polestar's quest tracking off: what this giver starts, checked here.
+		qs = {}
+		local starts
+		if QDB and QDB.StartedByNpc then
+			local ok, got = pcall(QDB.StartedByNpc, npcId)
+			if ok and type(got) == "table" then starts = got end
+		end
+		if not starts and index and index.done then starts = index.byNpc[npcId] end
+		if not starts then ensureIndex() end
+		for _, q in ipairs(starts or {}) do if canTake(q) then qs[#qs + 1] = q end end
+	end
 	local out = {}
-	for _, q in ipairs(ok and qs or {}) do
+	for _, q in ipairs(qs) do
 		local r = bestReward(q)
 		if r then out[#out + 1] = r end
 	end

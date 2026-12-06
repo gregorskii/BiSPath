@@ -15,7 +15,7 @@ globals = {
 -- What it reads: the WoW client, Polestar and Forever Leveling BiS.
 read_globals = {
 	"Polestar", "ForeverLevelingBiS_API", "ForeverLevelingBiSDB", "ForeverLevelingBiSChar", "Auctionator",
-	"C_AddOns", "C_Calendar", "C_DateAndTime", "C_Item", "C_Map", "C_Timer", "Item",
+	"C_AddOns", "C_Calendar", "C_QuestLog", "C_DateAndTime", "C_Item", "C_Map", "C_Timer", "Item",
 	"ChatEdit_InsertLink", "CreateColor", "CreateFrame", "date", "debugprofilestop", "DEFAULT_CHAT_FRAME",
 	"GameTooltip", "GetAddOnMetadata", "IsEquippedItem", "GetCoinTextureString", "GetCursorPosition", "geterrorhandler",
 	"GetFactionInfoByID", "GetItemCount", "GetItemIcon", "GetItemInfo", "GetMoneyString", "GetNumSkillLines",

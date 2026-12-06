@@ -390,6 +390,26 @@ do
 	BP.LastPlan = { slots = { { pick = { id = 1001 } } } }
 	BP.Zone.Clear()
 	assert(#BP.Zone.Upgrades() == 0, "an item the plan chases is the plan's, not listed again")
+	-- Polestar's quest tracking off (its list empty): the quests are read here
+	-- and checked with Polestar's rule.
+	BP.LastPlan = nil
+	local oldEach = P.Codex.Each
+	P.Codex.Each = function(kind, fn)
+		if kind == "quest" then for _, q in ipairs({ 9001, 9002, 9003 }) do fn(q) end return end
+		return oldEach(kind, fn)
+	end
+	local asked = {}
+	P.QuestDB = { GetAvailableQuests = function() return {} end, PlayerContext = function() return {} end,
+		CheckAvailable = function(q) asked[q] = true; return q ~= 9003, nil end }
+	BP.Zone.Clear()
+	assert(BP.Zone.BuildNow(), "the quests are read")
+	local ups2 = BP.Zone.Upgrades()
+	assert(#ups2 == 1 and ups2[1].quest == 9001 and asked[9001], "found without Polestar's list, checked with its rule")
+	assert(#BP.Zone.GiverLines(9101) == 1, "the giver's line without Polestar's tracking")
+	P.QuestDB.CheckAvailable = function() return false, "done" end
+	BP.Zone.Clear()
+	assert(#BP.Zone.Upgrades() == 0, "a quest you can't take is left out")
+	P.Codex.Each = oldEach
 	P.Codex.Quest, P.Codex.Npc, P.QuestDB, C_Map.GetBestMapForUnit, BP.LastPlan = oldQ, oldN, oldDB, oldMap, oldPlan
 	BP.Zone.Clear()
 end

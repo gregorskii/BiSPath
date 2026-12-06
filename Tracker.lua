@@ -221,6 +221,8 @@ local function build()
 	frame.listHead = K.text(body, "caption", "textMuted")
 	frame.listHead:SetText("NEXT")
 	frame.zoneHead = K.text(body, "caption", "textMuted")
+	frame.zoneNone = K.text(body, "small", "textMuted")
+	frame.zoneNone:SetJustifyH("LEFT")
 	frame.empty = K.text(body, "note", "textMuted", "CENTER")
 	frame.empty:SetWordWrap(true)
 	frame.empty:SetPoint("TOPLEFT", 10, -12)
@@ -309,12 +311,26 @@ end
 -- "In <zone>": up to ZONE_MAX upgrades from quests here, below y. Returns the new y.
 local function zoneSection(y)
 	for _, r in ipairs(frame.zrows or {}) do r:Hide() end
-	if BP.Settings().zoneUpgrades == false or not BP.Zone then frame.zoneHead:Hide() return y end
+	if BP.Settings().zoneUpgrades == false or not BP.Zone then frame.zoneHead:Hide(); frame.zoneNone:Hide() return y end
 	local ok, ups = pcall(BP.Zone.Upgrades)
-	if not ok or type(ups) ~= "table" or #ups == 0 then frame.zoneHead:Hide() return y end
+	if not ok or type(ups) ~= "table" then ups = {} end
 	frame.zoneHead:SetText("IN " .. string.upper(BP.Zone.MapName()))
 	frame.zoneHead:ClearAllPoints(); frame.zoneHead:SetPoint("TOPLEFT", 10, -y); frame.zoneHead:Show()
 	y = y + 16
+	if #ups == 0 then
+		local min = BP.Settings().minUpgrade or 0
+		local text
+		if BP.Zone.Reading and BP.Zone.Reading() then
+			text = "Reading this zone's quests..."
+		else
+			text = "No quest you can take here gives " .. (min > 0 and ("an upgrade of " .. min .. "% or more") or "an upgrade") .. "."
+		end
+		frame.zoneNone:SetText(text)
+		frame.zoneNone:ClearAllPoints(); frame.zoneNone:SetPoint("TOPLEFT", 10, -y); frame.zoneNone:SetPoint("RIGHT", frame.body, "RIGHT", -10, 0)
+		frame.zoneNone:Show()
+		return y + frame.zoneNone:GetStringHeight() + 4
+	end
+	frame.zoneNone:Hide()
 	for i = 1, math.min(ZONE_MAX, #ups) do
 		local z = ups[i]
 		local r = zoneRow(i)

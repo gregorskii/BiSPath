@@ -167,6 +167,7 @@ BiS's own command.)
 | `/bpath reset plan` | Clear the current plan and its Polestar route |
 | `/bpath reset settings` | Every choice back to its default (pins and skips too); the plan stays |
 | `/bpath reset all` | Both: settings back to defaults and the plan cleared |
+| `/bpath zone` | What the zone's upgrade list found, step by step |
 | `/bpath reset pace` | Forget your timed picks (estimates go back to Polestar's) |
 | `/bpath reset cache` | Clear the caches |
 

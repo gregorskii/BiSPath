@@ -1079,6 +1079,8 @@ end
 
 local function syncControls()
 	local s = BP.Settings()
+	-- The tracker's zone list follows Upgrade at least and the spec at once.
+	if BP.Tracker and BP.Tracker.Refresh then pcall(BP.Tracker.Refresh) end
 	controls.level:SetText(tostring(BP.TargetLevel()))
 	controls.now:SetOn(s.target == nil or s.target == UnitLevel("player"))
 	controls.prebis:SetOn(BP.TargetLevel() == 60)
@@ -1732,9 +1734,10 @@ SlashCmdList.BISPATH = function(msg)
 	elseif msg == "reset all" or msg == "reset everything" then BP.ResetSettings(true)
 	elseif msg == "reset" or msg == "reset cache" then BP.ClearCache(); BP.Print("Caches cleared.")
 	elseif msg == "reset pace" then BP.ForgetPace()
+	elseif msg == "zone" then if BP.Zone then BP.Zone.Explain() end
 	elseif msg == "tracker" then if BP.Tracker then BP.Tracker.Toggle() end
 	elseif msg == "help" then
-		BP.Print("/bpath  ·  go  ·  list  ·  tracker  ·  log  ·  reset ui  ·  reset plan  ·  reset settings  ·  reset all  ·  reset pace  ·  reset cache")
+		BP.Print("/bpath  ·  go  ·  list  ·  tracker  ·  log  ·  reset ui  ·  reset plan  ·  reset settings  ·  zone  ·  reset all  ·  reset pace  ·  reset cache")
 	elseif msg == "go" or msg == "optimize" then BP.Toggle("plan"); BP.RunOptimize()
 	else BP.Toggle() end
 end
