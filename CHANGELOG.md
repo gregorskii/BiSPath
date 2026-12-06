@@ -19,6 +19,9 @@ All notable changes to BiS Path. The format follows
 - Gains show in percent over what you wear, as Polestar shows them ("+23%"), with Forever Leveling
   BiS's points in the tooltip; "new" for an empty slot.
 - The tracker's bar names the slot next to the item.
+- Upgrades where you are: the tracker lists quests in your zone you can take now whose reward is an
+  upgrade ("In <zone>", with or without a plan; click for the arrow to the quest giver), and quest
+  givers' tooltips name the upgrade they start. Both follow Upgrade at least; the menu turns each off.
 - Effort sets the order and the least upgrade: Low is fastest first with +10% or more, Medium best
   value with +5% (the new default), High biggest gain with any upgrade. Both can still be changed
   under More options.

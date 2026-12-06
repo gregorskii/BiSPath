@@ -1287,6 +1287,13 @@ local function build()
 			{ text = "Reset window position", func = function() BP.ResetUI() end },
 			{ text = "Clear the plan", func = function() BP.ClearPlan() end },
 			{ text = "Reset everything (settings and plan)", color = "danger", func = function() BP.ResetSettings(true) end },
+			{ text = (BP.Settings().zoneUpgrades == false and "Show" or "Hide") .. " this zone's upgrades on the tracker", func = function()
+				local s2 = BP.Settings(); s2.zoneUpgrades = (s2.zoneUpgrades == false) and nil or false
+				if BP.Tracker then BP.Tracker.Refresh() end
+			end },
+			{ text = (BP.Settings().giverTips == false and "Show" or "Hide") .. " upgrades on quest givers' tooltips", func = function()
+				local s2 = BP.Settings(); s2.giverTips = (s2.giverTips == false) and nil or false
+			end },
 			{ text = "Forget my pace (timings of picks you finished)", func = function() BP.ForgetPace() end },
 			{ text = "Clear caches", func = function() BP.ClearCache(); BP.Print("Caches cleared.") end },
 			{ text = "Show the last run's log", func = function() BP.PrintLog() end },

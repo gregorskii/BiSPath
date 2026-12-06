@@ -55,3 +55,18 @@ hand (a friend is sending it, for example).
 ![The Checklist: money and the shopping list](../media/screenshots/checklist.png)
 
 ![The Checklist: groups to find and the items](../media/screenshots/checklist-groups.png)
+
+## Upgrades where you are
+
+While you level, BiS Path also looks at **the zone you are in**, plan or no plan:
+
+1. **It asks Polestar which quests you can take now** (your level, faction, the quests you have
+   done, the chains you are on).
+2. **It keeps the ones whose quest giver stands in this zone.**
+3. **It asks Forever Leveling BiS whether the reward is an upgrade** (the best of a choice of
+   rewards), for the spec you plan for, at or above your **Upgrade at least** setting.
+4. **With a plan, items the plan already chases are left out** (they are the tracker's picks).
+
+The tracker lists the best three under *"In <zone>"*; click one for Polestar's arrow to the quest
+giver. Hover a quest giver and its tooltip says the same: *"BiS Path Cracking Maury's Foot:
+Beggar's Leggings  +23% Legs"*. The menu turns either off.

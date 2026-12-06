@@ -203,7 +203,7 @@ ForeverLevelingBiSDB = { chars = { Me = { wish = { { 1005 } }, blacklist = { ite
 local ENV = {}
 function ENV.load()
 	local ns = {}
-	for _, f in ipairs({ "Core.lua", "Pace.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "UI.lua", "Tracker.lua" }) do
+	for _, f in ipairs({ "Core.lua", "Pace.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "Zone.lua", "UI.lua", "Tracker.lua" }) do
 		local chunk = assert(loadfile(root .. "/" .. f))
 		chunk("BiSPath", ns)
 	end

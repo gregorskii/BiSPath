@@ -54,6 +54,10 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   ("Reach Friendly with the Magram", "Take Brutal Politics from Captain Pentigast", "Run Stratholme"),
   following the pick Polestar's current step is for while you follow the BiS Path tab,
   *Take me there*, and the next picks, ticked off as you get them. Collapses to one bar.
+- **Upgrades where you are.** While you level, the tracker lists the quests in your zone you can
+  take now whose reward is an upgrade for you ("In Stranglethorn Vale"), with or without a plan;
+  click one for Polestar's arrow to the quest giver. Quest givers' tooltips name the upgrade too:
+  *"BiS Path Cracking Maury's Foot: Beggar's Leggings  +23% Legs"*. Both follow *Upgrade at least*.
 - **Shopping list.** What to buy at the Auction House, from vendors, and what drops along the way,
   ticked off by itself as your bags, bank and mail fill, priced by Polestar.
 - **Your faction only.** Sources for the other faction, by flag or by place, never show.

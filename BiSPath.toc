@@ -18,5 +18,6 @@ Pace.lua
 Optimizer.lua
 Route.lua
 Checklist.lua
+Zone.lua
 UI.lua
 Tracker.lua

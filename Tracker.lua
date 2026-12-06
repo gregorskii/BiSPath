@@ -15,6 +15,7 @@ BP.Tracker = T
 
 local WIDTH = 270
 local LIST_MAX = 6
+local ZONE_MAX = 3 -- upgrades listed from the zone you are in
 local frame
 local owned = {} -- itemId -> true once seen in your bags or equipped (for the "Got it" line)
 
@@ -219,6 +220,7 @@ local function build()
 	frame.rows = {}
 	frame.listHead = K.text(body, "caption", "textMuted")
 	frame.listHead:SetText("NEXT")
+	frame.zoneHead = K.text(body, "caption", "textMuted")
 	frame.empty = K.text(body, "note", "textMuted", "CENTER")
 	frame.empty:SetWordWrap(true)
 	frame.empty:SetPoint("TOPLEFT", 10, -12)
@@ -262,6 +264,69 @@ local function row(i)
 	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	frame.rows[i] = r
 	return r
+end
+
+-- A row of the zone's upgrades: the item, the quest, the gain. Click: the
+-- arrow to the quest giver.
+local function zoneRow(i)
+	frame.zrows = frame.zrows or {}
+	local r = frame.zrows[i]
+	if r then return r end
+	r = CreateFrame("Button", nil, frame.body)
+	r:SetHeight(18)
+	r.icon = r:CreateTexture(nil, "ARTWORK")
+	r.icon:SetSize(14, 14)
+	r.icon:SetPoint("LEFT", 10, 0)
+	r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	r.name = K.text(r, "small", "textDim")
+	r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
+	r.name:SetPoint("RIGHT", -60, 0)
+	r.gain = K.text(r, "small", "success", "RIGHT")
+	r.gain:SetPoint("RIGHT", -10, 0)
+	r:SetScript("OnClick", function(self)
+		local z = self.up
+		local Nav = Polestar and Polestar.Nav and Polestar.Nav.API
+		if z and z.spot and Nav and Nav.Navigate then
+			Nav.Navigate("BiSPath", z.spot.map, z.spot.x, z.spot.y, (z.npcName or "Quest giver") .. ": " .. (z.title or ""))
+		end
+	end)
+	r:SetScript("OnEnter", function(self)
+		local z = self.up
+		if not z then return end
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		GameTooltip:SetItemByID(z.item)
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("|cffe6ba66BiS Path|r  " .. (z.title or "A quest") .. (z.npcName and (" from " .. z.npcName) or ""), 1, 1, 1, true)
+		GameTooltip:AddLine(BP.GainText({ gainPct = z.pct, newSlot = z.pct == nil, value = z.points }) .. " " .. z.slot .. ", a quest you can take now here", 0.42, 0.85, 0.6, true)
+		GameTooltip:AddLine("Click: Polestar's arrow to the quest giver", 0.6, 0.6, 0.6)
+		GameTooltip:Show()
+	end)
+	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	frame.zrows[i] = r
+	return r
+end
+
+-- "In <zone>": up to ZONE_MAX upgrades from quests here, below y. Returns the new y.
+local function zoneSection(y)
+	for _, r in ipairs(frame.zrows or {}) do r:Hide() end
+	if BP.Settings().zoneUpgrades == false or not BP.Zone then frame.zoneHead:Hide() return y end
+	local ok, ups = pcall(BP.Zone.Upgrades)
+	if not ok or type(ups) ~= "table" or #ups == 0 then frame.zoneHead:Hide() return y end
+	frame.zoneHead:SetText("IN " .. string.upper(BP.Zone.MapName()))
+	frame.zoneHead:ClearAllPoints(); frame.zoneHead:SetPoint("TOPLEFT", 10, -y); frame.zoneHead:Show()
+	y = y + 16
+	for i = 1, math.min(ZONE_MAX, #ups) do
+		local z = ups[i]
+		local r = zoneRow(i)
+		r.up = z
+		r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", frame.body, "RIGHT", 0, 0)
+		r.icon:SetTexture(K.itemIcon(z.item))
+		r.name:SetText(K.itemName(z.item))
+		r.gain:SetText(BP.GainText({ gainPct = z.pct, newSlot = z.pct == nil, value = z.points }))
+		r:Show()
+		y = y + 18
+	end
+	return y
 end
 
 -- The pick Polestar's current step is for, when the BiS Path tab is the one
@@ -361,7 +426,8 @@ function T.Refresh()
 		frame.icon:Hide(); frame.name:Hide(); frame.src:Hide(); frame.now:Hide(); frame.go:Hide(); frame.open:Hide(); frame.listHead:Hide()
 		frame.empty:SetText(total > 0 and "Every pick of the plan is in hand. Optimize again for the next ones." or "No plan yet. Open BiS Path (/bpath) and press Optimize.")
 		frame.empty:Show()
-		frame:SetHeight(28 + 12 + frame.empty:GetStringHeight() + 14)
+		local zy = zoneSection(12 + frame.empty:GetStringHeight() + 12)
+		frame:SetHeight(28 + zy + 8)
 		return
 	end
 	frame.empty:Hide()
@@ -399,6 +465,7 @@ function T.Refresh()
 		end
 	end
 	if shown == 0 then frame.listHead:Hide() end
+	y = zoneSection(y + 4)
 	frame:SetHeight(28 + y + 8)
 end
 

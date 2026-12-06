@@ -356,4 +356,42 @@ do
 	S.minUpgrade = 0
 end
 print("upgrade threshold ok")
+-- In this zone: quests you can take here whose reward is an upgrade, and the
+-- quest giver's tooltip line.
+do
+	local P = Polestar
+	C_Map = C_Map or {}
+	local oldQ, oldN, oldDB, oldMap, oldPlan = P.Codex.Quest, P.Codex.Npc, P.QuestDB, C_Map.GetBestMapForUnit, BP.LastPlan
+	local zq = {
+		[9001] = { id = 9001, title = "Zone quest", rewards = { 1001 }, start = { npc = { 9101 } } },   -- cloth head: an upgrade
+		[9002] = { id = 9002, title = "Elsewhere", rewards = { 1001 }, start = { npc = { 9102 } } },    -- its giver is in another zone
+		[9003] = { id = 9003, title = "Leather", choices = { 1003 }, start = { npc = { 9101 } } },      -- not for a priest
+	}
+	P.Codex.Quest = function(id) return zq[id] or oldQ(id) end
+	P.Codex.Npc = function(id)
+		if id == 9101 then return { name = "Giver", spawns = { { map = 1434, x = 30, y = 40 } } } end
+		if id == 9102 then return { name = "Far", spawns = { { map = 1, x = 1, y = 1 } } } end
+		return oldN(id)
+	end
+	P.QuestDB = { GetAvailableQuests = function() return { 9001, 9002, 9003 } end,
+		AvailableFrom = function(n) if n == 9101 then return { 9001, 9003 } end end }
+	C_Map.GetBestMapForUnit = function() return 1434 end
+	BP.LastPlan = nil
+	S.minUpgrade = 0
+	BP.Zone.Clear()
+	local ups = BP.Zone.Upgrades()
+	assert(#ups == 1 and ups[1].quest == 9001 and ups[1].item == 1001 and ups[1].spot.map == 1434, "the zone's one upgrade")
+	assert(ups[1].pct and ups[1].slot == "Head", "in percent, with its slot")
+	assert(#BP.Zone.GiverLines(9101) == 1, "the giver's tooltip names the upgrade, not the leather")
+	S.minUpgrade = 50
+	BP.Zone.Clear()
+	assert(#BP.Zone.Upgrades() == 0 and #BP.Zone.GiverLines(9101) == 0, "under Upgrade at least: not shown")
+	S.minUpgrade = 0
+	BP.LastPlan = { slots = { { pick = { id = 1001 } } } }
+	BP.Zone.Clear()
+	assert(#BP.Zone.Upgrades() == 0, "an item the plan chases is the plan's, not listed again")
+	P.Codex.Quest, P.Codex.Npc, P.QuestDB, C_Map.GetBestMapForUnit, BP.LastPlan = oldQ, oldN, oldDB, oldMap, oldPlan
+	BP.Zone.Clear()
+end
+print("zone ok")
 print("harness ok")
