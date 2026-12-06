@@ -82,6 +82,7 @@ end
 for _, e in ipairs(BP.LastPlan.slots) do assert(not (e.pick and e.pick.id == 1012 and e.pick.src), "rank 13 offered on Medium") end
 -- Both specs, a 2 hour session, and the route built from tonight's picks only.
 local S = BP.Settings()
+S.minUpgrade = 0 -- the checks below are about other rules: every upgrade counts
 S.content.pvp, S.effort, S.specMode, S.session = false, "medium", "both", 2
 local function drive()
 	BP.RunOptimize()
@@ -224,7 +225,7 @@ assert(BP.ChainSeconds(503) >= 426 * 60, "the whole chain is timed")
 print("chain ok")
 -- Reputation: a chain stage that wants a standing counts its climb, and the
 -- Desolace clans can't both be planned.
-S.effort, S.specMode, S.session, S.goldBudget, S.target = "high", "main", nil, nil, nil
+S.effort, S.specMode, S.session, S.goldBudget, S.target, S.minUpgrade = "high", "main", nil, nil, nil, 0
 local rp = ENV.drive(BP)
 local legs
 for _, e in ipairs(rp.slots) do if e.slot.key == "legs" then legs = e end end
@@ -332,7 +333,7 @@ print("follow ok")
 -- Upgrade at least: the gain as a share of the worn piece; smaller ones stay
 -- listed but leave the order, the route and the tracker.
 do
-	S.minUpgrade = nil
+	S.minUpgrade = 0
 	local any = ENV.drive(BP)
 	local pcts = {}
 	for _, e in ipairs(any.slots) do
@@ -352,7 +353,7 @@ do
 	end
 	assert(smalls > 0, "picks under the threshold are marked")
 	assert(BP.GainText({ gainPct = 23.4 }) == "+23%" and BP.GainText({ newSlot = true }) == "new", "gain text")
-	S.minUpgrade = nil
+	S.minUpgrade = 0
 end
 print("upgrade threshold ok")
 print("harness ok")

@@ -19,6 +19,9 @@ All notable changes to BiS Path. The format follows
 - Gains show in percent over what you wear, as Polestar shows them ("+23%"), with Forever Leveling
   BiS's points in the tooltip; "new" for an empty slot.
 - The tracker's bar names the slot next to the item.
+- Effort sets the order and the least upgrade: Low is fastest first with +10% or more, Medium best
+  value with +5% (the new default), High biggest gain with any upgrade. Both can still be changed
+  under More options.
 - The tracker follows Polestar: while the BiS Path tab is the one guiding you, the tracker shows
   the pick Polestar's current step is for. A pick you click in the tracker holds until Polestar
   moves to another step.

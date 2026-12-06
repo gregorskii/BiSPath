@@ -181,5 +181,19 @@ test("time on the current pick becomes your pace when the item arrives", functio
 	BP.Settings().pace = nil
 end)
 
+test("an effort level sets the order and the least upgrade", function()
+	local s = BP.Settings()
+	BP.ApplyEffort("low")
+	assert(s.effort == "low" and s.order == "fastest" and s.minUpgrade == 10, "low: quick wins of 10% or more")
+	s.minUpgrade = 20 -- changed by hand: holds
+	assert(s.minUpgrade == 20)
+	BP.ApplyEffort("medium")
+	assert(s.order == "value" and s.minUpgrade == 5, "medium: best value, 5%")
+	BP.ApplyEffort("high")
+	assert(s.order == "impact" and s.minUpgrade == 0, "high: biggest gain, any upgrade")
+	BP.ApplyEffort("medium")
+	s.order, s.minUpgrade = "value", 0
+end)
+
 print(string.format("unit tests: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

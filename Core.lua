@@ -24,7 +24,7 @@ local DEFAULTS = {
 	target = nil,                   -- nil = the character's level
 	minPct = 80,                    -- flag picks below this share of the slot's best
 	content = { quests = true, dungeons = true, raids = false, farming = true, crafting = true, vendors = true, pvp = false, faire = false },
-	minUpgrade = nil,               -- skip picks under this % better than what you wear (nil = any)
+	minUpgrade = 5,                 -- skip picks under this % better than what you wear (0 = any): Medium's
 	order = "value",                -- value (gain per hour) | fastest | impact (biggest gain)
 	preferIlvl = false,             -- among picks within 2% of the best score, the higher item level
 	goldBudget = nil,               -- gold to spend on the plan, in gold: nil = any, 0 = none (only free sources)
@@ -231,6 +231,21 @@ end
 -- with other picks (its share), else the source's own time.
 function BP.PickSeconds(e)
 	return e and (e.marginal or e.added or (e.src and e.src.seconds)) or nil
+end
+
+-- What each effort level sets among More options: the order, and the least
+-- upgrade worth a trip. Changed by hand afterwards, those hold until an
+-- effort is clicked again.
+BP.EFFORT_PRESETS = {
+	low = { order = "fastest", minUpgrade = 10 },
+	medium = { order = "value", minUpgrade = 5 },
+	high = { order = "impact", minUpgrade = 0 },
+}
+function BP.ApplyEffort(effort)
+	local s = BP.Settings()
+	s.effort = effort
+	local p = BP.EFFORT_PRESETS[effort]
+	if p then s.order, s.minUpgrade = p.order, p.minUpgrade end
 end
 
 -- A pick's upgrade, as Polestar shows it: "+23%" over what you wear, "new"

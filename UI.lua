@@ -1108,7 +1108,7 @@ local function syncControls()
 		if s.useWishLists then bits[#bits + 1] = "wishes" end
 		if s.hideHave then bits[#bits + 1] = "upgrades" end
 		if s.preferIlvl then bits[#bits + 1] = "ilvl" end
-		if s.minUpgrade then bits[#bits + 1] = "+" .. s.minUpgrade .. "% or more" end
+		if (s.minUpgrade or 0) > 0 then bits[#bits + 1] = "+" .. s.minUpgrade .. "% or more" end
 		if s.order == "fastest" then bits[#bits + 1] = "fastest first" elseif s.order == "impact" then bits[#bits + 1] = "biggest first" end
 		controls.moreSummary:SetText(table.concat(bits, " · "))
 	end
@@ -1400,8 +1400,16 @@ local function build()
 	controls.effort = {}
 	local prev
 	for _, e in ipairs(BP.EFFORTS) do
-		local b = pill(card, BP.EFFORT_LABEL[e], function() s.effort = e; syncControls() end, 74)
+		local b = pill(card, BP.EFFORT_LABEL[e], function() BP.ApplyEffort(e); syncControls() end, 74)
 		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -60) end
+		b.tooltip = function(tt)
+			local p = BP.EFFORT_PRESETS[e] or {}
+			local orderName = ({ value = "best value", fastest = "fastest first", impact = "biggest gain first" })[p.order] or "best value"
+			tt:AddLine(BP.EFFORT_LABEL[e] .. " effort")
+			tt:AddLine("Also sets, under More options: " .. orderName .. ", and "
+				.. (((p.minUpgrade or 0) > 0) and ("upgrades of " .. p.minUpgrade .. "% or more") or "any upgrade")
+				.. ". Change them there if you like; they hold until you click an effort again.", 0.7, 0.7, 0.7, true)
+		end
 		controls.effort[e] = b
 		prev = b
 	end
@@ -1470,7 +1478,7 @@ local function build()
 	controls.minUp = {}
 	local prevM
 	for _, pctv in ipairs({ 0, 5, 10, 20 }) do
-		local b = pill(card, pctv == 0 and "Any" or ("+" .. pctv .. "%"), function() s.minUpgrade = (pctv > 0) and pctv or nil; syncControls() end, pctv == 0 and 44 or 52)
+		local b = pill(card, pctv == 0 and "Any" or ("+" .. pctv .. "%"), function() s.minUpgrade = pctv; syncControls() end, pctv == 0 and 44 or 52)
 		if prevM then b:SetPoint("LEFT", prevM, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -250) end
 		b.tooltip = function(tt)
 			tt:AddLine(pctv == 0 and "Any upgrade" or ("Upgrades of " .. pctv .. "% or more"))

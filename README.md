@@ -28,7 +28,7 @@ slot, a Polestar route to collect them and a shopping list for the trip.
 ## Features
 
 - **Optimize for your play style.** A target level (now, or *Pre-BiS 60* while you level), an
-  effort level (Low, Medium, High) and the content you want: quests, dungeons, raids, farming,
+  effort level (Low, Medium, High; each also picks a sensible order and least upgrade) and the content you want: quests, dungeons, raids, farming,
   crafting, vendors, PvP, and the Darkmoon Faire when it is in town.
 - **Pick your spec, or both.** One button per spec you set up in Forever Leveling BiS (say Holy or
   Shadow), or **Hybrid** for the piece that is best across all of them.

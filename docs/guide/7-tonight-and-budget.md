@@ -30,6 +30,20 @@ Under **More options**, **Order** changes the first rule:
 
 Your time tonight and gold limits apply the same way to all three, and shared runs still count once.
 
+## What effort sets
+
+Clicking an **effort** also sets two of the **More options**, the ones that follow from how hard you
+want to work:
+
+| Effort | Order | Upgrade at least |
+|---|---|---|
+| Low | Fastest | +10% |
+| Medium (the default) | Best value | +5% |
+| High | Biggest gain | Any |
+
+You can change either under More options; your choice holds until you click an effort again. Gold,
+time tonight and the kinds of content are yours alone: effort never changes them.
+
 ## Upgrade at least
 
 A pick's **gain** is shown as Polestar shows it: how much better it is than what you wear, in
