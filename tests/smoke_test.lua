@@ -286,4 +286,23 @@ local i1 = first(ip)
 for _, e in ipairs(ip.slots) do if e.order then assert((e.value or 0) <= (i1.value or 0) + 1e-6, "biggest gain first") end end
 S.order = "value"
 print("order ok")
+-- Times: an ordered pick counts getting there; an open-world elite quest gets time
+-- for a group; your pace scales the estimate.
+local tp = ENV.drive(BP)
+local groupSeen = false
+for _, e in ipairs(tp.slots) do
+	if e.order then assert(type(e.trip) == "number" and BP.PickSeconds(e) == e.marginal, "with travel: " .. e.slot.key) end
+	if e.src and e.src.group and e.src.kind == "quests" then groupSeen = true; assert(e.src.groupSeconds == 1800, "group time") end
+end
+BP.RecordPace("quests", 1000, 2000); BP.RecordPace("quests", 1000, 2000)
+local slow = ENV.drive(BP)
+for i, e in ipairs(slow.slots) do
+	local was = tp.slots[i]
+	if e.src and e.src.kind == "quests" and not e.src.group and was.src and was.src.kind == "quests" and e.pick.id == was.pick.id then
+		assert(math.abs(e.src.seconds - was.src.seconds * 2) < 1 and e.src.pace == 2, "your pace doubles a quest's time")
+	end
+end
+BP.Settings().pace = nil
+assert(groupSeen, "the elite quest is planned with its group time")
+print("times ok")
 print("harness ok")

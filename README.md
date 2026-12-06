@@ -32,6 +32,8 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   crafting, vendors, PvP, and the Darkmoon Faire when it is in town.
 - **Pick your spec, or both.** One button per spec you set up in Forever Leveling BiS (say Holy or
   Shadow), or **Hybrid** for the piece that is best across all of them.
+- **Times that learn your pace.** A pick's time counts getting there and finding a group for elite
+  quests; as you finish picks, BiS Path times them and scales later estimates to how fast you play.
 - **Gain per hour and "Tonight".** Picks are ranked by gain per hour; give it 1, 2 or 4 hours and it
   plans the best use of that time.
 - **Gold you choose to spend.** Every pick shows its price; set no gold at all, 100g, 300g or any.
@@ -158,6 +160,7 @@ BiS's own command.)
 | `/bpath reset plan` | Clear the current plan and its Polestar route |
 | `/bpath reset settings` | Every choice back to its default (pins and skips too); the plan stays |
 | `/bpath reset all` | Both: settings back to defaults and the plan cleared |
+| `/bpath reset pace` | Forget your timed picks (estimates go back to Polestar's) |
 | `/bpath reset cache` | Clear the caches |
 
 The **menu button** (☰) at the top right of the window, next to the close button, has the same

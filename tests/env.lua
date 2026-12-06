@@ -102,7 +102,7 @@ local codexItems = {
 	[1010] = { sources = { { type = "quest", quest = 504 } } },
 }
 local instances = { mc = { key = "mc", kind = "raid", name = "Molten Core" }, strat = { key = "strat", kind = "dungeon", name = "Stratholme" } }
-local npcs = { [900] = { instance = "mc" }, [901] = { instance = "strat" }, [902] = { level = 52 }, [903] = { faction = "H" }, [904] = { instance = "strat" }, [905] = { faction = "AH", spawns = { { map = 1454, x = 56, y = 37 } } }, [906] = { faction = "AH", spawns = { { map = 1453, x = 75, y = 66 } } }, [907] = { subName = "Darkmoon Faire Exotic Goods", spawns = { { map = 1429, x = 41, y = 70 } } } }
+local npcs = { [900] = { instance = "mc" }, [901] = { instance = "strat" }, [902] = { level = 52, elite = true }, [903] = { faction = "H" }, [904] = { instance = "strat" }, [905] = { faction = "AH", spawns = { { map = 1454, x = 56, y = 37 } } }, [906] = { faction = "AH", spawns = { { map = 1453, x = 75, y = 66 } } }, [907] = { subName = "Darkmoon Faire Exotic Goods", spawns = { { map = 1429, x = 41, y = 70 } } } }
 local quests = {
 	[505] = { id = 505, title = "Magram reward", objectives = {} },
 	[506] = { id = 506, title = "Brutal Politics", repFaction = 93, repStanding = 5, objectives = {} },
@@ -203,7 +203,7 @@ ForeverLevelingBiSDB = { chars = { Me = { wish = { { 1005 } }, blacklist = { ite
 local ENV = {}
 function ENV.load()
 	local ns = {}
-	for _, f in ipairs({ "Core.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "UI.lua", "Tracker.lua" }) do
+	for _, f in ipairs({ "Core.lua", "Pace.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "UI.lua", "Tracker.lua" }) do
 		local chunk = assert(loadfile(root .. "/" .. f))
 		chunk("BiSPath", ns)
 	end

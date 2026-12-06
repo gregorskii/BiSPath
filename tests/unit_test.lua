@@ -131,5 +131,41 @@ test("a step with no place goes after the placed ones", function()
 	assert(out[1] == P and out[2] == N, "the placed step first")
 end)
 
+test("your pace: the median of your picks, per kind, once two are timed", function()
+	BP.Settings().pace = nil
+	near(BP.Pace("quests+group"), 1, 1e-9, "nothing timed")
+	assert(not BP.RecordPace("quests+group", 1500, 60), "two minutes or less says nothing")
+	BP.RecordPace("quests+group", 1500, 3000)
+	near(BP.Pace("quests+group"), 1, 1e-9, "one pick is not enough")
+	BP.RecordPace("quests+group", 1500, 2700)
+	near(BP.Pace("quests+group"), 1.9, 1e-9, "median of 2.0 and 1.8")
+	BP.RecordPace("quests", 1000, 1000)
+	near(BP.Pace("dungeons"), 1.8, 1e-9, "another kind: the pace over all kinds once three are timed")
+	BP.RecordPace("quests+group", 100, 100000)
+	assert(BP.Pace("quests+group") <= 3, "capped")
+	BP.Settings().pace = nil
+end)
+
+test("a pick's time counts getting there, and says so", function()
+	local e = { marginal = 2400, trip = 900, src = { seconds = 1500, groupSeconds = 1800, pace = 1.5, paceN = 3 } }
+	assert(BP.PickSeconds(e) == 2400, "with travel")
+	local parts = table.concat(BP.TimeParts(e), " | ")
+	assert(parts:find("getting there") and parts:find("elites") and parts:find("x1.5"), parts)
+	assert(BP.PickSeconds({ src = { seconds = 100 } }) == 100, "no order: the source's time")
+end)
+
+test("time on the current pick becomes your pace when the item arrives", function()
+	BP.Settings().pace = nil
+	local e = { pick = { id = 4242 }, marginal = 1200, src = { kind = "quests", seconds = 900 } }
+	for _ = 1, 12 do BP.PaceTick(e, 150) end
+	assert(BP.PaceSpent(4242) == 1800)
+	local spent, est = BP.PaceDone(4242)
+	assert(spent == 1800 and est == 1200, "spent against the estimate with travel")
+	assert(BP.PaceSpent(4242) == 0, "cleared")
+	BP.RecordPace("quests", 1000, 2000)
+	near(BP.Pace("quests"), 1.75, 1e-9, "1.5 and 2.0")
+	BP.Settings().pace = nil
+end)
+
 print(string.format("unit tests: %d passed, %d failed", passed, failed))
 if failed > 0 then os.exit(1) end

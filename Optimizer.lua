@@ -219,6 +219,9 @@ end
 -- for a mob when it knows no chance, which makes them look like minutes.
 local MIN_CHANCE = 1
 local RESPAWN_SECONDS = 300 -- a named mob's respawn, about five minutes
+-- A quest out in the world with elites to kill: finding a group, or clearing
+-- them solo with care, takes time Polestar's kill formula doesn't count.
+local GROUP_SECONDS = 1800
 BP.MIN_CHANCE = MIN_CHANCE
 
 local OK_WHY = { level = true, profession = true, reputation = true, skill = true }
@@ -448,6 +451,22 @@ local function judgeRow(row, target, bl, itemId, p)
 	j.gold, j.goldNote = copper, note
 	j.seconds = j.seconds + extra
 	if j.bundle then j.bundle.base = (j.bundle.base or 0) + extra end
+	if j.group and j.kind == "quests" then
+		j.groupSeconds = GROUP_SECONDS
+		j.seconds = j.seconds + GROUP_SECONDS
+		if j.bundle then j.bundle.base = (j.bundle.base or 0) + GROUP_SECONDS end
+	end
+	-- Your pace for this kind of content, learned from picks you finished.
+	local f, n = 1, 0
+	if BP.Pace then f, n = BP.Pace(BP.PaceKey(j)) end
+	if f ~= 1 then
+		j.seconds = j.seconds * f
+		if j.bundle then
+			j.bundle.runSec = (j.bundle.runSec or 0) * f
+			j.bundle.base = (j.bundle.base or 0) * f
+		end
+		j.pace, j.paceN = f, n
+	end
 	return j
 end
 
@@ -1124,12 +1143,13 @@ local function run(progress)
 		if r and r.map and r.x and r.y then return { map = r.map, x = r.x, y = r.y } end
 	end
 	while #left > 0 do
-		local bestI, bestRatio, bestAdded
+		local bestI, bestRatio, bestAdded, bestTrip
 		local base = BP.TogetherSeconds(srcs)
 		for i, en in ipairs(left) do
 			local list = { en.src }
 			for _, o in ipairs(srcs) do list[#list + 1] = o end
 			local trip = (BP.Travel and pos and placeOf(en)) and BP.Travel(pos, placeOf(en)) or 0
+			trip = trip * (en.src.pace or 1) -- your pace covers getting there too
 			local added = math.max(300, BP.TogetherSeconds(list) - base + trip)
 			local fits = (not budget or used + added <= budget) and (not goldBudget or spent + (en.src.gold or 0) <= goldBudget)
 			-- The order you chose: most gain per hour, the quickest first, or the
@@ -1138,12 +1158,12 @@ local function run(progress)
 			if s.order == "fastest" then ratio = -added + (en.value or 0) * 1e-6
 			elseif s.order == "impact" then ratio = (en.value or 0) - added * 1e-9
 			else ratio = (en.value or 0) / added end
-			if fits and (not bestRatio or ratio > bestRatio) then bestI, bestRatio, bestAdded = i, ratio, added end
+			if fits and (not bestRatio or ratio > bestRatio) then bestI, bestRatio, bestAdded, bestTrip = i, ratio, added, trip end
 		end
 		if not bestI then break end
 		local en = table.remove(left, bestI)
 		picked = picked + 1
-		en.order, en.marginal, en.perHour = picked, bestAdded, (en.value or 0) / (bestAdded / 3600)
+		en.order, en.marginal, en.perHour, en.trip = picked, bestAdded, (en.value or 0) / (bestAdded / 3600), bestTrip
 		en.inSession = true
 		pos = placeOf(en) or pos
 		srcs[#srcs + 1] = en.src
@@ -1179,6 +1199,7 @@ end
 local function srcData(j)
 	if not j then return nil end
 	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, noGuide = j.noGuide,
+		groupSeconds = j.groupSeconds, pace = j.pace, paceN = j.paceN,
 		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds) }
 end
 
@@ -1202,7 +1223,7 @@ function BP.SavePlan(plan)
 		out.slots[#out.slots + 1] = {
 			slot = e.slot.key, ref = e.ref, empty = e.empty, why = e.why, pct = e.pct, gain = e.gain, gains = BP.DataCopy(e.gains),
 			value = e.value, have = e.have, order = e.order, marginal = e.marginal, perHour = e.perHour, inSession = e.inSession,
-			overGold = e.overGold, added = e.added, conflict = e.conflict, pick = candData(e.pick), src = srcData(e.src), alts = alts,
+			overGold = e.overGold, added = e.added, conflict = e.conflict, trip = e.trip, pick = candData(e.pick), src = srcData(e.src), alts = alts,
 			bundle = e.bundle and e.bundle.key or nil,
 		}
 	end

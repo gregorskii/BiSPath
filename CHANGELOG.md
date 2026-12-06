@@ -6,6 +6,21 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Your pace: while a pick is the tracker's current one, BiS Path times it; when the item arrives,
+  chat says how long it took against the estimate, and later estimates for that kind of content
+  (solo quests, group quests, dungeons, ...) follow your pace. *Forget my pace* in the menu, or
+  `/bpath reset pace`, starts over.
+- The tracker shows the current pick's time and the time so far.
+
+### Fixed
+
+- A pick's time includes getting there, as the plan's order already counted; hover it for the split.
+- Quests with elites to kill out in the world count 30 minutes for a group (Saving Sharpbeak showed
+  25 minutes for a climb through Jintha'Alor).
+- The add-on carries its CurseForge project ID.
+
 ## [0.2.1-alpha] - 2026-12-05
 
 ### Fixed

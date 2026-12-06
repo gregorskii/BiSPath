@@ -22,6 +22,9 @@ estimates the time from what the source asks:
   own figure), for every stage that wants one, not only the last. *Example: "Brutal Politics" wants
   Friendly with the Magram centaurs; from Neutral, that adds about 4 hours.*
 - **A quest done inside a dungeon** gets a dungeon run (40 minutes) added.
+- **A quest out in the world with elites to kill** gets **30 minutes** added: finding a group, or
+  clearing them solo with care. *Example: "Saving Sharpbeak" ends at the top of Jintha'Alor, among
+  elite trolls; Polestar's formula counted about 16 minutes for it.*
 - **Gold is kept as gold, not time.** Each source's price (a vendor's price, or a craft's reagents
   at Polestar's Auction House prices) is shown on the row and added up for the plan; your **Gold**
   setting decides how much of it you are willing to spend (see page 7).
@@ -32,6 +35,30 @@ estimates the time from what the source asks:
 - **Raid-only reputations** (Zandalar, Brood of Nozdormu, Hydraxian Waterlords) count as raids.
 
 **Then it keeps the quickest allowed way** for each item.
+
+## Getting there counts
+
+The time on a pick is the whole of it: doing it **and getting there** (Polestar's travel estimate,
+from where you are, or from the pick before it in the plan). Hover a pick to see the split, for
+example *"~25 min there, ~15 min getting there"*.
+
+## Your pace
+
+Polestar's times are formulas, not timings: nobody times quests for a living, and no public data
+says how long they take. The only real timings are **yours**, so BiS Path keeps them:
+
+1. **While a pick is the tracker's current one, and the tracker is on screen**, the time you spend
+   in game counts toward it (not while you are away).
+2. **When the item reaches your bags**, chat says how long it took against the estimate, and that
+   ratio goes into your pace for that kind of content (solo quests, group quests, dungeons, ...).
+3. **Once two picks of a kind are timed**, estimates for that kind are multiplied by your pace (the
+   middle of your last eight, between half and three times). With fewer, your pace over all kinds is
+   used once three picks are timed.
+
+*Example: you took 50 minutes for a group quest estimated at 25, and 45 for one estimated at 25:
+your pace for group quests is about x1.9, and the next group quest estimated at 30 minutes shows
+about 57.* Hover a pick to see the pace used. The menu's **Forget my pace** (or `/bpath reset pace`)
+starts over; resetting settings keeps it.
 
 ## Effort levels
 

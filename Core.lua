@@ -226,6 +226,26 @@ end
 -- Forever Leveling BiS
 ---------------------------------------------------------------------------
 
+-- A pick's time as the plan counts it: with getting there and runs shared
+-- with other picks (its share), else the source's own time.
+function BP.PickSeconds(e)
+	return e and (e.marginal or e.added or (e.src and e.src.seconds)) or nil
+end
+
+-- What a pick's time is made of, as short lines (for tooltips and details).
+function BP.TimeParts(e)
+	local out, src = {}, e and e.src
+	if not src then return out end
+	if e.trip and e.trip > 60 then
+		out[#out + 1] = BP.EffortText(math.max(0, (e.marginal or src.seconds) - e.trip)) .. " there, " .. BP.EffortText(e.trip) .. " getting there"
+	end
+	if src.groupSeconds then out[#out + 1] = "includes " .. BP.EffortText(src.groupSeconds) .. " for elites: a group, or clearing them solo" end
+	if src.pace and src.pace ~= 1 then
+		out[#out + 1] = string.format("at your pace: x%.1f of the estimate (from %d %s)", src.pace, src.paceN or 0, (src.paceN or 0) == 1 and "pick" or "picks")
+	end
+	return out
+end
+
 function BP.FLB()
 	local api = ForeverLevelingBiS_API
 	if api and (api.version or 1) >= 4 then return api end

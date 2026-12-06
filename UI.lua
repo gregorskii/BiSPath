@@ -313,7 +313,11 @@ local function makeRow(parent, i)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine("|c" .. BP.Hex("accent") .. "BiS Path|r")
 		GameTooltip:AddLine(sourceText(e.src), 1, 1, 1, true)
-		if e.src then GameTooltip:AddDoubleLine("Effort", BP.EFFORT_LABEL[BP.EffortTier(e.src.seconds)] .. "  " .. BP.EffortText(e.src.seconds), 0.7, 0.7, 0.7, 1, 1, 1) end
+		if e.src then
+			local secs = BP.PickSeconds(e)
+			GameTooltip:AddDoubleLine("Time", BP.EFFORT_LABEL[BP.EffortTier(secs)] .. "  " .. BP.EffortText(secs), 0.7, 0.7, 0.7, 1, 1, 1)
+			for _, line in ipairs(BP.TimeParts(e)) do GameTooltip:AddLine("   " .. line, 0.6, 0.6, 0.6, true) end
+		end
 		if e.src and (e.src.gold or 0) > 0 then
 			GameTooltip:AddDoubleLine("Gold", (GetCoinTextureString or tostring)(e.src.gold), 0.7, 0.7, 0.7, 1, 1, 1)
 		end
@@ -406,9 +410,9 @@ local function fillRow(r, e)
 	end
 	r.pct:Set(pctText, pct >= BP.Settings().minPct and "success" or "warning")
 	if e.src then
-		local secs = e.added or e.src.seconds
+		local secs = BP.PickSeconds(e)
 		local tier = BP.EffortTier(secs)
-		local label = e.added and ("+" .. BP.EffortText(secs):gsub("^~", "") .. " shared") or (BP.EFFORT_LABEL[tier] .. "  " .. BP.EffortText(secs))
+		local label = (e.added and not e.marginal) and ("+" .. BP.EffortText(secs):gsub("^~", "") .. " shared") or (BP.EFFORT_LABEL[tier] .. "  " .. BP.EffortText(secs))
 		r.effort:Set(label, tier == "low" and "success" or tier == "medium" and "warning" or "danger")
 	end
 	if e.have then
@@ -899,7 +903,7 @@ function showDetails(e)
 	flyout.title:SetTextColor(itemColor(id))
 	local pct = math.floor((e.pct or 1) * 100 + 0.5)
 	local bits = { e.slot.label, pct .. "% of best" }
-	if e.src then bits[#bits + 1] = BP.EffortText(e.added or e.src.seconds) end
+	if e.src then bits[#bits + 1] = BP.EffortText(BP.PickSeconds(e)) end
 	if e.value and e.value > 0 and not e.have then bits[#bits + 1] = string.format("+%.1f", e.value) end
 	flyout.sub:SetText(table.concat(bits, "  ·  "))
 
@@ -1276,6 +1280,7 @@ local function build()
 			{ text = "Reset window position", func = function() BP.ResetUI() end },
 			{ text = "Clear the plan", func = function() BP.ClearPlan() end },
 			{ text = "Reset everything (settings and plan)", color = "danger", func = function() BP.ResetSettings(true) end },
+			{ text = "Forget my pace (timings of picks you finished)", func = function() BP.ForgetPace() end },
 			{ text = "Clear caches", func = function() BP.ClearCache(); BP.Print("Caches cleared.") end },
 			{ text = "Show the last run's log", func = function() BP.PrintLog() end },
 		})
@@ -1654,9 +1659,10 @@ end
 function BP.ResetSettings(everything)
 	-- Cleared in place: the window's buttons hold this very table.
 	local t = BP.Settings()
-	local keepPlan, keepRoute = t.plan, t.route
+	local keepPlan, keepRoute, keepPace = t.plan, t.route, t.pace
 	for k in pairs(t) do t[k] = nil end
 	if not everything then t.plan, t.route = keepPlan, keepRoute end
+	t.pace = keepPace -- what you've timed is yours; "Forget my pace" clears it
 	BP.Settings()
 	if everything then BP.ClearPlan(true) end
 	if frame then syncControls(); Refresh() end
@@ -1686,9 +1692,10 @@ SlashCmdList.BISPATH = function(msg)
 	elseif msg == "reset plan" or msg == "clear" then BP.ClearPlan()
 	elseif msg == "reset all" or msg == "reset everything" then BP.ResetSettings(true)
 	elseif msg == "reset" or msg == "reset cache" then BP.ClearCache(); BP.Print("Caches cleared.")
+	elseif msg == "reset pace" then BP.ForgetPace()
 	elseif msg == "tracker" then if BP.Tracker then BP.Tracker.Toggle() end
 	elseif msg == "help" then
-		BP.Print("/bpath  ·  go  ·  list  ·  tracker  ·  log  ·  reset ui  ·  reset plan  ·  reset settings  ·  reset all  ·  reset cache")
+		BP.Print("/bpath  ·  go  ·  list  ·  tracker  ·  log  ·  reset ui  ·  reset plan  ·  reset settings  ·  reset all  ·  reset pace  ·  reset cache")
 	elseif msg == "go" or msg == "optimize" then BP.Toggle("plan"); BP.RunOptimize()
 	else BP.Toggle() end
 end

@@ -52,6 +52,16 @@ objectives and open prerequisites, a drop's expected kills or runs (40 minutes a
 
 **Effort** caps the time per item: Low about 1.5 hours, Medium about 5, High anything.
 
+Group time and pace (`judgeRow`): a quest source marked `group` (an elite kill objective)
+gets `GROUP_SECONDS` (30 min). Then `BP.Pace(BP.PaceKey(src))` (Pace.lua) scales the seconds and
+the bundle's `runSec`/`base`; the travel added during ordering is scaled by the same factor. Pace
+is learned in Pace.lua: a 5 s ticker adds time to `BiSPathChar.pace.timing[itemId]` for the
+tracker's current pick while the tracker is shown and the player is not AFK; when the tracker sees
+the item arrive, `BP.PaceDone` records spent / estimate (estimate = the pick's `marginal`, with
+travel, divided by any pace already applied) in `pace.kinds[key].ratios` (last 8, clamped
+0.25-6). `BP.Pace` is the median, clamped 0.5-3, once 2 ratios of the kind exist, else the median
+of all once 3 exist, else 1.
+
 ## 4. Bundles
 
 Sources in the same dungeon, raid, or on the same mob share runs. Their time together is the

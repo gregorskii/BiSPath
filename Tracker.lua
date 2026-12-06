@@ -264,6 +264,21 @@ local function row(i)
 	return r
 end
 
+-- The pick you chose (a click on it in the list) stays current until you have
+-- it; else the first in the plan's order (value, with the trip from where you are).
+function T.Current(list)
+	list = list or picks()
+	local focus = save().focus
+	if focus then
+		for _, e in ipairs(list) do if e.pick.id == focus and not have(e.pick.id) then return e end end
+		save().focus = nil
+	end
+	for _, e in ipairs(list) do if not have(e.pick.id) then return e end end
+end
+
+-- Shown on screen: you're working on the plan (hidden, your time isn't counted).
+function T.Active() return frame ~= nil and frame:IsShown() end
+
 function T.Refresh()
 	if not frame or not frame:IsShown() then return end
 	local list = picks()
@@ -275,17 +290,7 @@ function T.Refresh()
 			if e.have or have(e.pick.id) then got = got + 1 end
 		end
 	end
-	-- The pick you chose (a click on it in the list) stays current until you have
-	-- it; else the first in the plan's order (value, with the trip from where you are).
-	local current
-	local focus = save().focus
-	if focus then
-		for _, e in ipairs(list) do if e.pick.id == focus and not have(e.pick.id) then current = e break end end
-		if not current then save().focus = nil end
-	end
-	if not current then
-		for _, e in ipairs(list) do if not have(e.pick.id) then current = e break end end
-	end
+	local current = T.Current(list)
 	frame.current = current
 	frame.progress:SetText(total > 0 and (got .. " / " .. total) or "")
 	local collapsed = save().collapsed
@@ -317,7 +322,9 @@ function T.Refresh()
 	frame.empty:Hide()
 	frame.icon:Show(); frame.name:Show(); frame.src:Show(); frame.now:Show(); frame.go:Show(); frame.open:Show()
 	frame.icon:SetTexture(K.itemIcon(current.pick.id))
-	frame.name:SetText(current.slot.label)
+	local spent = BP.PaceSpent and BP.PaceSpent(current.pick.id) or 0
+	frame.name:SetText(current.slot.label .. "  ·  " .. BP.EffortText(BP.PickSeconds(current))
+		.. (spent >= 60 and ("  ·  " .. BP.EffortText(spent):gsub("^~", "") .. " so far") or ""))
 	frame.name:SetTextColor(BP.Color("textMuted"))
 	frame.src:SetText(K.sourceText(current.src))
 	frame.now:SetText(K.colored("accent", (save().focus == current.pick.id) and "Now (your pick): " or "Now: ") .. BP.NowText(current))
@@ -341,7 +348,7 @@ function T.Refresh()
 			local done = have(e.pick.id)
 			r.icon:SetDesaturated(done)
 			r.name:SetText((done and (BP.InlineIcon("check", 10, "success") .. " ") or "") .. K.itemName(e.pick.id))
-			r.effort:SetText(BP.EffortText(e.added or e.src.seconds))
+			r.effort:SetText(BP.EffortText(BP.PickSeconds(e)))
 			r:Show()
 			y = y + 18
 		end
@@ -381,7 +388,10 @@ local function noteGains()
 		end
 	end
 	for _, id in ipairs(gained) do
-		BP.Print("Got " .. (K and K.itemName(id) or ("item " .. id)) .. "  ·  " .. left .. (left == 1 and " pick" or " picks") .. " left")
+		local spent, est = nil, nil
+		if BP.PaceDone then spent, est = BP.PaceDone(id) end
+		local took = (spent and est and spent >= 60) and ("  ·  took " .. BP.EffortText(spent):gsub("^~", "") .. " (estimated " .. BP.EffortText(est):gsub("^~", "") .. ")") or ""
+		BP.Print("Got " .. (K and K.itemName(id) or ("item " .. id)) .. took .. "  ·  " .. left .. (left == 1 and " pick" or " picks") .. " left")
 	end
 end
 
