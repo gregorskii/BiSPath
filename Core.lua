@@ -350,6 +350,23 @@ function BP.Color(name)
 	return c[1], c[2], c[3], c[4]
 end
 
+-- Copper as gold, silver and copper with their coin icons ("5g 20s 98c"):
+-- the client's own when it has one (Forever's has no GetCoinTextureString).
+local COIN = "|TInterface\\MoneyFrame\\UI-%sIcon:0:0:2:0|t"
+function BP.Money(copper)
+	copper = math.floor(tonumber(copper) or 0)
+	if GetCoinTextureString then
+		local ok, s = pcall(GetCoinTextureString, copper)
+		if ok and type(s) == "string" and s ~= "" then return s end
+	end
+	local g, s, c = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+	local out = {}
+	if g > 0 then out[#out + 1] = g .. COIN:format("Gold") end
+	if s > 0 then out[#out + 1] = s .. COIN:format("Silver") end
+	if c > 0 or #out == 0 then out[#out + 1] = c .. COIN:format("Copper") end
+	return table.concat(out, " ")
+end
+
 function BP.Hex(name)
 	local r, g, b = BP.Color(name)
 	return string.format("ff%02x%02x%02x", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))

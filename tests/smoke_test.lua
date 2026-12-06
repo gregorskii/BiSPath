@@ -1018,4 +1018,117 @@ do
 	BP.ClearChainCache()
 end
 print("rep gates ok")
+-- Auction House: upgrades from what's listed now.
+do
+	local function fire(event, ...)
+		for _, f in ipairs(frames) do
+			local h = f._scripts.OnEvent
+			if h then h(f, event, ...) end
+		end
+	end
+	local FLB = ForeverLevelingBiS_API
+	local oldGain, oldScore, oldLevel = FLB.GetGain, FLB.ScoreItem, UnitLevel
+	local function idOf(link) return tonumber(tostring(link):match("item:(%d+)")) or link end
+	-- Gains by item: the ring 1005 is worse than what you wear.
+	local GAIN = { [1001] = 10, [1004] = 4, [1006] = 20, [1013] = 2, [1005] = -1 }
+	FLB.GetGain = function(link) return GAIN[idOf(link)] or 0 end
+	FLB.ScoreItem = function(link) return (GAIN[idOf(link)] or 0) + 20 end
+	UnitLevel = function() return 50 end
+	local browse, sent, bids, searches = {}, {}, {}, {}
+	local ready = true
+	C_AuctionHouse = {
+		IsThrottledMessageSystemReady = function() return ready end,
+		SendBrowseQuery = function(q) sent[#sent + 1] = q end,
+		GetBrowseResults = function() return browse end,
+		HasFullBrowseResults = function() return true end,
+		RequestMoreBrowseResults = function() end,
+		SendSearchQuery = function(k) searches[#searches + 1] = k end,
+		GetNumItemSearchResults = function() return 2 end,
+		GetItemSearchResultInfo = function(_, i)
+			return ({ { auctionID = 77, buyoutAmount = 30000, itemLink = "item:1006" }, { auctionID = 78, buyoutAmount = 90000 } })[i]
+		end,
+		PlaceBid = function(id, amount) bids[#bids + 1] = { id, amount } end,
+	}
+	local function listing(id, price, suffix) return { itemKey = { itemID = id, itemLevel = 50, itemSuffix = suffix or 0 }, minPrice = price, totalQuantity = 1 } end
+	local AH = BP.AH
+	fire("AUCTION_HOUSE_SHOW")
+	assert(BiSPathAuction and BiSPathAuction:IsShown(), "the window opens with the Auction House")
+	-- The throttle: nothing goes out until the server is ready.
+	ready = false
+	assert(AH.Scan(), "a search starts")
+	assert(#sent == 0, "held for the throttle")
+	ready = true
+	browse = { listing(1001, 50000), listing(1004, 20000), listing(1006, 400000), listing(1005, 1000), listing(1003, 100), listing(1013, 5000, 0) }
+	fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+	assert(#sent == 1 and sent[1].maxLevel == 50 and sent[1].itemClassFilters, "your level's weapons and armor")
+	fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	assert(#sent == 2 and sent[2].minLevel == 51 and sent[2].maxLevel == 55, "then the next five levels")
+	browse = {}
+	fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	local r = AH.state.results
+	local ids = {}
+	for i, l in ipairs(r) do ids[i] = l.id end
+	assert(#r == 4, "four upgrades (not the worse ring, not leather): " .. table.concat(ids, ","))
+	assert(r[1].id == 1006, "by upgrade: the staff first")
+	AH.state.sort = "price"; AH.Rebuild()
+	assert(AH.state.results[1].id == 1013, "by price: the cheapest first")
+	AH.state.sort = "value"; AH.Rebuild()
+	assert(AH.state.results[1].id == 1013 and AH.state.results[#AH.state.results].id == 1006, "per gold: cheap and good first")
+	AH.state.maxPrice = 100000; AH.Rebuild()
+	for _, l in ipairs(AH.state.results) do assert(l.price <= 100000, "under the price cap") end
+	AH.state.maxPrice = nil
+	AH.state.slot = "w2h"; AH.Rebuild()
+	assert(#AH.state.results == 1 and AH.state.results[1].id == 1006, "one slot")
+	AH.state.slot = nil; AH.Rebuild()
+	-- Kinds and slots.
+	AH.state.kind = "jewelry"; AH.Rebuild()
+	for _, l in ipairs(AH.state.results) do assert(l.group == "finger" or l.group == "neck", "jewelry only") end
+	assert(#AH.state.results == 2, "the ring and the neck")
+	AH.state.kind = "weapons"; AH.Rebuild()
+	assert(#AH.state.results == 1 and AH.state.results[1].id == 1006, "weapons: the staff")
+	AH.state.maxPrice = 500000; AH.Rebuild()
+	assert(AH.FilterText():find("Weapons", 1, true) and AH.FilterText():find("under", 1, true), "the filters on, in words")
+	assert(BiSPathAuction.status:GetText():find("showing Weapons", 1, true) and BiSPathAuction.clear:IsShown(), "on the status line, with Clear")
+	BiSPathAuction.clear._scripts.OnClick(BiSPathAuction.clear)
+	assert(AH.FilterText() == nil and AH.state.kind == nil and AH.state.maxPrice == nil, "Clear: every filter off")
+	AH.state.kind = "weapons"; AH.Rebuild()
+	AH.state.kind = nil; AH.Rebuild()
+	AH.SlotMenu()
+	assert(BiSPathAuction.menu:IsShown() and BiSPathAuction.menu.items[1].label:GetText() == "Any slot", "the slot menu")
+	BiSPathAuction.menu.items[2]._scripts.OnClick(BiSPathAuction.menu.items[2])
+	assert(AH.state.slot and #AH.state.results == 1, "one slot from the menu")
+	AH.state.slot = nil; AH.Rebuild()
+	-- One row an item and suffix: the same Eagle listed three times is one row at its cheapest.
+	AH.state.found = {}
+	browse = { listing(1006, 52998, 5), listing(1006, 52098, 6), listing(1006, 55000, 7), listing(1006, 9000, 8) }
+	local oldInfo = GetItemInfo
+	GetItemInfo = function(link)
+		local sfx = tonumber(tostring(link):match("::::::(%d+)"))
+		return (sfx and sfx <= 7) and "Dragon Finger of the Eagle" or "Dragon Finger of the Owl"
+	end
+	AH.Scan(); fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); browse = {}; fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	local eagle
+	for _, l in ipairs(AH.state.results) do if l.name == "Dragon Finger of the Eagle" then eagle = l end end
+	assert(#AH.state.results == 2 and eagle and eagle.listings == 3 and eagle.price == 52098, "folded, at its cheapest")
+	GetItemInfo = oldInfo
+	-- Prices in coins, not copper.
+	assert(BP.Money(52098):find("5", 1, true) and BP.Money(52098):find("Gold", 1, true) and BP.Money(52098):find("20", 1, true), "5g 20s 98c")
+	-- A click searches it in the Auction House window; nothing is bought.
+	local searched
+	AuctionHouseFrame = { SearchBar = { SearchBox = { SetText = function(_, t) searched = t end }, StartSearch = function(self) self.started = true end } }
+	assert(AH.Search(eagle) and searched == "Dragon Finger of the Eagle" and AuctionHouseFrame.SearchBar.started, "searched in the game's window")
+	assert(#bids == 0, "nothing bought")
+	AuctionHouseFrame = nil
+	fire("AUCTION_HOUSE_CLOSED")
+	assert(not BiSPathAuction:IsShown(), "closes with the Auction House")
+	-- Switched off in Settings: it stays shut.
+	BP.Settings().ahPanel = false
+	fire("AUCTION_HOUSE_SHOW")
+	assert(not BiSPathAuction:IsShown(), "off: not shown")
+	fire("AUCTION_HOUSE_CLOSED")
+	BP.Settings().ahPanel = nil
+	FLB.GetGain, FLB.ScoreItem, UnitLevel = oldGain, oldScore, oldLevel
+	C_AuctionHouse = nil
+end
+print("auction ok")
 print("harness ok")

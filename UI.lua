@@ -332,7 +332,7 @@ local function makeRow(parent, i)
 			for _, line in ipairs(BP.TimeParts(e)) do GameTooltip:AddLine("   " .. line, 0.6, 0.6, 0.6, true) end
 		end
 		if e.src and (e.src.gold or 0) > 0 then
-			GameTooltip:AddDoubleLine("Gold", (GetCoinTextureString or tostring)(e.src.gold), 0.7, 0.7, 0.7, 1, 1, 1)
+			GameTooltip:AddDoubleLine("Gold", BP.Money(e.src.gold), 0.7, 0.7, 0.7, 1, 1, 1)
 		end
 		if e.src and e.src.goldNote then GameTooltip:AddLine(e.src.goldNote, 0.7, 0.7, 0.7) end
 		if e.gain ~= nil and not e.have then
@@ -415,7 +415,7 @@ local function fillRow(r, e)
 	r.name:SetTextColor(itemColor(id))
 	local extra = ""
 	if e.src and e.src.group then extra = extra .. "  ·  |c" .. BP.Hex("warning") .. "Group|r" end
-	if e.src and (e.src.gold or 0) > 0 then extra = extra .. "  ·  " .. ((GetCoinTextureString or tostring)(e.src.gold)) end
+	if e.src and (e.src.gold or 0) > 0 then extra = extra .. "  ·  " .. (BP.Money(e.src.gold)) end
 	if e.src and e.src.repNeeds and #e.src.repNeeds > 0 then extra = extra .. "  ·  |c" .. BP.Hex("warning") .. "reputation first|r" end
 	if e.src and e.src.noGuide then extra = extra .. "  ·  |c" .. BP.Hex("warning") .. "basic steps|r" end
 	if e.bundle then
@@ -496,12 +496,7 @@ end
 ---------------------------------------------------------------------------
 
 
-local function money(copper)
-	copper = math.floor(copper or 0)
-	local f = GetCoinTextureString or GetMoneyString
-	if f then return f(copper) end
-	return string.format("%dg %ds %dc", copper / 10000, (copper / 100) % 100, copper % 100)
-end
+local function money(copper) return BP.Money(copper) end
 
 local function icon(id, size)
 	return "|T" .. tostring(itemIcon(id)) .. ":" .. (size or 14) .. ":" .. (size or 14) .. ":0:0:64:64:5:59:5:59|t"
@@ -911,7 +906,7 @@ function BP.DetailLines(e)
 	end
 	if (e.src.gold or 0) > 0 then
 		head("Gold")
-		line((GetCoinTextureString or GetMoneyString or tostring)(e.src.gold) .. (e.src.goldNote and colored("textMuted", "  ·  " .. e.src.goldNote) or ""), 4)
+		line(BP.Money(e.src.gold) .. (e.src.goldNote and colored("textMuted", "  ·  " .. e.src.goldNote) or ""), 4)
 	end
 	if e.src.repNeeds and #e.src.repNeeds > 0 then
 		head("Reputation first")
@@ -1102,7 +1097,7 @@ function showDetails(e)
 		head("Vendor")
 		add("note", "textDim", colored("text", tostring(row.label or "?")) .. (row.zone and colored("textMuted", "  ·  " .. row.zone) or ""), 4, 1)
 		local cost = row.price or (row.src and row.src.cost)
-		if cost and cost > 0 then add("note", "textDim", "Costs " .. ((GetCoinTextureString or GetMoneyString or tostring)(cost)), 4, 1) end
+		if cost and cost > 0 then add("note", "textDim", "Costs " .. (BP.Money(cost)), 4, 1) end
 		if row.whyText then add("note", "warning", row.whyText, 4, 1) end
 	elseif row.type == "craft" then
 		head("Craft")
@@ -1339,7 +1334,7 @@ function Refresh()
 			BP.Hex("accent"), plan.session and "Tonight" or "Planned", plan.sessionCount or 0, BP.EffortText(plan.sessionSeconds or 0), plan.sessionValue or 0, goldText,
 			BP.Hex("textMuted"), count, BP.EffortText(together)))
 	else
-		local cost = (plan.goldAll or 0) > 0 and ("  ·  " .. ((GetCoinTextureString or tostring)(plan.goldAll))) or (plan.noGold and "  ·  no gold" or "")
+		local cost = (plan.goldAll or 0) > 0 and ("  ·  " .. (BP.Money(plan.goldAll))) or (plan.noGold and "  ·  no gold" or "")
 		frame.summary:SetText(string.format("%d picks to get  ·  %s in all%s%s", count, BP.EffortText(together), saved, cost))
 	end
 	if pages.guide and pages.guide:IsShown() then renderGuide(pages.guide) end
@@ -1405,6 +1400,8 @@ local SETTINGS = {
 	{ label = "Loot rolls", desc = "A line over a Need/Greed roll: one of your picks, or how much of an upgrade it is.", choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("rollTips") } },
 	{ label = "Don't sell", desc = "Picks and their reagents say so on their tooltips; a vendor names any you carry, and selling one offers the buyback.",
 		choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("keepWarn") } },
+	{ label = "Auction House", desc = "A window beside the Auction House: Find upgrades lists what's for sale now that is an upgrade for you, by upgrade, price or upgrade per gold.",
+		choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("ahPanel") } },
 	{ head = "Chat" },
 	{ label = "Notes in chat", desc = "All: zones, dungeons, new levels, picks you got, your other characters. Important: only a changed plan, a last chance, reagents ready and don't sell. Off: only what you ask for.",
 		choices = { { "all", "All" }, { "important", "Important" }, { "off", "Off" } },
@@ -1984,10 +1981,11 @@ SlashCmdList.BISPATH = function(msg)
 	elseif msg == "reset pace" then BP.ForgetPace()
 	elseif msg == "zone" then if BP.Zone then BP.Zone.Explain() end
 	elseif msg == "progress" then if BP.Moments then BP.Moments.PrintProgress() end
+	elseif msg == "ah" then if BP.AH then BP.AH.Show() end
 	elseif msg == "alts" then if BP.Alts then BP.Alts.Record(false); BP.Alts.Clear(); BP.Alts.Announce() end
 	elseif msg == "tracker" then if BP.Tracker then BP.Tracker.Toggle() end
 	elseif msg == "help" then
-		BP.Print("/bpath  ·  go  ·  list  ·  tracker  ·  log  ·  reset ui  ·  reset plan  ·  reset settings  ·  zone  ·  progress  ·  alts  ·  reset all  ·  reset pace  ·  reset cache")
+		BP.Print("/bpath  ·  go  ·  list  ·  tracker  ·  log  ·  reset ui  ·  reset plan  ·  reset settings  ·  zone  ·  progress  ·  alts  ·  ah  ·  reset all  ·  reset pace  ·  reset cache")
 	elseif msg == "go" or msg == "optimize" then BP.Toggle("plan"); BP.RunOptimize()
 	else BP.Toggle() end
 end

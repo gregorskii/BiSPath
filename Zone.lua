@@ -15,6 +15,7 @@ local LABEL = {
 	w2h = "Two-hand", w1h = "One-hand", wmh = "Main hand", woh = "Off hand", shield = "Shield",
 	held = "Off hand", ranged = "Ranged",
 }
+BP.GROUP_LABEL = LABEL
 
 local function codex() return Polestar and Polestar.Codex end
 

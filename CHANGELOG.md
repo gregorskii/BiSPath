@@ -18,6 +18,13 @@ All notable changes to BiS Path. The format follows
   height it scrolls instead of growing down the screen. With no plan it offers Optimize.
 - Plan: picks left out (under Upgrade at least, or outdone) fold into one line at the foot.
 - Key bindings: open BiS Path, show the tracker, Guide me.
+- Auction House: a window beside it (the game's or DaylightUI's). Find upgrades searches what's
+  listed now (weapons and armor for your level, and the next five levels), scores every listing by
+  its own link (random suffixes too), and lists the upgrades by upgrade, price or upgrade per gold.
+  One row an item and suffix ("Dragon Finger of the Eagle"), at its cheapest, with how many are up.
+  Filters: Armor, Weapons or Jewelry, one slot from a menu, a price cap. A click searches the item
+  in the Auction House window (DaylightUI's or the game's), to buy there. Settings can switch it
+  off; `/bpath ah` opens it.
 - Tracker: a click on its bar folds it (or opens it again); the window opens from its own button,
   next to the fold.
 
@@ -80,6 +87,8 @@ All notable changes to BiS Path. The format follows
 - Quests with elites to kill out in the world count 30 minutes for a group (Saving Sharpbeak showed
   25 minutes for a climb through Jintha'Alor).
 - The add-on carries its CurseForge project ID.
+- Gold shows as coins (5g 20s 98c) everywhere: Forever's client has no GetCoinTextureString, so
+  prices showed as copper.
 - Quest chains' time was far too low. It now counts travel between each quest's giver, objective
   and turn-in (The Morrow Stone, Feralas → Darnassus → Tanaris and back, showed 38 minutes). It
   also counts items by their drop chance (five at 25% is twenty kills, not five minutes).

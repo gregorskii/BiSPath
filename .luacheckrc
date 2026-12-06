@@ -26,6 +26,6 @@ read_globals = {
 	"C_Container", "GetContainerNumSlots", "GetContainerItemID", "GetContainerItemInfo", "GetInventoryItemID",
 	"GetInventoryItemLink", "GetLootRollItemLink", "GroupLootContainer", "GroupLootFrame1", "GetNumBuybackItems",
 	"GetBuybackItemLink", "GetBuybackItemInfo", "BuybackItem", "GetMoney", "StaticPopup_Show", "YES", "NO",
-	"UnitName", "GetRealmName", "UnitAffectingCombat", "IsInInstance",
+	"UnitName", "GetRealmName", "UnitAffectingCombat", "IsInInstance", "C_AuctionHouse", "Enum", "ChatFrameUtil",
 	_G = { other_fields = true },
 }
