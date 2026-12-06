@@ -896,4 +896,18 @@ do
 	assert(type(BP.Tracker.GuideCurrent) == "function", "the key binding's Guide me")
 end
 print("first run ok")
+-- The bar folds the tracker; its own button opens the window.
+do
+	BP.Tracker.Show()
+	local t = BP.Account().tracker
+	t.collapsed = nil
+	BiSPathTracker.bar._scripts.OnClick(BiSPathTracker.bar)
+	assert(t.collapsed and not BiSPathTracker.scroll:IsShown(), "a click on the bar folds it")
+	BiSPathTracker.bar._scripts.OnClick(BiSPathTracker.bar)
+	assert(not t.collapsed and BiSPathTracker.scroll:IsShown(), "and opens it again")
+	BiSPathFrame:Hide()
+	BiSPathTracker.openApp._scripts.OnClick(BiSPathTracker.openApp)
+	assert(BiSPathFrame:IsShown(), "the window button opens BiS Path")
+end
+print("tracker bar ok")
 print("harness ok")

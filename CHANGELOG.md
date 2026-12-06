@@ -18,6 +18,8 @@ All notable changes to BiS Path. The format follows
   height it scrolls instead of growing down the screen. With no plan it offers Optimize.
 - Plan: picks left out (under Upgrade at least, or outdone) fold into one line at the foot.
 - Key bindings: open BiS Path, show the tracker, Guide me.
+- Tracker: a click on its bar folds it (or opens it again); the window opens from its own button,
+  next to the fold.
 
 - Dungeons: inside one, the tracker's section becomes "In <dungeon>" and lists what drops there
   that is an upgrade for you, boss by boss with the drop chance, your plan's picks first; a line in

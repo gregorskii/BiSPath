@@ -196,7 +196,9 @@ local function build()
 		frame:StopMovingOrSizing()
 		T.PinTop()
 	end)
-	bar:SetScript("OnClick", function() BP.Toggle("plan") end)
+	-- A click on the bar folds the tracker to it, or opens it again (the
+	-- window has its own button, next to the fold's).
+	bar:SetScript("OnClick", function() T.ToggleCollapsed() end)
 	local star = bar:CreateTexture(nil, "ARTWORK")
 	star:SetSize(14, 14)
 	star:SetPoint("LEFT", 8, 0)
@@ -204,9 +206,9 @@ local function build()
 	star:SetVertexColor(BP.Color("accent"))
 	frame.title = K.text(bar, "label", "text")
 	frame.title:SetPoint("LEFT", star, "RIGHT", 6, 0)
-	frame.title:SetPoint("RIGHT", -84, 0)
+	frame.title:SetPoint("RIGHT", -106, 0)
 	frame.progress = K.text(bar, "number", "textMuted", "RIGHT")
-	frame.progress:SetPoint("RIGHT", -50, 0)
+	frame.progress:SetPoint("RIGHT", -72, 0)
 	local function iconButton(name, x, onClick, tip)
 		local b = CreateFrame("Button", nil, bar)
 		b:SetSize(20, 20)
@@ -224,7 +226,8 @@ local function build()
 		b:SetScript("OnClick", onClick)
 		return b
 	end
-	frame.fold = iconButton("chevron-up", -26, function() local t = save(); t.collapsed = not t.collapsed; T.Refresh() end, "Collapse or expand")
+	frame.fold = iconButton("chevron-up", -26, function() T.ToggleCollapsed() end, "Fold or open the tracker (or click its bar)")
+	frame.openApp = iconButton("window", -48, function() BP.Toggle("plan") end, "Open BiS Path")
 	iconButton("close", -4, function() T.Hide(); BP.Print("Tracker hidden: /bpath tracker shows it again.") end, "Hide the tracker")
 	frame.bar = bar
 
@@ -342,6 +345,12 @@ local function build()
 		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		frame.heads[key] = b
 	end
+end
+
+function T.ToggleCollapsed()
+	local t = save()
+	t.collapsed = not t.collapsed or nil
+	T.Refresh()
 end
 
 function T.Folded(key)
