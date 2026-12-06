@@ -338,6 +338,9 @@ local function makeRow(parent, i)
 		if e.why == "bundled" then GameTooltip:AddLine("Picked because it shares runs with your other picks", BP.Color("npc")) end
 		if e.why == "ilvl" then GameTooltip:AddLine("Picked for its higher item level (within 2% of the best score)", BP.Color("npc")) end
 		if e.conflict then GameTooltip:AddLine("Changed: " .. e.conflict .. " (you can only climb with one side)", BP.Color("warning")) end
+		if e.src and e.src.noGuide then
+			GameTooltip:AddLine("Polestar can't build a full guide for this one: the route gives its quests' pick-up and hand-in only. Its Details show the rest.", BP.Color("warning"))
+		end
 		if e.src and e.src.repNeeds and #e.src.repNeeds > 0 then
 			for _, need in ipairs(e.src.repNeeds) do
 				GameTooltip:AddLine(string.format("Needs %s with %s first", BP.STANDING and BP.STANDING[need.standing] or "?", need.name), BP.Color("warning"))
@@ -389,6 +392,7 @@ local function fillRow(r, e)
 	if e.src and e.src.group then extra = extra .. "  ·  |c" .. BP.Hex("warning") .. "Group|r" end
 	if e.src and (e.src.gold or 0) > 0 then extra = extra .. "  ·  " .. ((GetCoinTextureString or tostring)(e.src.gold)) end
 	if e.src and e.src.repNeeds and #e.src.repNeeds > 0 then extra = extra .. "  ·  |c" .. BP.Hex("warning") .. "reputation first|r" end
+	if e.src and e.src.noGuide then extra = extra .. "  ·  |c" .. BP.Hex("warning") .. "basic steps|r" end
 	if e.bundle then
 		extra = extra .. "  ·  " .. BP.InlineIcon("layers", 12, "npc") .. " |c" .. BP.Hex("npc") .. "with " .. (#e.bundle.members - 1) .. " more|r"
 	end

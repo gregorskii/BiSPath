@@ -238,4 +238,8 @@ local f = feetPick()
 assert(f.pick.id == 1020 and f.why == "ilvl", "within 2%: the higher item level")
 S.preferIlvl = false
 print("ilvl ok")
+-- Basic steps for a quest Polestar builds no guide for, and a one-spawn mob's respawns.
+local basic = BP.BasicQuestSteps(503)
+assert(basic and #basic >= 1 and basic[1].bpFallback and basic[#basic].goals[1].t == "accept", "basic quest steps")
+print("basic ok")
 print("harness ok")

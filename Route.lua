@@ -234,6 +234,45 @@ local function interleave(segments)
 end
 BP.Interleave = interleave
 
+-- Basic steps for a quest pick Polestar cannot build a guide for: each open
+-- stage of its chain, picked up and handed in at its givers (placed where
+-- Polestar knows them), its objectives in Polestar's quest window.
+local function basicQuestSteps(questId)
+	local C, L = Polestar and Polestar.Codex, Polestar and Polestar.Lookup
+	if not (C and L) then return nil end
+	local okP, p = pcall(L.PlayerInfo)
+	local ok, chain = pcall(L.QuestChain, questId, okP and p or nil)
+	if not (ok and type(chain) == "table" and #chain > 0) then
+		local q = C.Quest(questId)
+		chain = q and { q } or {}
+	end
+	local from
+	if Polestar.PlayerPoint then
+		local okF, f = pcall(Polestar.PlayerPoint)
+		if okF then from = f end
+	end
+	local steps = {}
+	for _, q in ipairs(chain) do
+		if type(q) == "number" then q = C.Quest(q) end
+		if type(q) == "table" and q.id then
+			local function at(ends)
+				if not (ends and L.QuestEnd) then return nil end
+				local okE, e = pcall(L.QuestEnd, ends, from, nil, true)
+				return okE and e or nil
+			end
+			local giver, finish = at(q.start), at(q["end"])
+			local accept = { t = "accept", quest = q.id, title = q.title, npc = giver and giver.npc, npcName = giver and giver.name }
+			if giver and giver.spawn then accept.map, accept.x, accept.y = giver.spawn.map, giver.spawn.x, giver.spawn.y end
+			local turnin = { t = "turnin", quest = q.id, title = q.title, npc = finish and finish.npc, npcName = finish and finish.name }
+			if finish and finish.spawn then turnin.map, turnin.x, turnin.y = finish.spawn.map, finish.spawn.x, finish.spawn.y end
+			steps[#steps + 1] = { title = q.title or "Quest", bpFallback = true,
+				goals = { accept, { t = "complete", quest = q.id, title = q.title }, turnin } }
+		end
+	end
+	return #steps > 0 and steps or nil
+end
+BP.BasicQuestSteps = basicQuestSteps
+
 local function buildSteps(list)
 	local PS = Polestar
 	local segments, failed = {}, {}
@@ -252,6 +291,10 @@ local function buildSteps(list)
 			p.curated = title
 		elseif row then
 			def, why = BP.GuideDef(p.id, row)
+			if not (def and def.steps and #def.steps > 0) and row.type == "quest" and row.src and row.src.quest then
+				local basic = basicQuestSteps(row.src.quest)
+				if basic then def, p.basic = { steps = basic }, true end
+			end
 		else
 			why = "source gone"
 		end
@@ -375,8 +418,29 @@ function BP.BuildRoute(plan)
 	-- rebuilt in place). Never Engine.SetGuide: that replaces the active tab,
 	-- the leveling route.
 	local gid, why
+	local function open()
+		if PS.Lookup.Guide then return PS.Lookup.Guide("bispath", 1) end
+	end
 	if PS.Lookup.Guide then
-		gid, why = PS.Lookup.Guide("bispath", 1)
+		gid, why = open()
+		-- Polestar refuses a whole guide for one step it won't take: try again
+		-- without the basic steps, and say which picks they were for.
+		if not gid and why ~= "tabs" then
+			local kept, droppedFor = {}, {}
+			for _, st in ipairs(current.steps) do
+				if st.bpFallback then droppedFor[st.note or "?"] = true else kept[#kept + 1] = st end
+			end
+			if #kept < #current.steps and #kept > 0 then
+				current.steps = kept
+				BP.Settings().route.steps = BP.DataCopy(kept)
+				gid, why = open()
+				if gid then
+					local names = {}
+					for note in pairs(droppedFor) do names[#names + 1] = (note:match("For: ([^%(]+)") or note):gsub("%s+$", "") end
+					BP.Print("Polestar would not take the basic steps for: " .. table.concat(names, ", ") .. ". Use their Details instead.")
+				end
+			end
+		end
 	else
 		local guide
 		guide, why = PS.Lookup.BuildGuide("bispath", 1)

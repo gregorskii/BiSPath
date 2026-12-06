@@ -8,11 +8,19 @@ All notable changes to BiS Path. The format follows
 
 ### Added
 
+- Picks Polestar can't build a guide for get basic steps in the route (each stage's pick-up and
+  hand-in), and their row says "basic steps"; if Polestar refuses them, the route is kept without
+  them and chat names the picks.
 - Resizable windows: the main window, the details panel and the tracker, from a grip in the corner;
   sizes are remembered, and *Reset window position* restores them.
 - The tracker: a small Polestar-style window with the pick you're after, what to do now, *Take me
   there*, and the next picks ticked off as you get them; collapses to one bar, remembers where you
   put it; "Got <item> · N picks left" in chat. `/bpath tracker` or the menu shows and hides it.
+
+### Fixed
+
+- A named mob with one or two spawn points counts its respawn for every kill: farming a 4% drop
+  from Ongeku is hours, not 11 minutes.
 
 ## [0.1.0-alpha] - 2026-12-05
 

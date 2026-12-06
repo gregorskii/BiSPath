@@ -218,6 +218,7 @@ end
 -- BoEs sit far below it; Polestar would also assume 50% for a chest and 10%
 -- for a mob when it knows no chance, which makes them look like minutes.
 local MIN_CHANCE = 1
+local RESPAWN_SECONDS = 300 -- a named mob's respawn, about five minutes
 BP.MIN_CHANCE = MIN_CHANCE
 
 local OK_WHY = { level = true, profession = true, reputation = true, skill = true }
@@ -379,6 +380,13 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 			local perKill = (row.effort or 0) * chance / 100
 			local C = codex()
 			local npc = C and C.Npc(src.npc)
+			-- A mob with one or two spawn points (Ongeku): every kill waits for it to
+			-- come back. Polestar counts a respawn only for rares.
+			local spawns = npc and type(npc.spawns) == "table" and #npc.spawns or 0
+			if spawns > 0 and spawns <= 2 and perKill < RESPAWN_SECONDS then
+				extra = extra + (100 / chance) * (RESPAWN_SECONDS - perKill)
+				perKill = RESPAWN_SECONDS
+			end
 			bundle = { key = "n:" .. src.npc, name = npc and npc.name or row.label, runSec = perKill, p = chance / 100, base = 0, kills = true }
 		end
 	elseif (row.type == "vendor" or row.type == "rep") and RAID_REP[repFaction(row, itemId)] then
@@ -393,7 +401,8 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		kind = sourceKind(row)
 	end
 	if not kind then return nil end
-	return { kind = kind, seconds = (row.effort or 0) + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds }
+	return { kind = kind, seconds = (row.effort or 0) + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds,
+		noGuide = (row.guideable == false) or nil }
 end
 
 -- Gold a source costs, in copper: a vendor's price (the Codex's), a craft's
@@ -1138,7 +1147,7 @@ end
 
 local function srcData(j)
 	if not j then return nil end
-	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank,
+	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, noGuide = j.noGuide,
 		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds) }
 end
 
