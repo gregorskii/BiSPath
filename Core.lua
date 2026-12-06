@@ -154,17 +154,18 @@ BP.INV_GROUP = {
 	[1] = "head", [2] = "neck", [3] = "shoulder", [16] = "back", [5] = "chest", [20] = "chest",
 	[9] = "wrist", [10] = "hands", [6] = "waist", [7] = "legs", [8] = "feet",
 	[11] = "finger", [12] = "trinket",
-	[17] = "w2h", [13] = "w1h", [21] = "w1h", [22] = "woh", [14] = "shield", [23] = "held",
+	[17] = "w2h", [13] = "w1h", [21] = "wmh", [22] = "woh", [14] = "shield", [23] = "held",
 	[15] = "ranged", [26] = "ranged", [25] = "ranged", [28] = "ranged",
 }
 
 -- Which scan groups fill the weapon slots, by Forever Leveling BiS's weapon setup.
 BP.SETUP_GROUPS = {
 	twohand = { mainhand = { "w2h" } },
-	dualwield = { mainhand = { "w1h" }, offhand = { "w1h", "woh" } },
-	shield = { mainhand = { "w1h" }, offhand = { "shield" } },
-	held = { mainhand = { "w1h" }, offhand = { "held" } },
-	onehand = { mainhand = { "w1h" } },
+	-- "wmh": main-hand-only one-handers, never in the off hand.
+	dualwield = { mainhand = { "w1h", "wmh" }, offhand = { "w1h", "woh" } },
+	shield = { mainhand = { "w1h", "wmh" }, offhand = { "shield" } },
+	held = { mainhand = { "w1h", "wmh" }, offhand = { "held" } },
+	onehand = { mainhand = { "w1h", "wmh" } },
 }
 
 ---------------------------------------------------------------------------

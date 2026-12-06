@@ -18,17 +18,23 @@ Polestar route to collect them, and a shopping list for the trip.
 - **Your spec, or Hybrid:** plan for Holy, Shadow or any spec line you set up in Forever Leveling
   BiS, or Hybrid for the piece that is best across all of them.
 - **Gain per hour and "Tonight":** the best use of 1, 2 or 4 hours.
+- **Order your way:** best value (gain per hour), fastest first, or biggest gain first.
 - **Bundled runs:** items from one dungeon or mob share their runs.
 - **One Polestar route** in its own tab, in value order, without repeated quests.
 - **Details and directions:** quest chain progress, the next quest giver, drop chances, vendors,
   and *Take me there* with Polestar's arrow.
+- **Reputation handled:** a quest chain that needs a standing first gets the climb counted and a
+  reputation step, with Polestar's reputation guide.
+- **Tracker:** a small on-screen window with the gear you're after, what to do now, and the next
+  picks; collapses to one bar.
 - **Shopping list:** Auction House, vendors and what drops along the way, ticked off from your
   bags, bank and mail, with Polestar's prices and Auctionator support.
 - **Your faction only**, your wish lists first, your blacklist respected.
 
 ## Commands
 
-`/bpath` opens the window, `/bpath go` optimizes, `/bpath list` opens the shopping list.
+`/bpath` opens the window, `/bpath go` optimizes, `/bpath list` opens the shopping list,
+`/bpath tracker` shows or hides the tracker.
 
 ## Source and issues
 

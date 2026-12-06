@@ -179,6 +179,29 @@ for i, e in ipairs(before.slots) do
 	assert((e.pick and e.pick.id) == (r.pick and r.pick.id), "same pick in slot " .. e.slot.key)
 	assert(r.slot.key == e.slot.key, "same slot")
 end
+-- A real round trip: the saved plan as plain data, restored twice. Every pick keeps
+-- its source (allowed or not), and restoring does not change what is saved.
+local disk = BP.DataCopy(BP.Settings().plan)
+BP.Settings().plan = BP.DataCopy(disk)
+for _ = 1, 2 do
+	local r = BP.RestorePlan()
+	for i, e in ipairs(before.slots) do
+		local rp = r.slots[i].pick
+		if e.pick and e.src then assert(rp.anySrc, "a restored pick keeps its source: " .. e.slot.key) end
+		if e.pick then assert((rp.src ~= nil) == (e.pick.src ~= nil), "allowed stays allowed: " .. e.slot.key) end
+	end
+end
+for i, d in ipairs(disk.slots) do
+	assert((d.pick and d.pick.src ~= nil) == (BP.Settings().plan.slots[i].pick and BP.Settings().plan.slots[i].pick.src ~= nil),
+		"restoring leaves the saved plan as it was")
+end
+-- A run that fails keeps the plan you had.
+local had, api, err = BP.LastPlan, ForeverLevelingBiS_API, nil
+ForeverLevelingBiS_API = nil
+BP.Optimize(function() end, function(_, e) err = e end)
+for _, f in ipairs(frames) do local u = f._scripts.OnUpdate; if u then u(f, 0.016) end end
+ForeverLevelingBiS_API = api
+assert(err and BP.LastPlan == had, "a failed run keeps the plan")
 -- The route is saved with its steps, and the planner gives them back.
 BP.BuildRoute(before)
 assert(BP.Settings().route and #BP.Settings().route.steps > 0, "the route's steps are saved")

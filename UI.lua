@@ -351,7 +351,7 @@ local function makeRow(parent, i)
 			GameTooltip:AddLine(string.format("Bundled with %d more from %s: %s together (%s one by one)",
 				#b.members - 1, b.name or "the same place", BP.EffortText(b.seconds), BP.EffortText(b.alone)), BP.Color("npc"))
 		end
-		if not e.pick.src then GameTooltip:AddLine("No source fits your content and effort: shown for reference.", BP.Color("warning")) end
+		if not e.pick.src and e.why ~= "bundled" then GameTooltip:AddLine("No source fits your content and effort: shown for reference.", BP.Color("warning")) end
 		GameTooltip:AddLine("Click: details and directions  ·  Right-click: pin, skip, or pick another", 0.6, 0.6, 0.6)
 		GameTooltip:Show()
 	end)
@@ -385,7 +385,7 @@ local function fillRow(r, e)
 	end
 	local id = e.pick.id
 	r.icon:SetTexture(itemIcon(id))
-	r.icon:SetDesaturated(e.pick.src == nil)
+	r.icon:SetDesaturated(e.pick.src == nil and e.why ~= "bundled")
 	r.name:SetText(itemName(id))
 	r.name:SetTextColor(itemColor(id))
 	local extra = ""
@@ -1206,8 +1206,14 @@ function BP.RunOptimize()
 		if p then plan = p end
 		-- A route already built follows the new plan (Polestar would show the old one).
 		if p and BP.Settings().route then
-			local ok, id = pcall(BP.BuildRoute, p)
-			if ok and id then BP.Print("Route rebuilt for the new plan.") end
+			local ok, id, why = pcall(BP.BuildRoute, p)
+			if ok and id then
+				BP.Print("Route rebuilt for the new plan.")
+			elseif ok and why == "Polestar could not build a guide for any pick." then
+				-- Nothing in the new plan to route: the old route would mislead.
+				BP.ClearRoute()
+				BP.Print("The new plan has nothing to route, so the old route was closed.")
+			end
 		end
 		Refresh()
 	end)

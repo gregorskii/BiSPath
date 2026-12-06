@@ -356,11 +356,13 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		-- Every quest of the chain counted, not ten minutes for each earlier one.
 		local chain, reps = 0, nil
 		if src.quest then chain, reps = chainSeconds(src.quest) end
-		if chain > (row.effort or 0) then extra = extra + (chain - (row.effort or 0)) end
+		local runSec = extra
+		local errands = chain > (row.effort or 0) and (chain - (row.effort or 0)) or 0
+		extra = extra + errands
 		repNeeds = reps
-		if where and extra > 0 then
-			-- The quest's dungeon run is shared; its own errands are not.
-			bundle = { key = "i:" .. tostring(where.key), name = where.name, runSec = extra, p = 1, base = row.effort or 0 }
+		if where and runSec > 0 then
+			-- The quest's dungeon run is shared; its own errands (the chain) are not.
+			bundle = { key = "i:" .. tostring(where.key), name = where.name, runSec = runSec, p = 1, base = (row.effort or 0) + errands }
 		end
 	elseif row.type == "drop" then
 		local k, inst
@@ -513,7 +515,12 @@ end
 -- Session caches (cleared when FLBiS's answers or the level change)
 ---------------------------------------------------------------------------
 
-local cache = { scores = {}, rows = {}, scan = nil, ids = nil }
+local cache = { scores = {}, rows = {}, scan = nil, ids = nil, estimates = {} }
+-- Estimated scores stand for one run only.
+local function dropEstimates()
+	for k in pairs(cache.estimates) do cache.scores[k] = nil end
+	cache.estimates = {}
+end
 local function clearAnswers() cache.scores = {}; cache.rows = {}; cache.scan = nil end
 BP.On("LOGIN", function()
 	local FLB = BP.FLB()
@@ -588,6 +595,7 @@ local function tick()
 end
 
 local function run(progress)
+	dropEstimates()
 	local s = BP.Settings()
 	local FLB = BP.FLB()
 	local PS = Polestar
@@ -770,7 +778,7 @@ local function run(progress)
 		if #waiting > 0 then
 			local ratios = {}
 			for _, x in ipairs(all) do
-				local sc = cache.scores[x.e.id .. (x.off and "o" or "") .. ":1"]
+				local sc = cache.scores[x.e.id .. (x.off and "o" or "") .. ":" .. tostring(lines[1].index or 1)]
 				local rec = x.e.rec or (scan.byId[x.e.id] and scan.byId[x.e.id].rec)
 				local r = rec and rough(rec, lines[1].weights)
 				if sc and sc > 0 and r and r > 0 then ratios[#ratios + 1] = sc / r end
@@ -780,7 +788,9 @@ local function run(progress)
 			for _, x in ipairs(waiting) do
 				for _, line in ipairs(lines) do
 					local rec = x.e.rec or (scan.byId[x.e.id] and scan.byId[x.e.id].rec)
-					cache.scores[x.e.id .. (x.off and "o" or "") .. ":" .. tostring(line.index or 1)] = rec and (rough(rec, line.weights) * k) or false
+					local key = x.e.id .. (x.off and "o" or "") .. ":" .. tostring(line.index or 1)
+					cache.scores[key] = rec and (rough(rec, line.weights) * k) or false
+					cache.estimates[key] = true -- asked again next run, once the item has loaded
 				end
 				x.e.estimated = true
 			end
@@ -923,8 +933,9 @@ local function run(progress)
 			-- Prefer higher item level (an option): among picks within 2% of the
 			-- best score, the one with the highest item level.
 			if pick and s.preferIlvl then
+				local floor = pick.score * 0.98
 				for _, c in ipairs(pool) do
-					if c ~= pick and c.src and free(c) and c.score >= pick.score * 0.98 and (c.ilvl or 0) > (pick.ilvl or 0) then
+					if c ~= pick and c.src and free(c) and c.score >= floor and (c.ilvl or 0) > (pick.ilvl or 0) then
 						pick, why = c, "ilvl"
 					end
 				end
@@ -1039,7 +1050,7 @@ local function run(progress)
 						if not (altSides[war] and altSides[war].side ~= keep) and not taken[alt.id] then
 							taken[en.pick.id] = nil
 							taken[alt.id] = true
-							en.pick, en.src, en.why = alt, alt.src, "best"
+							en.pick, en.src, en.why, en.added = alt, alt.src, "best", nil
 							en.pct = (en.ref or 0) > 0 and alt.score / en.ref or 1
 							gains(en, alt.id)
 							swapped = true
@@ -1048,7 +1059,7 @@ local function run(progress)
 					end
 					if not swapped then
 						taken[en.pick.id] = nil
-						en.pick, en.src, en.gain, en.gains, en.value = nil, nil, nil, nil, nil
+						en.pick, en.src, en.gain, en.gains, en.value, en.added = nil, nil, nil, nil, nil, nil
 					end
 					en.conflict = drop .. " vs " .. keep
 					count("picks swapped for a faction conflict")
@@ -1191,7 +1202,7 @@ function BP.SavePlan(plan)
 		out.slots[#out.slots + 1] = {
 			slot = e.slot.key, ref = e.ref, empty = e.empty, why = e.why, pct = e.pct, gain = e.gain, gains = BP.DataCopy(e.gains),
 			value = e.value, have = e.have, order = e.order, marginal = e.marginal, perHour = e.perHour, inSession = e.inSession,
-			overGold = e.overGold, added = e.added, pick = candData(e.pick), src = srcData(e.src), alts = alts,
+			overGold = e.overGold, added = e.added, conflict = e.conflict, pick = candData(e.pick), src = srcData(e.src), alts = alts,
 			bundle = e.bundle and e.bundle.key or nil,
 		}
 	end
@@ -1201,6 +1212,7 @@ function BP.SavePlan(plan)
 		out.bundles[#out.bundles + 1] = { key = b.key, name = b.name, kills = b.kills, seconds = b.seconds, alone = b.alone,
 			runs = b.runs, runsAlone = b.runsAlone, members = members }
 	end
+	out.conflicts = BP.DataCopy(plan.conflicts)
 	BP.Settings().plan = out
 end
 
@@ -1209,19 +1221,20 @@ function BP.RestorePlan()
 	if type(saved) ~= "table" or type(saved.slots) ~= "table" then return nil end
 	local slotByKey = {}
 	for _, sl in ipairs(BP.SLOTS) do slotByKey[sl.key] = sl end
-	local plan = { slots = {}, lines = saved.lines or {}, bundles = {}, restored = true, savedAt = saved.at }
+	local plan = { slots = {}, lines = saved.lines or {}, bundles = {}, restored = true, savedAt = saved.at,
+		conflicts = BP.DataCopy(saved.conflicts) }
 	for _, k in ipairs(PLAN_FIELDS) do plan[k] = saved[k] end
 	local bySlot = {}
 	for _, d in ipairs(saved.slots) do
 		local slot = slotByKey[d.slot]
 		if slot then
 			local e = {}
-			for k, v in pairs(d) do e[k] = v end
+			for k, v in pairs(BP.DataCopy(d)) do e[k] = v end
 			e.slot = slot
-			if d.pick then
-				e.pick = d.pick
-				e.pick.src = d.pick.allowed and d.pick.src or nil
-				e.pick.anySrc = d.pick.src
+			if e.pick then
+				local src = e.pick.src
+				e.pick.anySrc = src
+				e.pick.src = e.pick.allowed and src or nil
 			end
 			for _, a in ipairs(e.alts or {}) do a.src = a.allowed and a.src or nil end
 			e.bundle = nil
@@ -1268,10 +1281,13 @@ function BP.Optimize(onProgress, onDone)
 		elseif coroutine.status(co) == "dead" then
 			self:SetScript("OnUpdate", nil); worker = nil
 			logEnd(err)
-			if BP.ClearGuideDefs then BP.ClearGuideDefs() end
-			if BP.ClearChecklist then BP.ClearChecklist() end
-			BP.LastPlan = plan
-			if plan then pcall(BP.SavePlan, plan) end
+			-- A run that failed keeps the plan you had.
+			if plan then
+				if BP.ClearGuideDefs then BP.ClearGuideDefs() end
+				if BP.ClearChecklist then BP.ClearChecklist() end
+				BP.LastPlan = plan
+				pcall(BP.SavePlan, plan)
+			end
 			onDone(plan, err)
 			if plan then BP.Fire("PLAN") end
 		end

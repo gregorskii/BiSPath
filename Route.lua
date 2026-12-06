@@ -412,6 +412,7 @@ function BP.BuildRoute(plan)
 
 	local title = string.format("BiS Path · level %d · %s effort", plan.target, BP.EFFORT_LABEL[plan.effort] or plan.effort)
 	if plan.session then title = title .. string.format(" · %d h session", plan.session) end
+	local prevCurrent, prevSaved = current, BP.Settings().route
 	current = { title = title, steps = BP.DataCopy(steps) }
 	-- Saved whole: after a /reload the guide comes back from these steps,
 	-- exactly as built, without asking Polestar again.
@@ -453,6 +454,8 @@ function BP.BuildRoute(plan)
 		end
 	end
 	if not gid then
+		-- Refused: the route you had stays.
+		current, BP.Settings().route = prevCurrent, prevSaved
 		if why == "tabs" then return nil, "Polestar's guide window has no free tab: close one and press Build again." end
 		return nil, "Polestar refused the route: " .. tostring(why)
 	end

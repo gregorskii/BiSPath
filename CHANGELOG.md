@@ -6,6 +6,22 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.1-alpha] - 2026-12-05
+
+### Fixed
+
+- Main-hand-only weapons are no longer planned for the off hand.
+- A failed Optimize keeps the plan you had instead of emptying it.
+- After a reload, picks outside your budget keep their source in the details.
+- Items whose data was still loading are scored properly on the next Optimize, not kept as
+  estimates for the session; their estimate uses the spec you plan for.
+- Picks that ride along with shared runs no longer show as "no source fits".
+- A quest chain's own errands are no longer counted as shared dungeon runs.
+- Polestar refusing a new route keeps the route you had; a new plan with nothing to route closes
+  the old one.
+- "Prefer higher item level" stays within 2% of the best item.
+- Faction-conflict notes survive a reload; a swapped pick no longer keeps its old shared time.
+
 ## [0.2.0-alpha] - 2026-12-05
 
 ### Added

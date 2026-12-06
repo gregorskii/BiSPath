@@ -64,6 +64,16 @@ test("who can wear what", function()
 	assert(not BP.Usable({ inv = 1, class = 4, subclass = 1, allow = 128 }, "PRIEST", 50), "mage-only")
 end)
 
+test("main-hand-only weapons never go in the off hand", function()
+	assert(BP.INV_GROUP[21] == "wmh", "main hand only")
+	for name, g in pairs(BP.SETUP_GROUPS) do
+		for _, grp in ipairs(g.offhand or {}) do assert(grp ~= "wmh", name .. " off hand") end
+		local mh = false
+		for _, grp in ipairs(g.mainhand or {}) do if grp == "wmh" then mh = true end end
+		assert(mh or name == "twohand", name .. " main hand takes them")
+	end
+end)
+
 test("PvP rank time counts from the current rank", function()
 	near(BP.PvPSeconds(13) / 3600, 900, 1e-6, "rank 13 from none")
 	assert(BP.PvPSeconds(0) == 300, "nothing needed: the trip to the vendor")
