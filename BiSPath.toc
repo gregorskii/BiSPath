@@ -9,6 +9,7 @@
 ## IconTexture: Interface\AddOns\BiSPath\media\icon
 ## AddonCompartmentFunc: BiSPath_OnCompartmentClick
 ## X-License: GPL-3.0-only
+## X-Curse-Project-ID: 1854889
 ## X-Website: https://github.com/gregorskii/BiSPath
 ## Category: Polestar
 

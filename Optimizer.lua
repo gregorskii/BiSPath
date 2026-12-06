@@ -788,9 +788,9 @@ local function run(progress)
 			for _, x in ipairs(waiting) do
 				for _, line in ipairs(lines) do
 					local rec = x.e.rec or (scan.byId[x.e.id] and scan.byId[x.e.id].rec)
-					local key = x.e.id .. (x.off and "o" or "") .. ":" .. tostring(line.index or 1)
-					cache.scores[key] = rec and (rough(rec, line.weights) * k) or false
-					cache.estimates[key] = true -- asked again next run, once the item has loaded
+					local sk = x.e.id .. (x.off and "o" or "") .. ":" .. tostring(line.index or 1)
+					cache.scores[sk] = rec and (rough(rec, line.weights) * k) or false
+					cache.estimates[sk] = true -- asked again next run, once the item has loaded
 				end
 				x.e.estimated = true
 			end

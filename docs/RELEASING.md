@@ -19,5 +19,5 @@
 ## Later: automatic CurseForge uploads
 
 Once CurseForge's upload API is confirmed to accept the Forever game version, add a
-`CF_API_KEY` repository secret and an upload step to `release.yml`, and set `## X-Curse-Project-ID`
-in `BiSPath.toc`.
+`CF_API_KEY` repository secret and an upload step to `release.yml` (the project ID, 1854889, is in
+`BiSPath.toc` as `## X-Curse-Project-ID`).

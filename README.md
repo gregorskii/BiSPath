@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/gregorskii/BiSPath/actions/workflows/ci.yml"><img src="https://github.com/gregorskii/BiSPath/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://www.curseforge.com/wow/addons/bispath"><img src="https://img.shields.io/badge/CurseForge-BiS%20Path-f16436" alt="CurseForge"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0"></a>
   <a href="https://claude.com/claude-code"><img src="https://img.shields.io/badge/built%20with-Claude%20Code-d97757" alt="Built with Claude Code"></a>
 </p>
@@ -108,10 +109,13 @@ bundled runs, the merged route and the shopping list.
 
 ## Install
 
-Install [Polestar](https://github.com/fitzforge/polestar) and
-[Forever Leveling BiS](https://www.curseforge.com/wow/addons/forever-leveling-bis) (CurseForge) first. Then one of these:
+**From CurseForge** (recommended): install [BiS Path on CurseForge](https://www.curseforge.com/wow/addons/bispath) with the CurseForge
+app; it brings Polestar and Forever Leveling BiS along as required dependencies.
 
-**From a release** (recommended): download `BiSPath-<version>.zip` from
+Or by hand: install [Polestar](https://www.curseforge.com/wow/addons/polestar) and
+[Forever Leveling BiS](https://www.curseforge.com/wow/addons/forever-leveling-bis) (both on CurseForge) first. Then one of these:
+
+**From a release**: download `BiSPath-<version>.zip` from
 [Releases](https://github.com/gregorskii/BiSPath/releases) (the first is the **0.1.0 alpha**) and
 unzip it into `World of Warcraft/_forever_/Interface/AddOns/`. You get a `BiSPath` folder there with
 only the add-on's files.
