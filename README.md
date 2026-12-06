@@ -138,6 +138,10 @@ BiS's own command.)
 The **menu button** (☰) at the top right of the window, next to the close button, has the same
 resets, plus clearing the caches and the last run's log. Right-clicking the header opens it too.
 
+The window keeps the everyday choices in view (target level and spec, effort, what you like to do)
+and folds the rest under **More options** (time tonight, gold, preferences), with a one-line summary
+of what is set. **Optimize** plans; **Clear plan** starts over.
+
 Hover a pick for the item and why it was chosen, click it for details and directions, right-click
 it to pin, skip or pick another. **Build Polestar route** opens the plan in Polestar.
 

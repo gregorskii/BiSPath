@@ -34,6 +34,9 @@ All notable changes to BiS Path. The format follows
   menu button (top right) or a right-click on its header.
 - Screenshots in the README and the guide.
 
+- A cleaner window: the everyday choices in view, the rest under **More options** with a summary of
+  what is set; **Clear plan** next to **Optimize**.
+
 ### Fixed
 
 - The status line named `/bis log`; it is `/bpath log`.

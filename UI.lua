@@ -5,7 +5,7 @@
 local _, ns = ...
 local BP = ns.BP
 
-local W, H = 660, 720
+local W, H = 680, 720
 local PAD = 16
 local ROW_H = 40
 
@@ -1071,9 +1071,27 @@ local function syncControls()
 	controls.effortHint:SetText(hours == math.huge and "anything, however long" or ("up to ~" .. hours .. " h per item"))
 	for _, c in ipairs(BP.CONTENT) do controls.content[c.key]:SetOn(s.content[c.key]) end
 	controls.wish:SetOn(s.useWishLists)
+	controls.hide:SetOn(s.hideHave)
 	for h, b in pairs(controls.session) do b:SetOn((s.session or 0) == h) end
 	for g, b in pairs(controls.gold) do b:SetOn((s.goldBudget == nil and g < 0) or s.goldBudget == g) end
 	controls.ilvl:SetOn(s.preferIlvl and true or false)
+	-- More options: shown or folded, with what is set while folded.
+	local open = s.showMore and true or false
+	for _, w in ipairs(controls.advanced) do w:SetShown(open) end
+	controls.card:SetHeight(open and 234 or 158)
+	controls.more.label:SetText(open and "Fewer options" or "More options")
+	controls.more:SetWidth(controls.more.label:GetStringWidth() + 6)
+	if open then
+		controls.moreSummary:SetText("")
+	else
+		local bits = {}
+		bits[#bits + 1] = "Tonight: " .. (s.session and (s.session .. " h") or "any")
+		bits[#bits + 1] = "Gold: " .. ((s.goldBudget == 0 and "none") or (s.goldBudget and (s.goldBudget .. "g")) or "any")
+		if s.useWishLists then bits[#bits + 1] = "wish lists" end
+		if s.hideHave then bits[#bits + 1] = "only upgrades" end
+		if s.preferIlvl then bits[#bits + 1] = "item level" end
+		controls.moreSummary:SetText(table.concat(bits, "  ·  "))
+	end
 	-- The spec pills follow the player's FLBiS spec lines.
 	local specLines = BP.SpecLines()
 	if #specLines == 0 then specLines = { { index = 1, label = "Main" } } end
@@ -1098,7 +1116,6 @@ local function syncControls()
 	controls.specHybrid:ClearAllPoints()
 	controls.specHybrid:SetPoint("LEFT", prevPill, "RIGHT", 6, 0)
 	controls.specHybrid:SetOn(s.specMode == "both")
-	controls.hide:SetOn(s.hideHave)
 	frame.subtitle:SetText(subtitle())
 	local n = 0
 	for _ in pairs(s.skips) do n = n + 1 end
@@ -1328,6 +1345,12 @@ local function build()
 	controls.now:SetPoint("LEFT", plus, "RIGHT", 12, 0)
 	controls.prebis = pill(card, "Pre-BiS 60", function() s.target = 60; syncControls() end)
 	controls.prebis:SetPoint("LEFT", controls.now, "RIGHT", 6, 0)
+	local c6 = caption(card, "Spec")
+	c6:SetPoint("LEFT", controls.prebis, "RIGHT", 18, 0)
+	-- One pill per FLBiS spec line (Holy, Shadow, ...), then Hybrid: built in syncControls.
+	controls.specAnchor = c6
+	controls.specPills = {}
+	controls.specHybrid = pill(card, "Hybrid", function() s.specMode = "both"; syncControls() end, 60)
 
 	local c2 = caption(card, "Effort")
 	c2:SetPoint("TOPLEFT", LABEL_X, -56)
@@ -1371,37 +1394,47 @@ local function build()
 		tt:AddLine("Gear you already have the rank for costs only the trip to the vendor. Higher ranks are counted from where you stand: ranks 1-5 take days, 6-9 weeks, 10-14 months.", 0.7, 0.7, 0.7, true)
 	end
 
-	local c4 = caption(card, "Help it pick")
-	c4:SetPoint("TOPLEFT", LABEL_X, -132)
-	controls.wish = pill(card, "Use FLBiS wish lists", function() s.useWishLists = not s.useWishLists; syncControls() end)
-	controls.wish:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -136)
-	controls.hide = pill(card, "Only show upgrades", function() s.hideHave = not s.hideHave; Refresh() end)
-	controls.hide:SetPoint("LEFT", controls.wish, "RIGHT", 6, 0)
+	-- More options: a toggle, and a line saying what is set while they are folded.
+	controls.more = CreateFrame("Button", nil, card)
+	controls.more:SetHeight(22)
+	controls.more:SetPoint("LEFT", card, "TOPLEFT", LABEL_X - 2, -136)
+	controls.more.label = text(controls.more, "label", "accent")
+	controls.more.label:SetPoint("LEFT", 2, 0)
+	controls.more:SetScript("OnClick", function() s.showMore = not s.showMore; syncControls() end)
+	controls.moreSummary = text(card, "small", "textMuted")
+	controls.moreSummary:SetPoint("LEFT", controls.more, "RIGHT", 12, 0)
+	controls.advanced = {}
 
-	local c5 = caption(card, "Tonight")
+	local c4 = caption(card, "Preferences")
+	c4:SetPoint("TOPLEFT", LABEL_X, -208)
+	controls.wish = pill(card, "Use FLBiS wish lists", function() s.useWishLists = not s.useWishLists; syncControls() end)
+	controls.wish:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -212)
+	controls.hide = pill(card, "Only show upgrades", function() s.hideHave = not s.hideHave; syncControls(); Refresh() end)
+	controls.hide:SetPoint("LEFT", controls.wish, "RIGHT", 6, 0)
+	for _, w in ipairs({ c4, controls.wish, controls.hide }) do controls.advanced[#controls.advanced + 1] = w end
+
+	local c5 = caption(card, "Time tonight")
 	c5:SetPoint("TOPLEFT", LABEL_X, -170)
+	controls.advanced[#controls.advanced + 1] = c5
 	controls.session = {}
 	prev = nil
 	for _, h in ipairs({ 0, 1, 2, 4 }) do
 		local b = pill(card, h == 0 and "Any" or (h .. " h"), function() s.session = (h > 0) and h or nil; syncControls() end, h == 0 and 44 or 40)
 		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -174) end
 		controls.session[h] = b
+		controls.advanced[#controls.advanced + 1] = b
 		prev = b
 	end
-	local c6 = caption(card, "Specs")
-	c6:SetPoint("LEFT", prev, "RIGHT", 22, 0)
-	-- One pill per FLBiS spec line (Holy, Shadow, ...), then Hybrid: built in syncControls.
-	controls.specAnchor = c6
-	controls.specPills = {}
-	controls.specHybrid = pill(card, "Hybrid", function() s.specMode = "both"; syncControls() end, 60)
 	local c7 = caption(card, "Gold")
-	c7:SetPoint("TOPLEFT", LABEL_X, -208)
+	c7:SetPoint("LEFT", prev, "RIGHT", 22, 0)
+	controls.advanced[#controls.advanced + 1] = c7
 	controls.gold = {}
-	prev = nil
+	prev = nil -- the first gold pill sits after the caption
 	for _, g in ipairs({ 0, 100, 300, -1 }) do
 		local label = (g == 0 and "None") or (g < 0 and "Any") or (g .. "g")
-		local b = pill(card, label, function() s.goldBudget = (g >= 0) and g or nil; syncControls() end, 52)
-		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -212) end
+		local b = pill(card, label, function() s.goldBudget = (g >= 0) and g or nil; syncControls() end, 50)
+		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", c7, "RIGHT", 10, 0) end
+		controls.advanced[#controls.advanced + 1] = b
 		b.tooltip = function(tt)
 			tt:AddLine("Gold to spend on the plan")
 			if g == 0 then tt:AddLine("Only sources that cost no gold: quests, drops, your own crafts with gathered materials.", 0.7, 0.7, 0.7, true)
@@ -1413,7 +1446,8 @@ local function build()
 	end
 
 	controls.ilvl = pill(card, "Prefer higher item level", function() s.preferIlvl = not s.preferIlvl; syncControls() end)
-	controls.ilvl:SetPoint("LEFT", prev, "RIGHT", 22, 0)
+	controls.ilvl:SetPoint("LEFT", controls.hide, "RIGHT", 6, 0)
+	controls.advanced[#controls.advanced + 1] = controls.ilvl
 	controls.ilvl.tooltip = function(tt)
 		tt:AddLine("Prefer higher item level")
 		tt:AddLine("Picks go by Forever Leveling BiS's score for your spec. With this on, when two items are within 2% of each other, the one with the higher item level wins (a little more armour, longer useful).", 0.7, 0.7, 0.7, true)
@@ -1432,6 +1466,15 @@ local function build()
 	controls.go = primary(card, "Optimize", function() BP.RunOptimize() end, 128)
 	controls.go:SetHeight(28)
 	controls.go:SetPoint("RIGHT", card, "TOPRIGHT", -14, -136)
+	controls.card = card
+	-- Start over, next to Optimize: the plan and its route cleared, settings kept.
+	controls.clear = pill(card, "Clear plan", function() BP.ClearPlan() end, 96)
+	controls.clear:SetHeight(28)
+	controls.clear:SetPoint("RIGHT", controls.go, "LEFT", -8, 0)
+	controls.clear.tooltip = function(tt)
+		tt:AddLine("Clear plan")
+		tt:AddLine("Removes the current plan and its Polestar route. Your settings stay. The menu (top right) resets the window or everything.", 0.7, 0.7, 0.7, true)
+	end
 	controls.bar = CreateFrame("Frame", nil, card)
 	controls.bar:SetPoint("BOTTOMLEFT", card, "BOTTOMLEFT", 1, 1)
 	controls.bar:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", -1, 1)
@@ -1452,10 +1495,9 @@ local function build()
 	rs:SetScript("OnClick", function() wipe(s.skips); BP.RunOptimize() end)
 
 	-- Results list.
-	local listTop = -(PAD + 234 + 28)
 	local listHead = CreateFrame("Frame", nil, p)
-	listHead:SetPoint("TOPLEFT", PAD, listTop)
-	listHead:SetPoint("TOPRIGHT", -PAD, listTop)
+	listHead:SetPoint("TOPLEFT", card, "BOTTOMLEFT", 0, -28)
+	listHead:SetPoint("TOPRIGHT", card, "BOTTOMRIGHT", 0, -28)
 	listHead:SetHeight(20)
 	local h1 = caption(listHead, "Slot"); h1:SetPoint("LEFT", 10, 0)
 	local h2 = caption(listHead, "Pick"); h2:SetPoint("LEFT", 116, 0)
