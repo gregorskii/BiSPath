@@ -465,7 +465,7 @@ do
 	C_Map.GetBestMapForUnit = function() return 1434 end
 	UnitLevel = function() return 51 end
 	BP.Zone.OnLevel(51)
-	assert(said[#said]:find("Level 51 opened 1 upgrade quest", 1, true) and said[#said]:find("Soon quest", 1, true), "level up: " .. tostring(said[#said]))
+	assert(said[#said]:find("Level 51: opened 1 upgrade quest", 1, true) and said[#said]:find("Soon quest", 1, true), "level up: " .. tostring(said[#said]))
 	-- Hints only: no item name in chat.
 	S.discoverHints = "hints"
 	assert(not BP.Zone.Short(ups[1], BP.Zone.Hints()):find("Item1001", 1, true), "hints hide the item")
@@ -782,4 +782,118 @@ do
 	A.Clear()
 end
 print("alts ok")
+-- Chat: All, Important or Off; the old on/off switch still counts.
+do
+	local said = {}
+	local oldPrint = BP.Print
+	BP.Print = function(m) said[#said + 1] = m end
+	S.chatLevel = nil; S.discoverChat = nil
+	assert(BP.Note("a") and BP.Note("b", true) and #said == 2, "All: everything")
+	S.chatLevel = "important"
+	assert(not BP.Note("c") and BP.Note("d", true) and #said == 3, "Important: only important notes")
+	S.chatLevel = "off"
+	assert(not BP.Note("e", true) and #said == 3, "Off: nothing")
+	S.chatLevel = nil; S.discoverChat = false
+	assert(BP.ChatLevel() == "off", "the old switch off reads as Off")
+	S.discoverChat = nil
+	BP.Print = oldPrint
+end
+print("chat levels ok")
+
+-- A new level is one line: the gear's progress with what it opened here.
+do
+	local said = {}
+	local oldPrint = BP.Print
+	BP.Print = function(m) said[#said + 1] = m end
+	BP.Zone.OnLevel(51, "gear +5% better than at level 50")
+	assert(#said == 1 and said[1]:find("Level 51: gear +5%", 1, true), "one line: " .. tostring(said[1]))
+	BP.Print = oldPrint
+end
+print("level line ok")
+
+-- Settings tab: every switch reads back what it was set to.
+do
+	BP.Toggle("settings")
+	for _, def in ipairs(BP.SETTINGS) do
+		if def.bind then
+			for _, c in ipairs(def.choices) do
+				def.bind[2](c[1])
+				assert(def.bind[1]() == c[1], def.label .. ": " .. tostring(c[1]))
+			end
+			def.bind[2](def.choices[1][1]) -- back to the first (the default)
+		end
+	end
+	assert(S.zoneUpgrades == nil and S.chatLevel == nil and S.trackerCombat == nil, "defaults are stored as nothing")
+	BP.Toggle("plan")
+end
+print("settings ok")
+
+-- Tracker: sections fold; a zone row opens in place; it scrolls past its height.
+do
+	ENV.drive(BP)
+	BP.Tracker.Show()
+	local t = BP.Account().tracker
+	local function visible() local n = 0 for _, r in ipairs(BiSPathTracker.rows) do if r:IsShown() then n = n + 1 end end return n end
+	t.fold = nil; BP.Tracker.Refresh()
+	assert(visible() > 0, "NEXT open: its rows")
+	t.fold = { next = true }; BP.Tracker.Refresh()
+	assert(visible() == 0 and BiSPathTracker.listHead:IsShown(), "NEXT folded: the heading, no rows")
+	t.fold = nil
+	-- A zone row opens in place, with the item's link.
+	local P = Polestar
+	local oldQ, oldN, oldDB, oldMap = P.Codex.Quest, P.Codex.Npc, P.QuestDB, C_Map.GetBestMapForUnit
+	P.Codex.Quest = function(id) if id == 9001 then return { id = 9001, title = "Zone quest", rewards = { 1004 }, start = { npc = { 9101 } } } end return oldQ(id) end
+	P.Codex.Npc = function(id) if id == 9101 then return { name = "Giver", spawns = { { map = 1434, x = 30, y = 40 } } } end return oldN(id) end
+	P.QuestDB = { GetAvailableQuests = function() return { 9001 } end }
+	C_Map.GetBestMapForUnit = function() return 1434 end
+	S.minUpgrade = 0
+	local keepPlan = BP.LastPlan
+	BP.LastPlan = nil -- the zone list shows with no plan too (and none of its items is a pick)
+	BP.Zone.Clear(); BP.Tracker.Refresh()
+	local zr = BiSPathTracker.zrows and BiSPathTracker.zrows[1]
+	assert(zr and zr:IsShown(), "the zone's upgrade row")
+	zr._scripts.OnClick(zr)
+	assert(t.zopen == "q:" .. zr.up.item and BiSPathTracker.zLink:IsShown() and BiSPathTracker.zArrow:IsShown(), "opened: its guide and link buttons")
+	assert(BP.Tracker.ZoneGuide(zr.up), "Guide in new tab: Polestar's guide for the item, in a tab of its own")
+	zr._scripts.OnClick(zr)
+	assert(t.zopen == nil, "clicked again: closed")
+	t.fold = { zone = true }; BP.Tracker.Refresh()
+	assert(not (zr and zr:IsShown()), "the zone folded: no rows")
+	t.fold = nil
+	P.Codex.Quest, P.Codex.Npc, P.QuestDB, C_Map.GetBestMapForUnit = oldQ, oldN, oldDB, oldMap
+	BP.LastPlan = keepPlan
+	BP.Zone.Clear()
+	-- Every pick listed: taller than it may grow, so it scrolls.
+	t.allNext = true; BP.Tracker.ListMax = 1
+	BP.Tracker.Refresh()
+	assert(BiSPathTracker._h <= 28 + BP.Tracker.MaxBody(), "no taller than its limit: " .. tostring(BiSPathTracker._h))
+	t.allNext = nil; BP.Tracker.ListMax = nil
+end
+print("tracker fold ok")
+
+-- In combat: fade or hide as Settings says, back after; time still counts.
+do
+	BP.Tracker.Show()
+	S.trackerCombat = "fade"; BP.Tracker._inCombat = true; BP.Tracker.ApplyCombat()
+	assert(BiSPathTracker:GetAlpha() < 1 and BiSPathTracker:IsShown(), "faded")
+	S.trackerCombat = "hide"; BP.Tracker.ApplyCombat()
+	assert(not BiSPathTracker:IsShown() and BP.Tracker.Active(), "hidden for the fight, your time still counts")
+	BP.Tracker._inCombat = false; BP.Tracker.ApplyCombat()
+	assert(BiSPathTracker:IsShown() and BiSPathTracker:GetAlpha() == 1, "back after the fight")
+	S.trackerCombat = nil
+end
+print("combat ok")
+
+-- First run: no plan, the tracker offers Optimize.
+do
+	local oldPlan = BP.LastPlan
+	BP.LastPlan = nil
+	BP.Tracker.Refresh()
+	assert(BiSPathTracker.start:IsShown() and BiSPathTracker.empty:GetText():find("effort", 1, true), "an Optimize button and a word on effort")
+	BP.LastPlan = oldPlan
+	BP.Tracker.Refresh()
+	assert(not BiSPathTracker.start:IsShown(), "with a plan, gone")
+	assert(type(BP.Tracker.GuideCurrent) == "function", "the key binding's Guide me")
+end
+print("first run ok")
 print("harness ok")

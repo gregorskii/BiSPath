@@ -185,8 +185,16 @@ BiS's own command.)
 | `/bpath reset pace` | Forget your timed picks (estimates go back to Polestar's) |
 | `/bpath reset cache` | Clear the caches |
 
-The **menu button** (☰) at the top right of the window, next to the close button, has the same
-resets, plus clearing the caches and the last run's log. Right-clicking the header opens it too.
+The **Settings** tab holds how BiS Path behaves around the plan: the tracker's lists, what it does
+in combat and raids (show, fade, hide), full detail or hints, tooltip and loot-roll lines, don't-sell
+warnings, and how much it says in chat (All, Important, Off). The **menu button** (☰) at the top
+right has the actions: Settings, the tracker, resets, caches and the last run's log. Right-clicking
+the header opens it too. **Key bindings** for the window, the tracker and Guide me are under Game
+Menu, Key Bindings, BiS Path.
+
+On the tracker, click a section heading (NEXT, In <zone>, your other characters) to fold it; click
+any row to open it in place. Past a set height it scrolls (mouse wheel) rather than growing down
+the screen.
 
 The window keeps the everyday choices in view (target level and spec, effort, what you like to do)
 and folds the rest under **More options** (time tonight, gold, preferences), with a one-line summary

@@ -468,6 +468,30 @@ function BP.Print(msg)
 	DEFAULT_CHAT_FRAME:AddMessage("|c" .. BP.Hex("accent") .. "BiS Path|r " .. tostring(msg))
 end
 
+-- How much BiS Path says in chat on its own (Settings, Chat): "all", only
+-- "important" notes (the plan changed, a last chance, don't sell), or "off".
+-- What you ask for (a slash command, a button) always answers.
+function BP.ChatLevel()
+	local s = BP.Settings()
+	if s.chatLevel then return s.chatLevel end
+	if s.discoverChat == false then return "off" end -- the old on/off switch
+	return "all"
+end
+
+-- A note BiS Path makes on its own: printed when the Chat setting lets it.
+function BP.Note(msg, important)
+	local lv = BP.ChatLevel()
+	if lv == "off" or (lv == "important" and not important) then return false end
+	BP.Print(msg)
+	return true
+end
+
+-- Key bindings (Bindings.xml): Game Menu, Key Bindings, BiS Path.
+BINDING_HEADER_BISPATH = "BiS Path"
+BINDING_NAME_BISPATH_TOGGLE = "Open or close BiS Path"
+BINDING_NAME_BISPATH_TRACKER = "Show or hide the tracker"
+BINDING_NAME_BISPATH_GUIDEME = "Guide me to the current pick"
+
 local listeners = {}
 function BP.On(name, fn) listeners[name] = listeners[name] or {}; table.insert(listeners[name], fn) end
 function BP.Fire(name, ...)

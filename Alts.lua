@@ -97,7 +97,7 @@ function A.Clear() cache = nil end
 
 -- At login: one line in chat when someone else holds an upgrade for you.
 local function announce()
-	if BP.Settings().discoverChat == false then return end
+	if BP.ChatLevel() ~= "all" then return end
 	local ups = A.Upgrades()
 	if #ups == 0 then return end
 	local bits = {}
@@ -107,7 +107,7 @@ local function announce()
 		bits[#bits + 1] = name .. " " .. BP.GainText({ gainPct = r.pct, newSlot = r.pct == nil, value = r.points }) .. " "
 			.. r.slot .. (r.atLevel and (" at " .. r.atLevel) or "") .. " (" .. r.owner .. "'s " .. r.where .. ")"
 	end
-	BP.Print("Your other characters hold " .. #ups .. (#ups == 1 and " upgrade" or " upgrades") .. " for you: "
+	BP.Note("Your other characters hold " .. #ups .. (#ups == 1 and " upgrade" or " upgrades") .. " for you: "
 		.. table.concat(bits, "; ") .. ". Mail " .. (#ups == 1 and "it" or "them") .. " over.")
 end
 A.Announce = announce

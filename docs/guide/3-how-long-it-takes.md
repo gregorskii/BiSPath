@@ -60,7 +60,7 @@ says how long they take. The only real timings are **yours**, so BiS Path keeps 
 
 *Example: you took 50 minutes for a group quest estimated at 25, and 45 for one estimated at 25:
 your pace for group quests is about x1.9, and the next group quest estimated at 30 minutes shows
-about 57.* Hover a pick to see the pace used. The menu's **Forget my pace** (or `/bpath reset pace`)
+about 57.* Hover a pick to see the pace used. The Settings tab's **Forget my pace** (or `/bpath reset pace`)
 starts over; resetting settings keeps it.
 
 ## Effort levels

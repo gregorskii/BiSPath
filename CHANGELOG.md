@@ -8,23 +8,34 @@ All notable changes to BiS Path. The format follows
 
 ### Added
 
+- A Settings tab: the tracker's lists, the tracker in combat and raids (Show, Fade, Hide), Full or
+  Hints, quest-giver and loot-roll lines, don't-sell warnings, chat, your pace, resets. Each with a
+  line saying what it does. The ☰ menu keeps only the actions.
+- Chat: All, Important (a changed plan, a last chance, reagents ready, don't sell) or Off. A new
+  level is one line: your gear's progress, the quests it opened here and the last chances.
+- Tracker: section headings (NEXT, In <zone>, your other characters) fold and remember it; every row
+  opens in place (zone and dungeon rows with Guide me, Polestar's guide for that item from that quest or boss in a new tab, and Link in chat); past a set
+  height it scrolls instead of growing down the screen. With no plan it offers Optimize.
+- Plan: picks left out (under Upgrade at least, or outdone) fold into one line at the foot.
+- Key bindings: open BiS Path, show the tracker, Guide me.
+
 - Dungeons: inside one, the tracker's section becomes "In <dungeon>" and lists what drops there
   that is an upgrade for you, boss by boss with the drop chance, your plan's picks first; a line in
   chat on the way in.
 - Loot rolls: a line over a Need/Greed roll when the item is one of your plan's picks or an upgrade
-  for you (by how much, and from what level). The menu turns it off.
+  for you (by how much, and from what level). Settings turns it off.
 - Last chance: a quest pick or zone upgrade whose quest goes grey within two levels says "grey at
   53" (after that Polestar and the zone list stop offering it); chat warns the level before.
 - Don't sell: a pick in your bags, or a reagent a craft pick needs, says so on its tooltip; opening
   a vendor names any you carry, and selling one asks to buy it back. Deleting one warns in chat.
-  The menu turns these off.
+  Settings turns these off.
 - Outdone picks: equip something better (a lucky drop) and the picks for that slot it outdoes
   leave the plan, with a line in chat; the plan marks them "Outdone".
 - Craft picks count their reagents on the tracker ("Runecloth 4/6"), and chat says when every
   reagent is in your bags.
 - Your other characters: their unbound gear (bags, and bank once opened) is written down; on
   another character of the same realm and faction, any upgrade among it is listed on the tracker
-  and in chat at login: mail it over. `/bpath alts`; the menu turns it off.
+  and in chat at login: mail it over. `/bpath alts`; Settings turns it off.
 - Gear progress: on each new level, chat says how much better your gear is than at the last (and
   how many plan picks you got). `/bpath progress` for the whole way.
 
@@ -53,7 +64,7 @@ All notable changes to BiS Path. The format follows
   one; Full or Hints on the tracker's zone heading, so the list nudges without spoiling.
 - Upgrades where you are: the tracker lists quests in your zone you can take now whose reward is an
   upgrade ("In <zone>", with or without a plan; click for the arrow to the quest giver), and quest
-  givers' tooltips name the upgrade they start. Both follow Upgrade at least; the menu turns each off.
+  givers' tooltips name the upgrade they start. Both follow Upgrade at least; Settings turns each off.
 - Effort sets the order and the least upgrade: Low is fastest first with +10% or more, Medium best
   value with +5% (the new default), High biggest gain with any upgrade. Both can still be changed
   under More options.

@@ -391,11 +391,11 @@ Z.Short = short
 function Z.Hints() return BP.Settings().discoverHints == "hints" end
 
 -- Entering a zone: a line in chat when it has upgrades for you. Leaving one
--- you spent a few minutes in: the ones you didn't take. Plain on/off:
--- Settings' discoverChat.
+-- you spent a few minutes in: the ones you didn't take. Notes of the "all"
+-- kind (Settings, Chat).
 local here = { map = nil, at = 0, ups = nil }
 local function onZone()
-	if BP.Settings().discoverChat == false then return end
+	if BP.ChatLevel() ~= "all" then return end
 	local map = playerMap()
 	if not map or map == here.map then return end
 	local now = GetTime and GetTime() or 0
@@ -409,7 +409,7 @@ local function onZone()
 		if #left > 0 then
 			local bits = {}
 			for _, r in ipairs(left) do bits[#bits + 1] = (Z.Hints() and "a quest" or (r.title or "a quest")) .. " (" .. short(r, true) .. ")" end
-			BP.Print("Left " .. Z.MapName(here.map) .. " with upgrades still there: " .. table.concat(bits, "; "))
+			BP.Note("Left " .. Z.MapName(here.map) .. " with upgrades still there: " .. table.concat(bits, "; "))
 		end
 	end
 	Z.Clear()
@@ -421,40 +421,39 @@ local function onZone()
 			if i > 2 then break end
 			bits[#bits + 1] = short(r, Z.Hints())
 		end
-		BP.Print(Z.MapName(map) .. ": " .. #ups .. (#ups == 1 and " upgrade" or " upgrades") .. " for you here  ·  " .. table.concat(bits, "; "))
+		BP.Note(Z.MapName(map) .. ": " .. #ups .. (#ups == 1 and " upgrade" or " upgrades") .. " for you here  ·  " .. table.concat(bits, "; "))
 	end
 end
 
--- A new level: upgrade quests it just opened in this zone.
-local function onLevel(newLevel)
-	if BP.Settings().discoverChat == false then return end
+-- A new level, in one line: how your gear came along (gear: Moments' part,
+-- or nil), the upgrade quests it just opened here, and the ones here that go
+-- grey at the next level (a last chance: an important note).
+local function onLevel(newLevel, gear)
 	Z.Clear()
-	local opened = {}
+	local hints = Z.Hints()
+	local opened, closing = {}, {}
 	for _, r in ipairs(Z.Upgrades()) do
 		if r.minLevel == newLevel then opened[#opened + 1] = r end
-	end
-	if #opened > 0 then
-		local bits = {}
-		for i, r in ipairs(opened) do
-			if i > 2 then break end
-			bits[#bits + 1] = (Z.Hints() and "" or ((r.title or "a quest") .. ": ")) .. short(r, Z.Hints())
-		end
-		BP.Print("Level " .. newLevel .. " opened " .. #opened .. (#opened == 1 and " upgrade quest" or " upgrade quests") .. " here: " .. table.concat(bits, "; "))
-	end
-	-- Last chance: upgrade quests here that go grey at your next level.
-	local closing = {}
-	for _, r in ipairs(Z.Upgrades()) do
 		if r.greyAt and r.greyAt == newLevel + 1 then closing[#closing + 1] = r end
 	end
-	if #closing > 0 then
+	local function list(rs)
 		local bits = {}
-		for i, r in ipairs(closing) do
+		for i, r in ipairs(rs) do
 			if i > 2 then break end
-			bits[#bits + 1] = (Z.Hints() and "" or ((r.title or "a quest") .. ": ")) .. short(r, Z.Hints())
+			bits[#bits + 1] = (hints and "" or ((r.title or "a quest") .. ": ")) .. short(r, hints)
 		end
-		BP.Print("|c" .. BP.Hex("warning") .. "Last chance|r here: " .. table.concat(bits, "; ")
-			.. ". At " .. (newLevel + 1) .. " " .. (#closing == 1 and "it goes" or "they go") .. " grey, and Polestar stops offering " .. (#closing == 1 and "it" or "them") .. ".")
+		return table.concat(bits, "; ")
 	end
+	local parts = {}
+	if gear then parts[#parts + 1] = gear end
+	if #opened > 0 then
+		parts[#parts + 1] = "opened " .. #opened .. (#opened == 1 and " upgrade quest" or " upgrade quests") .. " here: " .. list(opened)
+	end
+	if #closing > 0 then
+		parts[#parts + 1] = "|c" .. BP.Hex("warning") .. "last chance|r (grey at " .. (newLevel + 1) .. "): " .. list(closing)
+	end
+	if #parts == 0 then return end
+	BP.Note("Level " .. newLevel .. ": " .. table.concat(parts, "  ·  "), #closing > 0)
 end
 Z.OnZone, Z.OnLevel = onZone, onLevel
 
@@ -500,11 +499,11 @@ local ev = CreateFrame("Frame")
 for _, e in ipairs({ "ZONE_CHANGED_NEW_AREA", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "QUEST_TURNED_IN", "QUEST_ACCEPTED" }) do
 	pcall(ev.RegisterEvent, ev, e)
 end
-ev:SetScript("OnEvent", function(_, event, arg1)
+ev:SetScript("OnEvent", function(_, event)
 	Z.Clear()
 	-- After the client settles (the map and quest data follow the event).
-	if event == "ZONE_CHANGED_NEW_AREA" and C_Timer and C_Timer.After then C_Timer.After(3, onZone)
-	elseif event == "PLAYER_LEVEL_UP" and C_Timer and C_Timer.After then C_Timer.After(2, function() onLevel(tonumber(arg1) or UnitLevel("player")) end) end
+	-- (A new level's line is Moments', which adds the gear's progress.)
+	if event == "ZONE_CHANGED_NEW_AREA" and C_Timer and C_Timer.After then C_Timer.After(3, onZone) end
 end)
 BP.On("PLAN", function() Z.Clear() end)
 BP.On("LONGEVITY", function()

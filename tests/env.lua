@@ -23,6 +23,9 @@ local function mock(name)
 		if k == "GetLeft" then return function() return 1200 end end
 		if k == "GetTop" then return function() return 700 end end
 		if k == "GetVerticalScroll" then return function() return 0 end end
+		if k == "SetAlpha" then return function(self, v) self._alpha = v end end
+		if k == "GetAlpha" then return function(self) return self._alpha or 1 end end
+		if k == "SetHeight" then return function(self, v) self._h = v end end
 		if k == "GetEffectiveScale" then return function() return 1 end end
 		if k:match("^Create") then return function() return mock(k) end end
 		return function() return nil end

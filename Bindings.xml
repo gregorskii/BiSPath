@@ -1,0 +1,11 @@
+<Bindings>
+	<Binding name="BISPATH_TOGGLE" header="BISPATH">
+		BiSPath.Toggle()
+	</Binding>
+	<Binding name="BISPATH_TRACKER">
+		BiSPath.Tracker.Toggle()
+	</Binding>
+	<Binding name="BISPATH_GUIDEME">
+		BiSPath.Tracker.GuideCurrent()
+	</Binding>
+</Bindings>

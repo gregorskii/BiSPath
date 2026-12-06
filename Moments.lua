@@ -25,7 +25,6 @@ local function itemName(id)
 end
 local function idOf(link) return type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil end
 local function level() return UnitLevel("player") or 1 end
-local function chatOn() return BP.Settings().discoverChat ~= false end
 
 local LABEL = {
 	head = "Head", neck = "Neck", shoulder = "Shoulder", back = "Back", chest = "Chest", wrist = "Wrist",
@@ -119,7 +118,7 @@ function M.DungeonUpgrades(inst)
 					r = { item = id, pct = planned.gainPct, points = planned.value, slot = planned.slot and planned.slot.label or "" }
 				end
 				if r then
-					r.boss, r.chance, r.planned = boss.name, chanceOf(id, boss.npc), planned and true or nil
+					r.boss, r.bossNpc, r.chance, r.planned = boss.name, boss.npc, chanceOf(id, boss.npc), planned and true or nil
 					out[#out + 1] = r
 				end
 			end
@@ -153,7 +152,7 @@ local function onEnter()
 	if inst.key == lastInstance then return end
 	lastInstance = inst.key
 	if BP.Tracker and BP.Tracker.Refresh then BP.Tracker.Refresh() end
-	if not chatOn() then return end
+	if BP.ChatLevel() ~= "all" then return end
 	local ups = M.DungeonUpgrades(inst)
 	if #ups == 0 then return end
 	local planned, bits = 0, {}
@@ -164,7 +163,7 @@ local function onEnter()
 		local gain = BP.GainText({ gainPct = r.pct, newSlot = r.pct == nil, value = r.points })
 		bits[#bits + 1] = (hints and r.slot or itemName(r.item)) .. " " .. gain .. (r.boss and (" (" .. r.boss .. ")") or "")
 	end
-	BP.Print(inst.name .. ": " .. #ups .. (#ups == 1 and " upgrade drops" or " upgrades drop") .. " here"
+	BP.Note(inst.name .. ": " .. #ups .. (#ups == 1 and " upgrade drops" or " upgrades drop") .. " here"
 		.. (planned > 0 and (", " .. planned .. " on your plan") or "") .. "  ·  " .. table.concat(bits, "; "))
 end
 M.OnEnter = onEnter
@@ -237,7 +236,7 @@ local function onRoll(rollID)
 		-- The roll ends on its own (CANCEL_LOOT_ROLL); a minute at most.
 		if C_Timer and C_Timer.After then C_Timer.After(65, function() rolls[rollID] = nil; drawRolls() end) end
 	else
-		BP.Print((link or "") .. "  " .. text)
+		BP.Note((link or "") .. "  " .. text)
 	end
 end
 M.OnRoll = onRoll
@@ -314,8 +313,8 @@ local function onMerchant()
 	end
 	table.sort(names)
 	if #names > 0 then
-		BP.Print("|c" .. BP.Hex("warning") .. "Don't sell|r: " .. table.concat(names, ", ") .. " (your plan needs "
-			.. (#names == 1 and "it" or "them") .. ").")
+		BP.Note("|c" .. BP.Hex("warning") .. "Don't sell|r: " .. table.concat(names, ", ") .. " (your plan needs "
+			.. (#names == 1 and "it" or "them") .. ").", true)
 	end
 end
 
@@ -366,7 +365,7 @@ local function onDelete(name)
 	if BP.Settings().keepWarn == false or not name then return end
 	for id in pairs(M.Kept()) do
 		if itemName(id) == name and (bagCounts({ [id] = true })[id] or 0) > 0 then
-			BP.Print("|c" .. BP.Hex("danger") .. "Careful|r: " .. name .. " is one your plan needs.")
+			BP.Note("|c" .. BP.Hex("danger") .. "Careful|r: " .. name .. " is one your plan needs.", true)
 			return
 		end
 	end
@@ -411,9 +410,9 @@ function M.CheckDrift(invSlot)
 	if #dropped > 0 then
 		local names = {}
 		for _, e in ipairs(dropped) do names[#names + 1] = itemName(e.pick.id) .. " (" .. (e.slot.label or "") .. ")" end
-		BP.Print("You equipped " .. (worn and itemName(worn) or "something better") .. ": "
+		BP.Note("You equipped " .. (worn and itemName(worn) or "something better") .. ": "
 			.. table.concat(names, ", ") .. (#dropped == 1 and " is" or " are") .. " no longer worth it and "
-			.. (#dropped == 1 and "leaves" or "leave") .. " the plan.")
+			.. (#dropped == 1 and "leaves" or "leave") .. " the plan.", true)
 		if BP.SavePlan then pcall(BP.SavePlan, plan) end
 		if BP.Tracker and BP.Tracker.Refresh then BP.Tracker.Refresh() end
 		if BP.RefreshPlanView then pcall(BP.RefreshPlanView) end
@@ -479,10 +478,10 @@ function M.MarkLevel(lv)
 	p.got = 0
 	if not prev or prev <= 0 then return nil end
 	local pct = (score - prev) / prev * 100
-	local text = string.format("Level %d: your gear is %s%d%% %s than at level %d", lv, pct >= 0 and "+" or "", math.floor(pct + 0.5),
+	local text = string.format("gear %s%d%% %s than at level %d", pct >= 0 and "+" or "", math.floor(pct + 0.5),
 		pct >= 0 and "better" or "weaker", prevLevel)
 	if got > 0 then text = text .. string.format(" (%d %s from your plan)", got, got == 1 and "pick" or "picks") end
-	return text .. "."
+	return text
 end
 
 -- /bpath progress: each level you marked, and the whole way.
@@ -507,9 +506,12 @@ function M.PrintProgress()
 	if (p.got or 0) > 0 then BP.Print(p.got .. " plan " .. (p.got == 1 and "pick" or "picks") .. " this level.") end
 end
 
+-- A new level: one line, the gear's progress with what the level opened and
+-- closed here (Zone.OnLevel puts them together).
 local function onLevel(newLevel)
-	local text = M.MarkLevel(newLevel)
-	if text and chatOn() then BP.Print(text) end
+	local gear = M.MarkLevel(newLevel)
+	if BP.Zone and BP.Zone.OnLevel then BP.Zone.OnLevel(newLevel, gear)
+	elseif gear then BP.Note("Level " .. newLevel .. ": " .. gear) end
 end
 M.OnLevel = onLevel
 

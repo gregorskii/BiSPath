@@ -230,9 +230,14 @@ local function build()
 
 	-- The body: the current pick, what to do now, actions, the picks still to get.
 	-- The body fills the window under the bar: a frame with no height draws nothing.
-	local body = CreateFrame("Frame", nil, frame)
-	body:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, 0)
-	body:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+	-- Inside a scroll area: past a third of the screen's height it scrolls
+	-- (the mouse wheel) instead of growing down the screen.
+	local scroll = K.scrollArea(frame)
+	scroll:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, 0)
+	scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+	frame.scroll = scroll
+	local body = scroll.child
+	body:SetWidth(save().w or WIDTH)
 	frame.body = body
 	frame.icon = body:CreateTexture(nil, "ARTWORK")
 	frame.icon:SetSize(30, 30)
@@ -308,6 +313,52 @@ local function build()
 	frame.empty:SetPoint("TOPLEFT", 10, -12)
 	frame.empty:SetPoint("RIGHT", -10, 0)
 	frame.empty:SetText("No plan yet. Open BiS Path (/bpath) and press Optimize.")
+	-- First run: Optimize from here, with the window open on the plan.
+	frame.start = K.primary(body, "Optimize", function()
+		BP.Toggle("plan")
+		if BP.RunOptimize then BP.RunOptimize() end
+	end, 110)
+	frame.start:SetHeight(24)
+	frame.start.tooltip = function(tt)
+		tt:AddLine("Optimize")
+		tt:AddLine("Plans your upgrades with the window's settings: Effort Low for quick wins, Medium for the best value, High for everything.", 0.7, 0.7, 0.7, true)
+	end
+	-- Section headings fold their section (kept between sessions).
+	frame.heads = {}
+	for _, key in ipairs({ "next", "zone", "alts" }) do
+		local b = CreateFrame("Button", nil, body)
+		b:SetHeight(16)
+		b:SetScript("OnClick", function()
+			local f = save().fold or {}
+			save().fold = f
+			f[key] = not f[key] or nil
+			T.Refresh()
+		end)
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+			GameTooltip:AddLine(T.Folded(key) and "Click to open this section" or "Click to fold this section", 0.8, 0.8, 0.8)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		frame.heads[key] = b
+	end
+end
+
+function T.Folded(key)
+	local f = save().fold
+	return f and f[key] or false
+end
+
+-- A section heading: its text with a chevron, the click to fold it laid over.
+local function heading(key, fs, label, y, x)
+	local folded = T.Folded(key)
+	fs:SetText(label .. "  " .. BP.InlineIcon(folded and "chevron-right" or "chevron-down", 9, "textMuted"))
+	fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", x or 10, -y); fs:Show()
+	local b = frame.heads[key]
+	b:ClearAllPoints(); b:SetPoint("TOPLEFT", (x or 10) - 2, -y + 2)
+	b:SetWidth(fs:GetStringWidth() + 8)
+	b:Show()
+	return folded
 end
 
 local function row(i)
@@ -366,14 +417,12 @@ local function zoneRow(i)
 	r.name:SetPoint("RIGHT", -60, 0)
 	r.gain = K.text(r, "small", "success", "RIGHT")
 	r.gain:SetPoint("RIGHT", -10, 0)
+	-- Click: open it in place, as the picks above open (its arrow and link
+	-- are buttons inside).
 	r:SetScript("OnClick", function(self)
-		local z = self.up
-		if self.hints then return end -- hints only: you find it
-		if z and (z.boss or z.owner) then return end -- a drop here, or the mail: no arrow
-		local Nav = Polestar and Polestar.Nav and Polestar.Nav.API
-		if z and z.spot and Nav and Nav.Navigate then
-			Nav.Navigate("BiSPath", z.spot.map, z.spot.x, z.spot.y, (z.npcName or "Quest giver") .. ": " .. (z.title or ""))
-		end
+		local key = T.ZoneKey(self.up)
+		if save().zopen == key then save().zopen = nil else save().zopen = key end
+		T.Refresh()
 	end)
 	r:SetScript("OnEnter", function(self)
 		local z = self.up
@@ -391,6 +440,7 @@ local function zoneRow(i)
 					.. (z.planned and ". A pick of your plan: Need it." or "."), 0.7, 0.7, 0.7, true)
 			end
 			if z.lasts then GameTooltip:AddLine("Stays good to level " .. z.lasts .. ".", BP.Color("accent")) end
+			GameTooltip:AddLine("Click: open it here", 0.6, 0.6, 0.6)
 			GameTooltip:Show()
 			return
 		end
@@ -400,6 +450,7 @@ local function zoneRow(i)
 				.. ", from a quest you can take" .. (z.atLevel and (" at level " .. z.atLevel) or " now")
 				.. (z.lasts and (". It stays good to level " .. z.lasts) or "") .. ".", 0.7, 0.7, 0.7, true)
 			GameTooltip:AddLine("Hints only: switch to Full on the heading to see it.", 0.6, 0.6, 0.6, true)
+			GameTooltip:AddLine("Click: open it here", 0.6, 0.6, 0.6)
 			GameTooltip:Show()
 			return
 		end
@@ -414,7 +465,7 @@ local function zoneRow(i)
 		if z.greyAt then
 			GameTooltip:AddLine("Last chance: at level " .. z.greyAt .. " the quest goes grey, and Polestar and this list stop offering it.", BP.Color("warning"))
 		end
-		GameTooltip:AddLine("Click: Polestar's arrow to the quest giver", 0.6, 0.6, 0.6)
+		GameTooltip:AddLine("Click: open it here, with a Polestar guide for it", 0.6, 0.6, 0.6)
 		GameTooltip:Show()
 	end)
 	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -427,14 +478,13 @@ end
 local function clearDetails()
 	for _, fs in ipairs(frame.dlines) do fs:Hide() end
 	if frame.accGuide then frame.accGuide:Hide() end
+	if frame.zArrow then frame.zArrow:Hide(); frame.zLink:Hide() end
 	frame.dn = 0
 end
 
--- withButtons: a pick from the list, opened as an accordion: Guide me under
--- its lines (Polestar to that pick, and the tracker with it).
-local function detailsSection(e, y, indent, withButtons)
-	if save().open ~= e.pick.id then return y end
-	local lines = BP.DetailLines and BP.DetailLines(e) or {}
+-- Lines of details at y (from BP.DetailLines' shape: { text, head, indent }),
+-- from the shared pool. Returns the new y.
+local function drawLines(lines, y, indent)
 	local first = frame.dn + 1
 	for _, l in ipairs(lines) do
 		frame.dn = frame.dn + 1
@@ -456,6 +506,14 @@ local function detailsSection(e, y, indent, withButtons)
 		fs:Show()
 		y = y + fs:GetStringHeight() + (l.head and 4 or 2)
 	end
+	return y
+end
+
+-- withButtons: a pick from the list, opened as an accordion: Guide me under
+-- its lines (Polestar to that pick, and the tracker with it).
+local function detailsSection(e, y, indent, withButtons)
+	if save().open ~= e.pick.id then return y end
+	y = drawLines(BP.DetailLines and BP.DetailLines(e) or {}, y, indent)
 	if withButtons then
 		if not frame.accGuide then
 			frame.accGuide = K.primary(frame.body, "Guide me", function()
@@ -550,6 +608,98 @@ function T.ResetPosition()
 	T.Refresh()
 end
 
+-- Which zone, dungeon or alt row is open (one at a time, like the picks).
+function T.ZoneKey(z)
+	if not z then return nil end
+	return ((z.owner and "a:") or (z.boss and "d:") or "q:") .. tostring(z.item)
+end
+
+-- A Polestar guide for a zone or dungeon upgrade, in a tab of its own (the
+-- active tab, often the leveling guide, stays): built from that very quest,
+-- or that boss, among the item's sources. No guide: the arrow to the giver.
+function T.ZoneGuide(z)
+	local P = Polestar
+	local L = P and P.Lookup
+	local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(z.item)) or "it"
+	if L and L.Guide then
+		local source
+		if L.Sources then
+			local okS, rows = pcall(L.Sources, "item", z.item)
+			for _, r in ipairs(okS and type(rows) == "table" and rows or {}) do
+				local src = r.src or {}
+				if (z.quest and r.type == "quest" and src.quest == z.quest) or (z.bossNpc and r.type == "drop" and src.npc == z.bossNpc) then source = r; break end
+			end
+		end
+		local ok, gid, why = pcall(L.Guide, "item", z.item, source)
+		if ok and gid then
+			if P.SetHidden then pcall(P.SetHidden, false) end
+			BP.Print("Polestar: a guide for " .. name .. " in a new tab" .. (z.title and (", from " .. z.title) or "") .. ".")
+			return true
+		end
+		if ok and why == "tabs" then BP.Print("Polestar has six tabs open: close one for the guide to " .. name .. ".") return false end
+	end
+	local Nav = P and P.Nav and P.Nav.API
+	if z.spot and Nav and Nav.Navigate and Nav.Navigate("BiSPath", z.spot.map, z.spot.x, z.spot.y, (z.npcName or "Quest giver") .. ": " .. (z.title or "")) then
+		BP.Print("Polestar has no guide for " .. name .. ": its arrow points to " .. (z.npcName or "the quest giver") .. ".")
+		return true
+	end
+	BP.Print("Polestar has no guide for " .. name .. ".")
+	return false
+end
+
+-- An opened zone, dungeon or alt row: what it is and where, then its
+-- buttons (a Polestar guide for it in a new tab; the item linked in chat). With hints
+-- only, just that an upgrade waits. Returns the new y.
+function T.ZoneDetails(z, y, hints)
+	local lines = {}
+	local function add(t) lines[#lines + 1] = { text = t } end
+	local gain = BP.GainText({ gainPct = z.pct, newSlot = z.pct == nil, value = z.points }) .. " " .. z.slot
+	if hints then
+		add("An upgrade for your " .. z.slot:lower() .. " (" .. gain .. ") "
+			.. ((z.owner and "is with one of your characters") or (z.boss and "drops in here") or "comes from a quest you can take here")
+			.. (z.atLevel and (" at level " .. z.atLevel) or "") .. ". You find it.")
+	elseif z.owner then
+		add(gain .. (z.atLevel and (" at level " .. z.atLevel) or ""))
+		add("In " .. z.owner .. "'s " .. z.where .. ", not bound: mail it over.")
+	elseif z.boss then
+		add(gain .. (z.atLevel and (" at level " .. z.atLevel) or ""))
+		add("From " .. z.boss .. (z.chance and string.format(", %.0f%% chance", z.chance) or ""))
+		if z.planned then add(K.colored("accent", "A pick of your plan: Need it.")) end
+	else
+		add(gain .. (z.atLevel and (", from level " .. z.atLevel) or ""))
+		add((z.title or "A quest") .. (z.npcName and (" from " .. z.npcName) or ""))
+	end
+	if z.lasts and not hints then add(K.colored("accent", "Stays good to level " .. z.lasts .. ": worth getting while you're here.")) end
+	if z.greyAt then add(K.colored("warning", "Last chance: grey at level " .. z.greyAt .. ", then Polestar stops offering it.")) end
+	y = drawLines(lines, y, 20)
+	if hints then return y + 6 end
+	if not frame.zArrow then
+		frame.zArrow = K.primary(frame.body, "Guide me", function()
+			if frame.zEntry then T.ZoneGuide(frame.zEntry) end
+		end, 100)
+		frame.zArrow:SetHeight(20)
+		frame.zArrow.tooltip = function(tt)
+			tt:AddLine("Guide me")
+			tt:AddLine("Polestar's guide to get this item, from this quest (or boss), in a new tab: the guide you are following stays.", 0.7, 0.7, 0.7, true)
+		end
+		frame.zLink = K.pill(frame.body, "Link in chat", function()
+			local it = frame.zEntry
+			local link = it and GetItemInfo and select(2, GetItemInfo(it.item))
+			if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+		end)
+		frame.zLink:SetHeight(20)
+	end
+	frame.zEntry = z
+	y = y + 4
+	local x = 30
+	if not z.owner then
+		frame.zArrow:ClearAllPoints(); frame.zArrow:SetPoint("TOPLEFT", x, -y); frame.zArrow:Show()
+		x = x + frame.zArrow:GetWidth() + 6
+	end
+	frame.zLink:ClearAllPoints(); frame.zLink:SetPoint("TOPLEFT", x, -y); frame.zLink:Show()
+	return y + 20 + 8
+end
+
 -- One upgrade row: the item (or, with hints only, what kind of thing it is),
 -- "lasts to 55" when it stays good, and the gain. Returns the new y.
 local function zoneRowAt(i, z, y, hints)
@@ -564,10 +714,13 @@ local function zoneRowAt(i, z, y, hints)
 	if z.atLevel then name = name .. "  " .. K.colored("textMuted", "at " .. z.atLevel) end
 	if z.lasts then name = name .. "  " .. K.colored("accent", "lasts to " .. z.lasts) end
 	if z.greyAt then name = name .. "  " .. K.colored("warning", "grey at " .. z.greyAt) end
-	r.name:SetText(name)
+	local isOpen = save().zopen == T.ZoneKey(z)
+	r.name:SetText(name .. " " .. BP.InlineIcon(isOpen and "chevron-down" or "chevron-right", 9, "textMuted"))
 	r.gain:SetText(BP.GainText({ gainPct = z.pct, newSlot = z.pct == nil, value = z.points }))
 	r:Show()
-	return y + 18
+	y = y + 18
+	if isOpen then y = T.ZoneDetails(z, y + 2, hints) end
+	return y
 end
 
 -- "In <zone>": a rule, the heading with the hint switch, up to ZONE_MAX
@@ -580,6 +733,7 @@ local function zoneSection(y)
 	for _, r in ipairs(frame.zrows or {}) do r:Hide() end
 	frame.soonHead:Hide()
 	if frame.altHead then frame.altHead:Hide() end
+	frame.heads.zone:Hide(); frame.heads.alts:Hide()
 	local n = 0
 	local Z = BP.Zone
 	local hints = Z and Z.Hints and Z.Hints()
@@ -595,14 +749,16 @@ local function zoneSection(y)
 		frame.zoneLine:SetPoint("TOPLEFT", 10, -y); frame.zoneLine:SetPoint("RIGHT", frame.body, "RIGHT", -10, 0)
 		frame.zoneLine:Show()
 		y = y + 9
-		frame.zoneHead:SetText(BP.InlineIcon("icon-explore", 13, "accent") .. "  In " .. (inst and inst.name or Z.MapName()))
-		frame.zoneHead:ClearAllPoints(); frame.zoneHead:SetPoint("TOPLEFT", 10, -y); frame.zoneHead:Show()
+		local folded = heading("zone", frame.zoneHead, BP.InlineIcon("icon-explore", 13, "accent") .. "  In " .. (inst and inst.name or Z.MapName())
+			.. ((#ups > 0) and ("  " .. K.colored("textMuted", "(" .. #ups .. ")")) or ""), y)
 		frame.hintSwitch.label:SetText(hints and "Hints" or "Full")
 		frame.hintSwitch:SetWidth(frame.hintSwitch.label:GetStringWidth() + 8)
 		frame.hintSwitch:ClearAllPoints(); frame.hintSwitch:SetPoint("RIGHT", frame.body, "TOPRIGHT", -10, -y - 8)
 		frame.hintSwitch:Show()
 		y = y + 20
-		if #ups == 0 then
+		if folded then
+			frame.zoneNone:Hide()
+		elseif #ups == 0 then
 			local min = BP.Settings().minUpgrade or 0
 			local bar = min > 0 and ("an upgrade of " .. min .. "% or more") or "an upgrade"
 			local text
@@ -626,7 +782,7 @@ local function zoneSection(y)
 		end
 		-- What your next levels open here (out in the world).
 		local okS, soon = false, nil
-		if not inst then okS, soon = pcall(Z.Soon) end
+		if not inst and not folded then okS, soon = pcall(Z.Soon) end
 		if okS and type(soon) == "table" and #soon > 0 then
 			y = y + 4
 			frame.soonHead:SetText("SOON")
@@ -644,10 +800,9 @@ local function zoneSection(y)
 	if okA and type(alts) == "table" and #alts > 0 then
 		if not frame.altHead then frame.altHead = K.text(frame.body, "caption", "textMuted") end
 		y = y + 4
-		frame.altHead:SetText("ON YOUR OTHER CHARACTERS")
-		frame.altHead:ClearAllPoints(); frame.altHead:SetPoint("TOPLEFT", 10, -y); frame.altHead:Show()
+		local folded = heading("alts", frame.altHead, "ON YOUR OTHER CHARACTERS  (" .. #alts .. ")", y)
 		y = y + 16
-		for i = 1, math.min(ALT_MAX, #alts) do
+		for i = 1, folded and 0 or math.min(ALT_MAX, #alts) do
 			n = n + 1
 			y = zoneRowAt(n, alts[i], y, hints)
 		end
@@ -712,8 +867,50 @@ local function followPolestar()
 end
 if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(2, followPolestar) end
 
--- Shown on screen: you're working on the plan (hidden, your time isn't counted).
-function T.Active() return frame ~= nil and frame:IsShown() end
+-- Shown on screen: you're working on the plan (hidden, your time isn't
+-- counted; hidden only for a fight, it is).
+local combatHidden = false
+function T.Active() return frame ~= nil and (frame:IsShown() or combatHidden) end
+
+-- The tallest the body grows before it scrolls: a third of the screen.
+function T.MaxBody()
+	local h = UIParent and UIParent.GetHeight and UIParent:GetHeight() or 0
+	return math.max(320, math.floor((h or 0) * 0.45))
+end
+
+-- The window's height for a body this tall: up to MaxBody, then it scrolls.
+local function fit(bodyH)
+	frame.body:SetHeight(math.max(1, bodyH))
+	local shown = math.min(bodyH, T.MaxBody())
+	frame:SetHeight(28 + shown)
+	local over = math.max(0, bodyH - shown)
+	if frame.scroll:GetVerticalScroll() > over then frame.scroll:SetVerticalScroll(over) end
+	frame.scroll:UpdateThumb()
+end
+T.Fit = fit
+
+-- Guide me from a key binding: the tracker's current pick.
+function T.GuideCurrent()
+	local e = T.Current()
+	if e then T.GuideMe(e) else BP.Print("No pick to guide to: Optimize first.") end
+end
+
+-- In combat or inside a raid: the tracker as Settings says (show, fade, hide).
+function T.ApplyCombat()
+	if not frame then return end
+	local mode = BP.Settings().trackerCombat or "show"
+	local fighting = (UnitAffectingCombat and UnitAffectingCombat("player")) or T._inCombat
+	local raid = false
+	if IsInInstance then local _, kind = IsInInstance(); raid = kind == "raid" end
+	local quiet = (fighting or raid) and mode ~= "show"
+	frame:SetAlpha((quiet and mode == "fade") and 0.3 or 1)
+	if quiet and mode == "hide" then
+		if frame:IsShown() then combatHidden = true; frame:Hide() end
+	elseif combatHidden then
+		combatHidden = false
+		if not save().hidden then frame:Show(); T.Refresh() end
+	end
+end
 
 function T.Refresh()
 	if not frame or not frame:IsShown() then return end
@@ -741,24 +938,30 @@ function T.Refresh()
 		frame.title:SetTextColor(BP.Color("text"))
 	end
 	if collapsed then
-		frame.body:Hide()
+		frame.scroll:Hide()
 		frame:SetHeight(28)
 		return
 	end
-	frame.body:Show()
+	frame.scroll:Show()
 
 	for _, r in ipairs(frame.rows) do r:Hide() end
 	local y
 	if not current then
 		clearDetails()
 		frame.icon:Hide(); frame.name:Hide(); frame.src:Hide(); frame.now:Hide(); frame.go:Hide(); frame.open:Hide(); frame.listHead:Hide()
-		frame.empty:SetText(total > 0 and "Every pick of the plan is in hand. Optimize again for the next ones." or "No plan yet. Open BiS Path (/bpath) and press Optimize.")
+		frame.heads.next:Hide()
+		if frame.more then frame.more:Hide() end
+		frame.empty:SetText(total > 0 and "Every pick of the plan is in hand. Optimize again for the next ones."
+			or "No plan yet. Choose an effort in BiS Path (Low: quick wins, Medium: best value, High: everything), then Optimize.")
 		frame.empty:Show()
-		local zy = zoneSection(12 + frame.empty:GetStringHeight() + 12)
-		frame:SetHeight(28 + zy + 8)
+		local ey = 12 + frame.empty:GetStringHeight() + 10
+		frame.start:ClearAllPoints(); frame.start:SetPoint("TOP", frame.body, "TOP", 0, -ey); frame.start:Show()
+		ey = ey + 24 + 10
+		fit(zoneSection(ey) + 8)
 		return
 	end
 	frame.empty:Hide()
+	frame.start:Hide()
 	frame.icon:Show(); frame.name:Show(); frame.src:Show(); frame.now:Show(); frame.go:Show(); frame.open:Show()
 	frame.icon:SetTexture(K.itemIcon(current.pick.id))
 	local spent = BP.PaceSpent and BP.PaceSpent(current.pick.id) or 0
@@ -783,14 +986,17 @@ function T.Refresh()
 	for _, e in ipairs(list) do if e ~= current and not have(e.pick.id) then waiting = waiting + 1 end end
 	local max = T.ListMax or LIST_MAX
 	local limit = save().allNext and waiting or max
+	frame.heads.next:Hide()
+	local folded = false
+	if waiting > 0 then
+		folded = heading("next", frame.listHead, "NEXT  (" .. waiting .. ")", y)
+		y = y + 16
+	end
+	if folded then limit = 0 end
 	local shown = 0
 	for _, e in ipairs(list) do
 		if e ~= current and not have(e.pick.id) and shown < limit then
 			shown = shown + 1
-			if shown == 1 then
-				frame.listHead:ClearAllPoints(); frame.listHead:SetPoint("TOPLEFT", 10, -y); frame.listHead:Show()
-				y = y + 16
-			end
 			local r = row(shown)
 			r.entry = e
 			r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", frame.body, "RIGHT", 0, 0)
@@ -808,8 +1014,8 @@ function T.Refresh()
 			if isOpen then y = detailsSection(e, y + 2, 20, true) end
 		end
 	end
-	if shown == 0 then frame.listHead:Hide() end
-	if waiting > max then
+	if waiting == 0 then frame.listHead:Hide() end
+	if waiting > max and not folded then
 		if not frame.more then
 			frame.more = CreateFrame("Button", nil, frame.body)
 			frame.more:SetHeight(18)
@@ -827,7 +1033,7 @@ function T.Refresh()
 		frame.more:Hide()
 	end
 	y = zoneSection(y + 4)
-	frame:SetHeight(28 + y + 8)
+	fit(y + 8)
 end
 
 function T.Show()
@@ -868,7 +1074,7 @@ local function noteGains()
 			took = "  ·  " .. (partial and "timed " or "took ") .. BP.EffortText(spent):gsub("^~", "")
 				.. (partial and " (started part-way: not counted in your pace)" or (" (estimated " .. BP.EffortText(est):gsub("^~", "") .. ")"))
 		end
-		BP.Print("Got " .. (K and K.itemName(id) or ("item " .. id)) .. took .. "  ·  " .. left .. (left == 1 and " pick" or " picks") .. " left")
+		BP.Note("Got " .. (K and K.itemName(id) or ("item " .. id)) .. took .. "  ·  " .. left .. (left == 1 and " pick" or " picks") .. " left")
 		if BP.Moments and BP.Moments.NoteGot then BP.Moments.NoteGot() end
 	end
 	-- A craft pick whose reagents are now all in your bags: time to craft it.
@@ -877,7 +1083,7 @@ local function noteGains()
 		if bits then
 			local now = short == 0
 			if now and ready[e.pick.id] == false then
-				BP.Print("Every reagent for " .. (K and K.itemName(e.pick.id) or ("item " .. e.pick.id)) .. " is in your bags: craft it.")
+				BP.Note("Every reagent for " .. (K and K.itemName(e.pick.id) or ("item " .. e.pick.id)) .. " is in your bags: craft it.", true)
 			end
 			ready[e.pick.id] = now
 		end
@@ -900,6 +1106,14 @@ for _, e in ipairs({ "ZONE_CHANGED_NEW_AREA", "BAG_UPDATE_DELAYED", "PLAYER_EQUI
 	pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", later)
+
+-- Combat and raids: fade or hide as Settings says, back after.
+local cev = CreateFrame("Frame")
+for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do pcall(cev.RegisterEvent, cev, e) end
+cev:SetScript("OnEvent", function(_, event)
+	if event == "PLAYER_REGEN_DISABLED" then T._inCombat = true elseif event == "PLAYER_REGEN_ENABLED" then T._inCombat = false end
+	T.ApplyCombat()
+end)
 
 -- After every Optimize (and a plan cleared), and at login with a saved plan.
 BP.On("PLAN", function()

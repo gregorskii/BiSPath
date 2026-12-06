@@ -4,5 +4,5 @@ set -e
 cd "$(dirname "$0")/.."
 DEST="${WOW_FOREVER_ADDONS:-/Applications/World of Warcraft/_forever_/Interface/AddOns}/BiSPath"
 mkdir -p "$DEST/media"
-rsync -a --delete --include='BiSPath.toc' --include='*.lua' --include='LICENSE' --include='media/' --include='media/*' --exclude='*' ./ "$DEST/"
+rsync -a --delete --include='BiSPath.toc' --include='Bindings.xml' --include='*.lua' --include='LICENSE' --include='media/' --include='media/*' --exclude='*' ./ "$DEST/"
 echo "installed to $DEST"

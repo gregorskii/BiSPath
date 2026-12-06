@@ -10,6 +10,7 @@ files["tests/"] = { std = "+lua51c", globals = { "*" }, ignore = { "1", "2", "4"
 globals = {
 	"BiSPath", "BiSPathDB", "BiSPathChar", "BiSPath_OnCompartmentClick",
 	"SLASH_BISPATH1", "SLASH_BISPATH2", "SlashCmdList", "StaticPopupDialogs",
+	"BINDING_HEADER_BISPATH", "BINDING_NAME_BISPATH_TOGGLE", "BINDING_NAME_BISPATH_TRACKER", "BINDING_NAME_BISPATH_GUIDEME",
 }
 
 -- What it reads: the WoW client, Polestar and Forever Leveling BiS.
@@ -25,6 +26,6 @@ read_globals = {
 	"C_Container", "GetContainerNumSlots", "GetContainerItemID", "GetContainerItemInfo", "GetInventoryItemID",
 	"GetInventoryItemLink", "GetLootRollItemLink", "GroupLootContainer", "GroupLootFrame1", "GetNumBuybackItems",
 	"GetBuybackItemLink", "GetBuybackItemInfo", "BuybackItem", "GetMoney", "StaticPopup_Show", "YES", "NO",
-	"UnitName", "GetRealmName",
+	"UnitName", "GetRealmName", "UnitAffectingCombat", "IsInInstance",
 	_G = { other_fields = true },
 }

@@ -85,5 +85,6 @@ how long it lasts. You find it.
 **In chat:** entering a zone with upgrades says so (*"Burning Steppes: 2 upgrades for you here"*);
 leaving one you spent a few minutes in names lasting or big upgrades you didn't take (*"Left the
 Hinterlands with upgrades still there: Saving Sharpbeak (+86% Trinket)"*); a new level names the
-upgrade quests it just opened here. The menu turns the notes, the tracker list, the tooltip lines
-or full detail on and off.
+upgrade quests it just opened here, in one line with how much your gear improved. The **Settings**
+tab sets how much is said in chat (All, Important, Off), turns the tracker list and the tooltip
+lines on or off, and chooses full detail or hints.

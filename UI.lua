@@ -14,6 +14,7 @@ local controls = {}
 local rows = {}
 local plan
 local showDetails -- the details flyout (set further down)
+local buildSettings -- the Settings tab (set further down)
 
 ---------------------------------------------------------------------------
 -- Small widgets
@@ -1160,6 +1161,7 @@ local function selectTab(key)
 		pages[k]:SetShown(on)
 	end
 	if key == "guide" then renderGuide(pages.guide) end
+	if key == "settings" and pages.settings.sync then pages.settings.sync() end
 end
 
 local function subtitle()
@@ -1275,9 +1277,14 @@ function Refresh()
 			return false
 		end)
 	end
+	-- Picks left out (under Upgrade at least, or outdone by gear you equipped)
+	-- fold into one line at the foot of the list.
+	local leftOut = 0
+	for _, e in ipairs(ordered) do if e.small and e.pick and not e.have then leftOut = leftOut + 1 end end
 	for _, e in ipairs(ordered) do
 		local have = e.have
-		if not (s.hideHave and have) then
+		local hidden = e.small and e.pick and not have and not s.showLeftOut
+		if not (s.hideHave and have) and not hidden then
 			n = n + 1
 			local r = rows[n] or makeRow(list, n)
 			rows[n] = r
@@ -1291,6 +1298,27 @@ function Refresh()
 		end
 		if e.pick and e.src and not have then count = count + 1 end
 	end
+	if not controls.leftOut then
+		controls.leftOut = CreateFrame("Button", nil, list)
+		controls.leftOut:SetHeight(26)
+		controls.leftOut.label = text(controls.leftOut, "small", "textMuted")
+		controls.leftOut.label:SetPoint("LEFT", 10, 0)
+		controls.leftOut:SetScript("OnClick", function() local st = BP.Settings(); st.showLeftOut = not st.showLeftOut or nil; Refresh() end)
+		controls.leftOut:SetScript("OnEnter", function(self) self.label:SetTextColor(BP.Color("text")) end)
+		controls.leftOut:SetScript("OnLeave", function(self) self.label:SetTextColor(BP.Color("textMuted")) end)
+	end
+	if leftOut > 0 then
+		local min = plan.minUpgrade or s.minUpgrade or 0
+		controls.leftOut.label:SetText(inlineIcon(s.showLeftOut and "chevron-down" or "chevron-right", 9, "textMuted") .. "  "
+			.. (s.showLeftOut and ("Hide the " .. leftOut .. " left out") or (leftOut .. " left out"))
+			.. "  ·  under +" .. min .. "%, or outdone by gear you equipped")
+		controls.leftOut:ClearAllPoints()
+		controls.leftOut:SetPoint("TOPLEFT", 0, -y); controls.leftOut:SetPoint("TOPRIGHT", 0, -y)
+		controls.leftOut:Show()
+		y = y + 26
+	else
+		controls.leftOut:Hide()
+	end
 	list:SetHeight(math.max(1, y))
 	pages.plan.scroll:UpdateThumb()
 	local together, alone = plan.seconds or 0, plan.alone or 0
@@ -1299,12 +1327,12 @@ function Refresh()
 		local goldText = ""
 		if plan.goldBudget then goldText = string.format("  ·  %dg of %dg", math.floor((plan.goldSpent or 0) / 10000 + 0.5), math.floor(plan.goldBudget / 10000)) end
 		if plan.noGold then goldText = "  ·  no gold" end
-		frame.summary:SetText(string.format("|c%s%s:|r %d picks  ·  %s  ·  +%.0f gain%s   |c%s%d upgrades in all, %s|r",
+		frame.summary:SetText(string.format("|c%s%s:|r %d picks  ·  %s  ·  +%.0f gain%s   |c%s%d picks in all, %s|r",
 			BP.Hex("accent"), plan.session and "Tonight" or "Planned", plan.sessionCount or 0, BP.EffortText(plan.sessionSeconds or 0), plan.sessionValue or 0, goldText,
 			BP.Hex("textMuted"), count, BP.EffortText(together)))
 	else
 		local cost = (plan.goldAll or 0) > 0 and ("  ·  " .. ((GetCoinTextureString or tostring)(plan.goldAll))) or (plan.noGold and "  ·  no gold" or "")
-		frame.summary:SetText(string.format("%d upgrades to chase  ·  %s in all%s%s", count, BP.EffortText(together), saved, cost))
+		frame.summary:SetText(string.format("%d picks to get  ·  %s in all%s%s", count, BP.EffortText(together), saved, cost))
 	end
 	if pages.guide and pages.guide:IsShown() then renderGuide(pages.guide) end
 end
@@ -1337,6 +1365,108 @@ function BP.RunOptimize()
 		end
 		Refresh()
 	end)
+end
+
+---------------------------------------------------------------------------
+-- Settings tab: how BiS Path behaves around the plan (the tracker, tooltips,
+-- chat), grouped, each with a line saying what it does. The plan's own
+-- choices stay on the Plan tab.
+---------------------------------------------------------------------------
+
+local function onOff(key)
+	return function() return BP.Settings()[key] ~= false end,
+		function(v) if v then BP.Settings()[key] = nil else BP.Settings()[key] = false end end
+end
+
+local SETTINGS = {
+	{ head = "Tracker" },
+	{ label = "Upgrades where you are", desc = "The tracker's \"In <zone>\" list: quests here whose reward is an upgrade; inside a dungeon, what drops there.",
+		choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("zoneUpgrades") } },
+	{ label = "Your other characters", desc = "Unbound upgrades your other characters (same realm and faction) hold for this one: mail them over.",
+		choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("altItems") }, after = function() if BP.Alts then BP.Alts.Clear() end end },
+	{ label = "In combat and raids", desc = "The tracker while you fight, and inside a raid.",
+		choices = { { "show", "Show" }, { "fade", "Fade" }, { "hide", "Hide" } },
+		bind = { function() return BP.Settings().trackerCombat or "show" end, function(v) BP.Settings().trackerCombat = (v ~= "show") and v or nil end },
+		after = function() if BP.Tracker and BP.Tracker.ApplyCombat then BP.Tracker.ApplyCombat() end end },
+	{ head = "Discovery" },
+	{ label = "How much to show", desc = "Full: the item, the quest, the boss. Hints: only that an upgrade waits, and for which slot; you find it. On the tracker and in chat.",
+		choices = { { "full", "Full" }, { "hints", "Hints" } },
+		bind = { function() return BP.Settings().discoverHints == "hints" and "hints" or "full" end, function(v) BP.Settings().discoverHints = v end } },
+	{ head = "Tooltips and rolls" },
+	{ label = "Quest givers", desc = "A quest giver's tooltip names the upgrade it starts.", choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("giverTips") } },
+	{ label = "Loot rolls", desc = "A line over a Need/Greed roll: one of your picks, or how much of an upgrade it is.", choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("rollTips") } },
+	{ label = "Don't sell", desc = "Picks and their reagents say so on their tooltips; a vendor names any you carry, and selling one offers the buyback.",
+		choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("keepWarn") } },
+	{ head = "Chat" },
+	{ label = "Notes in chat", desc = "All: zones, dungeons, new levels, picks you got, your other characters. Important: only a changed plan, a last chance, reagents ready and don't sell. Off: only what you ask for.",
+		choices = { { "all", "All" }, { "important", "Important" }, { "off", "Off" } },
+		bind = { function() return BP.ChatLevel() end, function(v) local st = BP.Settings(); st.chatLevel = (v ~= "all") and v or nil; st.discoverChat = nil end } },
+	{ head = "Your pace" },
+	{ label = "Timed picks", desc = "Estimates follow how long your picks really took. Forget them to go back to Polestar's.",
+		button = { "Forget my pace", function() BP.ForgetPace() end } },
+	{ head = "Window and data" },
+	{ label = "Key bindings", desc = "Open BiS Path, show the tracker, Guide me: Game Menu, Key Bindings, BiS Path." },
+	{ label = "Window", desc = "Put the window and the tracker back where they start.", button = { "Reset position", function() BP.ResetUI() end } },
+	{ label = "Caches", desc = "Read the items, quests and sources again on the next Optimize.", button = { "Clear caches", function() BP.ClearCache(); BP.Print("Caches cleared.") end } },
+	{ label = "Everything", desc = "Every setting back to its default, pins and skips too, and the plan cleared.", button = { "Reset everything", function() BP.ResetSettings(true) end }, danger = true },
+}
+BP.SETTINGS = SETTINGS -- for tests
+
+function buildSettings(page)
+	page.scroll = scrollArea(page)
+	page.scroll:SetPoint("TOPLEFT", PAD, -PAD)
+	page.scroll:SetPoint("BOTTOMRIGHT", -PAD, PAD)
+	local body = page.scroll.child
+	local syncs = {}
+	local y = 0
+	for _, def in ipairs(SETTINGS) do
+		if def.head then
+			if y > 0 then y = y + 14 end
+			local h = caption(body, def.head)
+			h:SetPoint("TOPLEFT", 4, -y)
+			local line = tex(body, "ARTWORK", "text", 0.08)
+			line:SetHeight(1)
+			line:SetPoint("TOPLEFT", 4, -y - 16); line:SetPoint("RIGHT", body, "RIGHT", -4, 0)
+			y = y + 24
+		else
+			local label = text(body, "label", "text")
+			label:SetPoint("TOPLEFT", 4, -y)
+			label:SetText(def.label)
+			local desc = text(body, "small", "textMuted")
+			desc:SetWordWrap(true)
+			desc:SetPoint("TOPLEFT", 4, -y - 18)
+			desc:SetPoint("RIGHT", body, "RIGHT", -250, 0)
+			desc:SetText(def.desc or "")
+			local prev
+			if def.choices then
+				local pills = {}
+				for i = #def.choices, 1, -1 do
+					local c = def.choices[i]
+					local b = pill(body, c[2], function()
+						def.bind[2](c[1])
+						if def.after then def.after() end
+						if BP.Tracker and BP.Tracker.Refresh then pcall(BP.Tracker.Refresh) end
+						for _, f in ipairs(syncs) do f() end
+					end)
+					if prev then b:SetPoint("RIGHT", prev, "LEFT", -6, 0) else b:SetPoint("TOPRIGHT", body, "TOPRIGHT", -8, -y) end
+					pills[c[1]] = b
+					prev = b
+				end
+				syncs[#syncs + 1] = function()
+					local v = def.bind[1]()
+					for val, b in pairs(pills) do b:SetOn(val == v) end
+				end
+			elseif def.button then
+				local b = pill(body, def.button[1], def.button[2])
+				b:SetPoint("TOPRIGHT", body, "TOPRIGHT", -8, -y)
+				if def.danger then b.label:SetTextColor(BP.Color("danger")) end
+			end
+			y = y + 18 + math.max(14, desc:GetStringHeight()) + 14
+		end
+	end
+	body:SetHeight(y)
+	page.sync = function() for _, f in ipairs(syncs) do f() end; page.scroll:UpdateThumb() end
+	page.sync()
 end
 
 local function build()
@@ -1390,40 +1520,16 @@ local function build()
 	end)
 	-- The window's menu: from the menu button, or a right-click on the header.
 	local function windowMenu()
+		-- Actions only: the switches live on the Settings tab.
 		showMenu(nil, {
 			{ text = "BiS Path", header = true },
+			{ text = "Settings", func = function() selectTab("settings") end },
 			{ text = "Show or hide the tracker", func = function() if BP.Tracker then BP.Tracker.Toggle() end end },
 			{ text = "Reset window position", func = function() BP.ResetUI() end },
 			{ text = "Clear the plan", func = function() BP.ClearPlan() end },
-			{ text = "Reset everything (settings and plan)", color = "danger", func = function() BP.ResetSettings(true) end },
-			{ text = (BP.Settings().zoneUpgrades == false and "Show" or "Hide") .. " this zone's upgrades on the tracker", func = function()
-				local s2 = BP.Settings(); if s2.zoneUpgrades == false then s2.zoneUpgrades = nil else s2.zoneUpgrades = false end
-				if BP.Tracker then BP.Tracker.Refresh() end
-			end },
-			{ text = (BP.Settings().giverTips == false and "Show" or "Hide") .. " upgrades on quest givers' tooltips", func = function()
-				local s2 = BP.Settings(); if s2.giverTips == false then s2.giverTips = nil else s2.giverTips = false end
-			end },
-			{ text = (BP.Settings().rollTips == false and "Show" or "Hide") .. " upgrades over loot rolls", func = function()
-				local s2 = BP.Settings(); if s2.rollTips == false then s2.rollTips = nil else s2.rollTips = false end
-			end },
-			{ text = (BP.Settings().keepWarn == false and "Turn on" or "Turn off") .. " don't-sell warnings (picks and reagents)", func = function()
-				local s2 = BP.Settings(); if s2.keepWarn == false then s2.keepWarn = nil else s2.keepWarn = false end
-			end },
-			{ text = (BP.Settings().altItems == false and "Show" or "Hide") .. " upgrades your other characters hold", func = function()
-				local s2 = BP.Settings(); if s2.altItems == false then s2.altItems = nil else s2.altItems = false end
-				if BP.Alts then BP.Alts.Clear() end
-				if BP.Tracker then BP.Tracker.Refresh() end
-			end },
-			{ text = (BP.Settings().discoverChat == false and "Turn on" or "Turn off") .. " notes in chat (zones, dungeons, new level)", func = function()
-				local s2 = BP.Settings(); if s2.discoverChat == false then s2.discoverChat = nil else s2.discoverChat = false end
-			end },
-			{ text = "Zone upgrades: " .. (BP.Settings().discoverHints == "hints" and "show everything" or "hints only"), func = function()
-				local s2 = BP.Settings(); s2.discoverHints = (s2.discoverHints == "hints") and "full" or "hints"
-				if BP.Tracker then BP.Tracker.Refresh() end
-			end },
-			{ text = "Forget my pace (timings of picks you finished)", func = function() BP.ForgetPace() end },
-			{ text = "Clear caches", func = function() BP.ClearCache(); BP.Print("Caches cleared.") end },
 			{ text = "Show the last run's log", func = function() BP.PrintLog() end },
+			{ text = "Clear caches", func = function() BP.ClearCache(); BP.Print("Caches cleared.") end },
+			{ text = "Reset everything (settings and plan)", color = "danger", func = function() BP.ResetSettings(true) end },
 		})
 	end
 	header:SetScript("OnMouseUp", function(_, button)
@@ -1472,7 +1578,7 @@ local function build()
 
 	-- Tabs on the header's foot.
 	local tx = PAD
-	for _, def in ipairs({ { "plan", "Plan" }, { "guide", "Checklist" } }) do
+	for _, def in ipairs({ { "plan", "Plan" }, { "guide", "Checklist" }, { "settings", "Settings" } }) do
 		local t = CreateFrame("Button", nil, header)
 		t:SetHeight(22)
 		t.label = text(t, "label", "textMuted", "CENTER")
@@ -1494,6 +1600,7 @@ local function build()
 	header:SetHeight(84)
 	pages.plan:SetPoint("TOPLEFT", 0, -84)
 	pages.guide:SetPoint("TOPLEFT", 0, -84)
+	pages.settings:SetPoint("TOPLEFT", 0, -84)
 
 	-----------------------------------------------------------------------
 	-- Plan page: controls card
@@ -1616,7 +1723,7 @@ local function build()
 		if prevM then b:SetPoint("LEFT", prevM, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -250) end
 		b.tooltip = function(tt)
 			tt:AddLine(pctv == 0 and "Any upgrade" or ("Upgrades of " .. pctv .. "% or more"))
-			tt:AddLine("How much better than what you wear, as Polestar shows it (\"+23%\"). Smaller upgrades stay in the list, dimmed, but are left out of the route and the tracker. Items you starred or pinned always count.", 0.7, 0.7, 0.7, true)
+			tt:AddLine("How much better than what you wear, as Polestar shows it (\"+23%\"). Smaller ones are left out of the route and the tracker, folded into a line at the foot of the list. Items you starred or pinned always count.", 0.7, 0.7, 0.7, true)
 		end
 		controls.minUp[pctv] = b
 		controls.advanced[#controls.advanced + 1] = b
@@ -1761,6 +1868,8 @@ local function build()
 	g.scroll:SetPoint("TOPLEFT", PAD + 4, -PAD)
 	g.scroll:SetPoint("BOTTOMRIGHT", -PAD, PAD)
 
+	buildSettings(pages.settings)
+
 	plan = BP.LastPlan
 	selectTab("plan")
 	Refresh()
@@ -1879,7 +1988,7 @@ function BiSPath_OnCompartmentClick() BP.Toggle() end
 
 -- The drawing kit and lookups the tracker shares (Tracker.lua).
 BP.UIKit = {
-	tex = tex, text = text, pill = pill, primary = primary, colored = colored,
+	tex = tex, text = text, pill = pill, primary = primary, colored = colored, scrollArea = scrollArea,
 	itemName = itemName, itemIcon = itemIcon, itemColor = itemColor, sourceText = sourceText,
 	nextPlace = nextPlace, zoneName = zoneName, npcName = npcName, MEDIA = MEDIA,
 }
