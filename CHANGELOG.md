@@ -18,7 +18,15 @@ All notable changes to BiS Path. The format follows
   leave the route, the tracker and the shopping list. Starred and pinned items always count.
 - Gains show in percent over what you wear, as Polestar shows them ("+23%"), with Forever Leveling
   BiS's points in the tooltip; "new" for an empty slot.
-- The tracker's bar names the slot next to the item.
+- The tracker's bar names the slot next to the item, when collapsed.
+- Tracker: Guide me (was Take me there, which only set the arrow Polestar sets anyway) opens
+  Polestar's BiS Path tab at the pick's step, or Polestar's guide for the item when there is no
+  route; Details opens the tracker on what the pick needs (the chain, this step's goals with your
+  progress, things to bring, gold, reputation, time); right-click it for BiS Path's panel.
+- Discover: items that stay good come first and say so ("lasts to 55": nothing you can reasonably
+  get beats them by 10% before then); Soon lists quests your next two levels open; chat notes when
+  you enter a zone with upgrades, leave one with upgrades still there, or reach a level that opens
+  one; Full or Hints on the tracker's zone heading, so the list nudges without spoiling.
 - Upgrades where you are: the tracker lists quests in your zone you can take now whose reward is an
   upgrade ("In <zone>", with or without a plan; click for the arrow to the quest giver), and quest
   givers' tooltips name the upgrade they start. Both follow Upgrade at least; the menu turns each off.

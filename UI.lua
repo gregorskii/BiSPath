@@ -90,6 +90,13 @@ local function primary(parent, label, onClick, width)
 	b.hl:SetAllPoints()
 	b.hl:SetColorTexture(1, 1, 1, 0.12)
 	b:SetScript("OnClick", onClick)
+	b:SetScript("OnEnter", function(self)
+		if not self.tooltip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		self.tooltip(GameTooltip)
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	function b:SetBusy(busy, busyLabel)
 		self:SetEnabled(not busy)
 		self.label:SetText(busy and (busyLabel or "Working…") or label)
@@ -808,6 +815,111 @@ local function nextPlace(e)
 	if row.map and row.x and row.y then return row.map, row.x, row.y, row.label end
 end
 
+local STATE = {
+	done = { "check", "success", "done" },
+	log = { "icon-accept", "npc", "in your log" },
+	open = { "icon-accept", "accent", "ready to take" },
+	later = { "hourglass", "textMuted", "later" },
+}
+
+-- What a pick needs, as short lines for the tracker's details: the quest
+-- chain with your progress, what this step asks (live counts from your log),
+-- things to bring, gold, reputation, the drop's odds, the time. Each line:
+-- { head = true, text } or { text, indent }.
+function BP.DetailLines(e)
+	local out = {}
+	local function head(s) out[#out + 1] = { head = true, text = string.upper(s) } end
+	local function line(s, indent) out[#out + 1] = { text = s, indent = indent or 0 } end
+	if not (e and e.src) then return out end
+	local row = e.src.row or {}
+	local C, L = codex(), Polestar and Polestar.Lookup
+	local K2 = Polestar and Polestar.Compat
+	if row.type == "quest" and row.src and row.src.quest then
+		local qid = row.src.quest
+		local ok, prog = false, nil
+		if L and L.ChainProgress then ok, prog = pcall(L.ChainProgress, qid) end
+		local stage = qid
+		if ok and prog and prog.quests and #prog.quests > 1 then
+			head(string.format("Quest chain  ·  step %d of %d", math.min(prog.step or 1, prog.total or #prog.quests), prog.total or #prog.quests))
+			for i, q in ipairs(prog.quests) do
+				local st = STATE[q.state] or STATE.later
+				local name = colored(q.state == "done" and "textMuted" or (i == prog.step and "accent" or "text"), q.title or ("Quest " .. q.id))
+				line(BP.InlineIcon(st[1], 11, st[2]) .. " " .. name, 4)
+			end
+			local cur = prog.quests[prog.step]
+			if cur then stage = cur.id end
+		end
+		-- This step: live from your log when you hold the quest, else what it asks.
+		local q = C and C.Quest(stage)
+		local live = K2 and K2.IsOnQuest and K2.IsOnQuest(stage) and K2.GetQuestObjectives and K2.GetQuestObjectives(stage)
+		if type(live) == "table" and #live > 0 then
+			head("Now: " .. (q and q.title or "this quest"))
+			for _, o in ipairs(live) do
+				local done = o.finished
+				local label = (o.text ~= "" and o.text) or "Objective"
+				line(BP.InlineIcon(done and "check" or "circle", 10, done and "success" or "textMuted") .. " "
+					.. colored(done and "textMuted" or "text", label) .. colored("textMuted", string.format("  %d/%d", o.numFulfilled or 0, o.numRequired or 1)), 4)
+			end
+		elseif q and q.objectives and #q.objectives > 0 then
+			head("Now: " .. (q.title or "this quest"))
+			for _, o in ipairs(q.objectives) do
+				local what
+				if o.type == "kill" then what = "Kill " .. npcName(o.id)
+				elseif o.type == "item" then what = "Collect " .. itemName(o.id)
+				elseif o.type == "object" then
+					local ob = C.Object and C.Object(o.id)
+					what = "Use " .. (ob and ob.name or "an object")
+				else what = o.text or "Event" end
+				line("- " .. what .. ((o.count or 1) > 1 and colored("textMuted", "  x" .. o.count) or ""), 4)
+			end
+		elseif q then
+			head("Now: " .. (q.title or "this quest"))
+		end
+		local starts = q and q.start and q.start.npc and q.start.npc[1]
+		local ends = q and q["end"] and q["end"].npc and q["end"].npc[1]
+		if starts or ends then
+			line(colored("textMuted", (starts and ("From " .. npcName(starts)) or "") .. ((ends and ends ~= starts) and ("  ·  to " .. npcName(ends)) or "")), 4)
+		end
+	elseif row.type == "drop" then
+		head("Drop")
+		local chance = row.chance or (row.src and row.src.chance)
+		line("From " .. colored("text", npcName(row.src and row.src.npc)) .. (chance and string.format("  ·  %.1f%%", chance) or ""), 4)
+		if chance and chance > 0 then line(string.format("About %d %s on average", math.ceil(100 / chance), row.instance and "runs" or "kills"), 4) end
+	elseif row.type == "vendor" or row.type == "rep" then
+		head("Vendor")
+		line(colored("text", tostring(row.label or "?")) .. (row.zone and colored("textMuted", "  ·  " .. row.zone) or ""), 4)
+		if row.whyText then line(colored("warning", row.whyText), 4) end
+	elseif row.type == "craft" then
+		head("Craft: what to bring")
+		local reag = BP.Reagents and BP.Reagents(e.pick.id, row.src and row.src.spell)
+		for _, r in ipairs(reag or {}) do
+			local have = BP.Have and BP.Have(r.item) or 0
+			local enough = have >= (r.count or 1)
+			line(BP.InlineIcon(enough and "check" or "circle", 10, enough and "success" or "textMuted") .. " " .. itemName(r.item)
+				.. colored("textMuted", string.format("  %d/%d", math.min(have, r.count or 1), r.count or 1)), 4)
+		end
+	end
+	if (e.src.gold or 0) > 0 then
+		head("Gold")
+		line((GetCoinTextureString or GetMoneyString or tostring)(e.src.gold) .. (e.src.goldNote and colored("textMuted", "  ·  " .. e.src.goldNote) or ""), 4)
+	end
+	if e.src.repNeeds and #e.src.repNeeds > 0 then
+		head("Reputation first")
+		for _, need in ipairs(e.src.repNeeds) do
+			local want = BP.STANDING and BP.STANDING[need.standing] or tostring(need.standing)
+			local now = BP.Standing and BP.Standing(need.faction)
+			local have = BP.STANDING and BP.STANDING[now or need.have] or "?"
+			line(colored("text", want .. " with " .. need.name) .. colored("textMuted", "  (you: " .. have .. ")"), 4)
+		end
+	end
+	local parts = BP.TimeParts and BP.TimeParts(e) or {}
+	if #parts > 0 then
+		head("Time")
+		for _, p in ipairs(parts) do line(colored("textMuted", p), 4) end
+	end
+	return out
+end
+
 local function buildFlyout()
 	flyout = CreateFrame("Frame", "BiSPathDetails", frame)
 	flyout:SetWidth(BP.Account().detailsWidth or 340)
@@ -891,12 +1003,6 @@ local function buildFlyout()
 	flyout.regions = {}
 end
 
-local STATE = {
-	done = { "check", "success", "done" },
-	log = { "icon-accept", "npc", "in your log" },
-	open = { "icon-accept", "accent", "ready to take" },
-	later = { "hourglass", "textMuted", "later" },
-}
 
 function showDetails(e)
 	if not (e and e.pick) then return end
@@ -1295,6 +1401,13 @@ local function build()
 			end },
 			{ text = (BP.Settings().giverTips == false and "Show" or "Hide") .. " upgrades on quest givers' tooltips", func = function()
 				local s2 = BP.Settings(); s2.giverTips = (s2.giverTips == false) and nil or false
+			end },
+			{ text = (BP.Settings().discoverChat == false and "Turn on" or "Turn off") .. " zone notes in chat (entering, leaving, new level)", func = function()
+				local s2 = BP.Settings(); s2.discoverChat = (s2.discoverChat == false) and nil or false
+			end },
+			{ text = "Zone upgrades: " .. (BP.Settings().discoverHints == "hints" and "show everything" or "hints only"), func = function()
+				local s2 = BP.Settings(); s2.discoverHints = (s2.discoverHints == "hints") and "full" or "hints"
+				if BP.Tracker then BP.Tracker.Refresh() end
 			end },
 			{ text = "Forget my pace (timings of picks you finished)", func = function() BP.ForgetPace() end },
 			{ text = "Clear caches", func = function() BP.ClearCache(); BP.Print("Caches cleared.") end },

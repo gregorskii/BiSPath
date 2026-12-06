@@ -548,7 +548,7 @@ BP.On("LOGIN", function()
 	f:RegisterEvent("PLAYER_LEVEL_UP")
 	f:SetScript("OnEvent", clearAnswers)
 end)
-function BP.ClearCache() clearAnswers(); cache.ids = nil end
+function BP.ClearCache() clearAnswers(); cache.ids = nil; if BP.ClearLongevity then BP.ClearLongevity() end; if BP.Zone and BP.Zone.ClearIndex then BP.Zone.ClearIndex() end end
 
 ---------------------------------------------------------------------------
 -- The log: where a run spent its time (/bis log)
@@ -1337,3 +1337,119 @@ function BP.Optimize(onProgress, onDone)
 end
 
 function BP.IsOptimizing() return worker ~= nil end
+
+---------------------------------------------------------------------------
+-- How long an item stays good: the level at which something you can
+-- reasonably get (quests, dungeons, crafts, vendors; no raids, PvP or world
+-- drops) is clearly better (10%), by Forever Leveling BiS's weights for each
+-- level. "Lasts to 55" in the zone list: worth getting while you're there.
+---------------------------------------------------------------------------
+
+local LASTING_KINDS = { quests = true, dungeons = true, crafting = true, vendors = true }
+local REPLACE = 1.10
+local long -- { groups = { [group] = { { id, req, rec }, ... } }, n, done }
+local longWorker
+local lastsCache, weightCache = {}, {}
+
+local function longBuild(budgetMs)
+	local PS = Polestar
+	if not (PS and PS.Codex and PS.Codex.Load and PS.Codex.Load() and PS.ItemDB and PS.ItemDB.Get) then return false end
+	if PS.ItemDB.IsLoaded and not PS.ItemDB.IsLoaded() then return false end
+	local _, classFile = UnitClass("player")
+	if not cache.ids then
+		cache.ids = {}
+		PS.Codex.Each("item", function(id, _, quality, status)
+			if (quality or 0) >= 2 and status == nil then cache.ids[#cache.ids + 1] = id end
+		end)
+	end
+	local fac = UnitFactionGroup and UnitFactionGroup("player")
+	local side = { code = (fac == "Alliance" and "A") or (fac == "Horde" and "H") or nil }
+	local ids, t0 = cache.ids, debugprofilestop()
+	while long.n < #ids do
+		long.n = long.n + 1
+		local id = ids[long.n]
+		local rec = PS.ItemDB.Get(id)
+		local group = rec and BP.INV_GROUP[rec.inv]
+		-- PvP rank gear and the other faction's sources are not "reasonably" yours.
+		if group and BP.Usable(rec, classFile, math.max(rec.req or 1, 1)) and not isPvpItem(id) then
+			local item = PS.Codex.Item(id)
+			for _, src in ipairs(item and item.sources or {}) do
+				local k = sourceKind(src)
+				if k and LASTING_KINDS[k] and (not src.npc or npcSideOK(src.npc, side)) then
+					local g = long.groups[group] or {}
+					long.groups[group] = g
+					g[#g + 1] = { id = id, req = rec.req or 0, rec = rec }
+					break
+				end
+			end
+		end
+		if budgetMs and debugprofilestop() - t0 > budgetMs then return true end
+	end
+	long.done = true
+	return true
+end
+
+local function ensureLong()
+	if long and long.done then return true end
+	long = long or { groups = {}, n = 0 }
+	if longWorker then return false end
+	longWorker = CreateFrame("Frame")
+	longWorker:SetScript("OnUpdate", function(self)
+		local ok, more = pcall(longBuild, 6)
+		if not ok or not more or long.done then
+			self:SetScript("OnUpdate", nil)
+			longWorker = nil
+			lastsCache = {}
+			BP.Fire("LONGEVITY")
+		end
+	end)
+	return false
+end
+
+function BP.ClearLongevity()
+	long, lastsCache = nil, {}
+	if longWorker then longWorker:SetScript("OnUpdate", nil); longWorker = nil end
+end
+
+-- For tests: read the whole catalogue now.
+function BP.BuildLongevityNow()
+	long = long or { groups = {}, n = 0 }
+	while not long.done do if not longBuild(nil) then break end end
+	if longWorker then longWorker:SetScript("OnUpdate", nil); longWorker = nil end
+	lastsCache = {}
+	return long.done
+end
+
+-- The last level item `id` stays good for your main spec (60: nothing you can
+-- reasonably get beats it), or nil while the catalogue is still being read.
+function BP.LastsTo(id)
+	if not ensureLong() then return nil end
+	local FLB = BP.FLB()
+	local PS = Polestar
+	if not (FLB and FLB.GetWeights and FLB.GetSpec and PS and PS.ItemDB) then return nil end
+	local level = UnitLevel("player") or 1
+	local spec, setup = FLB.GetSpec()
+	local _, classFile = UnitClass("player")
+	local key = table.concat({ id, level, tostring(spec), tostring(setup) }, "|")
+	if lastsCache[key] ~= nil then return lastsCache[key] end
+	local rec = PS.ItemDB.Get(id)
+	local group = rec and BP.INV_GROUP[rec.inv]
+	if not group then return nil end
+	local list = long.groups[group] or {}
+	local result = 60
+	for L = math.max(level, rec.req or 0) + 1, 60 do
+		local wk = classFile .. "|" .. tostring(spec) .. "|" .. tostring(setup) .. "|" .. L
+		local w = weightCache[wk]
+		if not w then w = FLB.GetWeights(classFile, spec, L, setup) or {}; weightCache[wk] = w end
+		local mine = rough(rec, w)
+		local beaten = false
+		if mine > 0 then
+			for _, o in ipairs(list) do
+				if o.id ~= id and o.req <= L and rough(o.rec, w) > mine * REPLACE then beaten = true; break end
+			end
+		end
+		if beaten then result = L - 1; break end
+	end
+	lastsCache[key] = result
+	return result
+end

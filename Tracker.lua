@@ -203,20 +203,31 @@ local function build()
 	frame.now:SetWordWrap(true)
 	frame.now:SetPoint("TOPLEFT", frame.icon, "BOTTOMLEFT", 0, -8)
 	frame.now:SetPoint("RIGHT", -10, 0)
-	frame.go = K.primary(body, "Take me there", function()
-		local e = frame.current
-		local map, x, y, title
-		if e then map, x, y, title = K.nextPlace(e) end
-		local Nav = Polestar and Polestar.Nav and Polestar.Nav.API
-		if map and Nav and Nav.Navigate and Nav.Navigate("BiSPath", map, x, y, title or K.itemName(e.pick.id)) then
-			BP.Print("Polestar's arrow: " .. tostring(title or "?"))
-		else
-			BP.Print("No place to point to for this one.")
-		end
-	end, 118)
+	frame.go = K.primary(body, "Guide me", function() if frame.current then T.GuideMe(frame.current) end end, 100)
 	frame.go:SetHeight(22)
-	frame.open = K.pill(body, "Details", function() BP.Toggle("plan"); if frame.current and BP.ShowDetails then BP.ShowDetails(frame.current) end end, 70)
+	frame.go.tooltip = function(tt)
+		tt:AddLine("Guide me")
+		tt:AddLine("Polestar's guide for this pick: the BiS Path route at this pick's step (its tab chosen, the window shown), or, with no route, Polestar's own guide for the item in a tab of its own.", 0.7, 0.7, 0.7, true)
+	end
+	-- Details: open the tracker on what this pick needs (right-click: BiS Path's panel).
+	frame.open = K.pill(body, "Details", function()
+		save().expanded = not save().expanded
+		T.Refresh()
+	end, 78)
 	frame.open:SetHeight(22)
+	frame.open:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	frame.open:HookScript("OnClick", function(_, button)
+		if button == "RightButton" then
+			save().expanded = not save().expanded -- undo the left-click toggle above
+			BP.Toggle("plan"); if frame.current and BP.ShowDetails then BP.ShowDetails(frame.current) end
+		end
+	end)
+	frame.open.tooltip = function(tt)
+		tt:AddLine("Details")
+		tt:AddLine("What this pick needs, here: the quest chain, this step's goals with your progress, things to bring, gold, reputation, time.", 0.7, 0.7, 0.7, true)
+		tt:AddLine("Right-click: BiS Path's details panel", 0.6, 0.6, 0.6)
+	end
+	frame.dlines = {}
 	frame.rows = {}
 	frame.listHead = K.text(body, "caption", "textMuted")
 	frame.listHead:SetText("NEXT")
@@ -226,6 +237,25 @@ local function build()
 	frame.zoneHead = K.text(body, "label", "accent")
 	frame.zoneNone = K.text(body, "small", "textMuted")
 	frame.zoneNone:SetJustifyH("LEFT")
+	frame.soonHead = K.text(body, "caption", "textMuted")
+	-- Full or hints only: what the zone list gives away (discovery is the point).
+	frame.hintSwitch = CreateFrame("Button", nil, body)
+	frame.hintSwitch:SetHeight(16)
+	frame.hintSwitch.label = K.text(frame.hintSwitch, "small", "textMuted", "RIGHT")
+	frame.hintSwitch.label:SetPoint("RIGHT", 0, 0)
+	frame.hintSwitch:SetScript("OnClick", function()
+		local st = BP.Settings()
+		st.discoverHints = (st.discoverHints == "hints") and "full" or "hints"
+		T.Refresh()
+	end)
+	frame.hintSwitch:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		GameTooltip:AddLine("Full or hints")
+		GameTooltip:AddLine("Full: the item, the quest and the arrow to its giver. Hints: only that an upgrade waits here, and for which slot; you find it.", 0.7, 0.7, 0.7, true)
+		GameTooltip:AddLine("Click to switch", 0.6, 0.6, 0.6)
+		GameTooltip:Show()
+	end)
+	frame.hintSwitch:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	frame.empty = K.text(body, "note", "textMuted", "CENTER")
 	frame.empty:SetWordWrap(true)
 	frame.empty:SetPoint("TOPLEFT", 10, -12)
@@ -290,6 +320,7 @@ local function zoneRow(i)
 	r.gain:SetPoint("RIGHT", -10, 0)
 	r:SetScript("OnClick", function(self)
 		local z = self.up
+		if self.hints then return end -- hints only: you find it
 		local Nav = Polestar and Polestar.Nav and Polestar.Nav.API
 		if z and z.spot and Nav and Nav.Navigate then
 			Nav.Navigate("BiSPath", z.spot.map, z.spot.x, z.spot.y, (z.npcName or "Quest giver") .. ": " .. (z.title or ""))
@@ -299,10 +330,23 @@ local function zoneRow(i)
 		local z = self.up
 		if not z then return end
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		if self.hints then
+			GameTooltip:AddLine("An upgrade waits in this zone")
+			GameTooltip:AddLine(BP.GainText({ gainPct = z.pct, newSlot = z.pct == nil, value = z.points }) .. " " .. z.slot
+				.. ", from a quest you can take" .. (z.atLevel and (" at level " .. z.atLevel) or " now")
+				.. (z.lasts and (". It stays good to level " .. z.lasts) or "") .. ".", 0.7, 0.7, 0.7, true)
+			GameTooltip:AddLine("Hints only: switch to Full on the heading to see it.", 0.6, 0.6, 0.6, true)
+			GameTooltip:Show()
+			return
+		end
 		GameTooltip:SetItemByID(z.item)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine("|cffe6ba66BiS Path|r  " .. (z.title or "A quest") .. (z.npcName and (" from " .. z.npcName) or ""), 1, 1, 1, true)
-		GameTooltip:AddLine(BP.GainText({ gainPct = z.pct, newSlot = z.pct == nil, value = z.points }) .. " " .. z.slot .. ", a quest you can take now here", 0.42, 0.85, 0.6, true)
+		GameTooltip:AddLine(BP.GainText({ gainPct = z.pct, newSlot = z.pct == nil, value = z.points }) .. " " .. z.slot
+			.. (z.atLevel and (", a quest here at level " .. z.atLevel) or ", a quest you can take now here"), 0.42, 0.85, 0.6, true)
+		if z.lasts then
+			GameTooltip:AddLine("Stays good to level " .. z.lasts .. ": nothing you can get from quests, dungeons, crafts or vendors beats it by 10% before then. Worth getting while you're here.", BP.Color("accent"))
+		end
 		GameTooltip:AddLine("Click: Polestar's arrow to the quest giver", 0.6, 0.6, 0.6)
 		GameTooltip:Show()
 	end)
@@ -311,24 +355,133 @@ local function zoneRow(i)
 	return r
 end
 
--- "In <zone>": up to ZONE_MAX upgrades from quests here, below y. Returns the new y.
+-- The pick's details, inside the tracker (Details): its lines from
+-- BP.DetailLines, below the buttons. Returns the new y.
+local function detailsSection(e, y)
+	for _, fs in ipairs(frame.dlines) do fs:Hide() end
+	if not save().expanded then return y end
+	local lines = BP.DetailLines and BP.DetailLines(e) or {}
+	local n = 0
+	for _, l in ipairs(lines) do
+		n = n + 1
+		local fs = frame.dlines[n]
+		if not fs then
+			fs = frame.body:CreateFontString(nil, "OVERLAY")
+			fs:SetJustifyH("LEFT")
+			fs:SetWordWrap(true)
+			frame.dlines[n] = fs
+		end
+		BP.Font(fs, l.head and "caption" or "small")
+		fs:SetTextColor(BP.Color(l.head and "textMuted" or "textDim"))
+		if l.head and n > 1 then y = y + 4 end
+		fs:ClearAllPoints()
+		fs:SetPoint("TOPLEFT", 10 + (l.indent or 0), -y)
+		fs:SetPoint("RIGHT", frame.body, "RIGHT", -10, 0)
+		fs:SetText(l.text)
+		fs:Show()
+		y = y + fs:GetStringHeight() + (l.head and 4 or 2)
+	end
+	if n == 0 then return y end
+	return y + 8
+end
+
+-- Guide me: Polestar's guide for this pick. The BiS Path route when it is
+-- open, its tab chosen and the step for this pick shown (the first one from
+-- where the route stands); else Polestar's own guide for the item, in a tab
+-- of its own; else the arrow to the next place.
+function T.GuideMe(e)
+	local P = Polestar
+	local E = P and P.Engine
+	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(e.pick.id)
+	if E and E.GetTabs and E.SelectTab then
+		local okT, tabs = pcall(E.GetTabs)
+		for i, t in ipairs(okT and type(tabs) == "table" and tabs or {}) do
+			if tostring(t.guideId or ""):find("bispath", 1, true) then
+				pcall(E.SelectTab, i)
+				local okG, g = pcall(E.GetGuide)
+				local now = E.GetStepIndex and E.GetStepIndex() or 1
+				local first, after
+				for si, st in ipairs(okG and type(g) == "table" and g.steps or {}) do
+					local mine = st.bpFor == e.pick.id or (name and type(st.note) == "string" and st.note:find("For: " .. name, 1, true))
+					if mine then
+						first = first or si
+						if si >= (now or 1) and not after then after = si end
+					end
+				end
+				local at = after or first
+				if at and E.Goto and at ~= now then pcall(E.Goto, at) end
+				if P.SetHidden then pcall(P.SetHidden, false) end
+				BP.Print("Polestar: your BiS Path route" .. (at and (", at the step for " .. (name or "this pick")) or "") .. ".")
+				return true
+			end
+		end
+	end
+	local L = P and P.Lookup
+	if L and L.Guide then
+		local okL, gid = pcall(L.Guide, "item", e.pick.id, e.src and e.src.row)
+		if okL and gid then
+			if P.SetHidden then pcall(P.SetHidden, false) end
+			BP.Print("Polestar: its guide for " .. (name or "this pick") .. ", in a tab of its own. (Build Polestar route in BiS Path for all your picks in one.)")
+			return true
+		end
+	end
+	local map, x, y, title = K.nextPlace(e)
+	local Nav = P and P.Nav and P.Nav.API
+	if map and Nav and Nav.Navigate and Nav.Navigate("BiSPath", map, x, y, title or K.itemName(e.pick.id)) then
+		BP.Print("Polestar has no guide for it: its arrow points to " .. tostring(title or "the next place") .. ".")
+		return true
+	end
+	BP.Print("Polestar has no guide or place for this one.")
+	return false
+end
+
+-- One upgrade row: the item (or, with hints only, what kind of thing it is),
+-- "lasts to 55" when it stays good, and the gain. Returns the new y.
+local function zoneRowAt(i, z, y, hints)
+	local r = zoneRow(i)
+	r.up, r.hints = z, hints
+	r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", frame.body, "RIGHT", 0, 0)
+	r.icon:SetTexture(hints and (K.MEDIA .. "info") or K.itemIcon(z.item))
+	local name = hints and ("A quest here: " .. z.slot) or K.itemName(z.item)
+	if z.atLevel then name = name .. "  " .. K.colored("textMuted", "at " .. z.atLevel) end
+	if z.lasts then name = name .. "  " .. K.colored("accent", "lasts to " .. z.lasts) end
+	r.name:SetText(name)
+	r.gain:SetText(BP.GainText({ gainPct = z.pct, newSlot = z.pct == nil, value = z.points }))
+	r:Show()
+	return y + 18
+end
+
+-- "In <zone>": a rule, the heading with the hint switch, up to ZONE_MAX
+-- upgrades from quests here (lasting ones first), then what opens at your
+-- next levels. Returns the new y.
 local function zoneSection(y)
 	for _, r in ipairs(frame.zrows or {}) do r:Hide() end
-	if BP.Settings().zoneUpgrades == false or not BP.Zone then frame.zoneHead:Hide(); frame.zoneNone:Hide(); frame.zoneLine:Hide() return y end
-	local ok, ups = pcall(BP.Zone.Upgrades)
+	frame.soonHead:Hide()
+	if BP.Settings().zoneUpgrades == false or not BP.Zone then
+		frame.zoneHead:Hide(); frame.zoneNone:Hide(); frame.zoneLine:Hide(); frame.hintSwitch:Hide()
+		return y
+	end
+	local Z = BP.Zone
+	local hints = Z.Hints and Z.Hints()
+	local ok, ups = pcall(Z.Upgrades)
 	if not ok or type(ups) ~= "table" then ups = {} end
 	y = y + 6
 	frame.zoneLine:ClearAllPoints()
 	frame.zoneLine:SetPoint("TOPLEFT", 10, -y); frame.zoneLine:SetPoint("RIGHT", frame.body, "RIGHT", -10, 0)
 	frame.zoneLine:Show()
 	y = y + 9
-	frame.zoneHead:SetText(BP.InlineIcon("icon-explore", 13, "accent") .. "  In " .. BP.Zone.MapName())
+	frame.zoneHead:SetText(BP.InlineIcon("icon-explore", 13, "accent") .. "  In " .. Z.MapName())
 	frame.zoneHead:ClearAllPoints(); frame.zoneHead:SetPoint("TOPLEFT", 10, -y); frame.zoneHead:Show()
+	frame.hintSwitch.label:SetText(hints and "Hints" or "Full")
+	frame.hintSwitch:SetWidth(frame.hintSwitch.label:GetStringWidth() + 8)
+	frame.hintSwitch:ClearAllPoints(); frame.hintSwitch:SetPoint("RIGHT", frame.body, "TOPRIGHT", -10, -y - 8)
+	frame.hintSwitch:Show()
 	y = y + 20
+	local n = 0
 	if #ups == 0 then
 		local min = BP.Settings().minUpgrade or 0
 		local text
-		if BP.Zone.Reading and BP.Zone.Reading() then
+		if Z.Reading and Z.Reading() then
 			text = "Reading this zone's quests..."
 		else
 			text = "No quest you can take here gives " .. (min > 0 and ("an upgrade of " .. min .. "% or more") or "an upgrade") .. "."
@@ -336,19 +489,25 @@ local function zoneSection(y)
 		frame.zoneNone:SetText(text)
 		frame.zoneNone:ClearAllPoints(); frame.zoneNone:SetPoint("TOPLEFT", 10, -y); frame.zoneNone:SetPoint("RIGHT", frame.body, "RIGHT", -10, 0)
 		frame.zoneNone:Show()
-		return y + frame.zoneNone:GetStringHeight() + 4
+		y = y + frame.zoneNone:GetStringHeight() + 4
+	else
+		frame.zoneNone:Hide()
+		for i = 1, math.min(ZONE_MAX, #ups) do
+			n = n + 1
+			y = zoneRowAt(n, ups[i], y, hints)
+		end
 	end
-	frame.zoneNone:Hide()
-	for i = 1, math.min(ZONE_MAX, #ups) do
-		local z = ups[i]
-		local r = zoneRow(i)
-		r.up = z
-		r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", frame.body, "RIGHT", 0, 0)
-		r.icon:SetTexture(K.itemIcon(z.item))
-		r.name:SetText(K.itemName(z.item))
-		r.gain:SetText(BP.GainText({ gainPct = z.pct, newSlot = z.pct == nil, value = z.points }))
-		r:Show()
-		y = y + 18
+	-- What your next levels open here.
+	local okS, soon = pcall(Z.Soon)
+	if okS and type(soon) == "table" and #soon > 0 then
+		y = y + 4
+		frame.soonHead:SetText("SOON")
+		frame.soonHead:ClearAllPoints(); frame.soonHead:SetPoint("TOPLEFT", 10, -y); frame.soonHead:Show()
+		y = y + 16
+		for i = 1, math.min(2, #soon) do
+			n = n + 1
+			y = zoneRowAt(n, soon[i], y, hints)
+		end
 	end
 	return y
 end
@@ -431,7 +590,8 @@ function T.Refresh()
 	frame.fold.icon:SetTexture(K.MEDIA .. (collapsed and "chevron-down" or "chevron-up"))
 
 	if current then
-		frame.title:SetText(K.itemName(current.pick.id) .. "  " .. K.colored("textMuted", current.slot.label))
+		-- The slot in the bar only when collapsed: open, the line below says it.
+		frame.title:SetText(K.itemName(current.pick.id) .. (collapsed and ("  " .. K.colored("textMuted", current.slot.label)) or ""))
 		frame.title:SetTextColor(K.itemColor(current.pick.id))
 	else
 		frame.title:SetText(total > 0 and "All picks in hand" or "BiS Path")
@@ -466,7 +626,9 @@ function T.Refresh()
 	y = 10 + 30 + 8 + frame.now:GetStringHeight() + 8
 	frame.go:ClearAllPoints(); frame.go:SetPoint("TOPLEFT", 10, -y)
 	frame.open:ClearAllPoints(); frame.open:SetPoint("LEFT", frame.go, "RIGHT", 6, 0)
+	frame.open.label:SetText(save().expanded and "Less" or "Details")
 	y = y + 22 + 10
+	y = detailsSection(current, y)
 
 	local shown = 0
 	for _, e in ipairs(list) do

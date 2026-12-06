@@ -35,13 +35,15 @@ end
 
 -- How much an item would improve on what you wear: points, percent (nil for
 -- an empty slot), or nil when it is no upgrade. As the plan counts it.
-function BP.UpgradeOf(id)
+function BP.UpgradeOf(id, later)
 	local FLB = BP.FLB()
 	if not (FLB and FLB.GetGain) then return nil end
 	local points, sum, n, up, empty = 0, 0, 0, false, false
 	for _, idx in ipairs(lineIndexes()) do
 		local line = idx or nil
 		local okG, gn = pcall(FLB.GetGain, id, line)
+		-- Gear you can wear only at a later level: Forever Leveling BiS's later gain.
+		if later and okG and gn == nil then okG, gn = pcall(FLB.GetGain, id, line, { later = true }) end
 		if okG and type(gn) == "number" and gn > 0 then
 			up = true
 			points = points + gn
@@ -64,26 +66,31 @@ local function worthIt(points, pct)
 end
 
 -- The best gear reward of a quest for you: { item, points, pct, slot } or nil.
-local function bestReward(q)
+local function bestReward(q, atLevel)
 	local C = codex()
 	local rec = C and C.Quest(q)
 	if not rec then return nil end
 	local IDB = Polestar and Polestar.ItemDB
 	local _, classFile = UnitClass("player")
-	local level = UnitLevel("player") or 1
+	local level = atLevel or UnitLevel("player") or 1
 	local best
 	local function try(id)
 		local it = IDB and IDB.Get and IDB.Get(id)
 		local group = it and BP.INV_GROUP[it.inv]
 		if not group or (it.req or 0) > level or not BP.Usable(it, classFile, level) then return end
-		local points, pct = BP.UpgradeOf(id)
+		local points, pct = BP.UpgradeOf(id, atLevel ~= nil)
 		if worthIt(points, pct) and (not best or (pct or 1e9) > (best.pct or 1e9)) then
 			best = { item = id, points = points, pct = pct, slot = LABEL[group] or group }
 		end
 	end
 	for _, id in ipairs(rec.rewards or {}) do try(id) end
 	for _, id in ipairs(rec.choices or {}) do try(id) end
-	if best then best.quest, best.title, best.minLevel = q, rec.title, rec.minLevel end
+	if best then
+		best.quest, best.title, best.minLevel = q, rec.title, rec.minLevel
+		-- How long it stays good: "lasts to 55" when that is 5 levels or more away.
+		local to = BP.LastsTo and BP.LastsTo(best.item)
+		if to and to - level >= 5 then best.lasts = to end
+	end
 	return best
 end
 
@@ -116,6 +123,13 @@ end
 
 local cache = {}
 function Z.Clear() cache = {} end
+
+-- Best first: one that lasts (the longer the better), then the bigger gain.
+function Z.Better(a, b)
+	if (a.lasts or 0) ~= (b.lasts or 0) then return (a.lasts or 0) > (b.lasts or 0) end
+	if (a.pct or 1e9) ~= (b.pct or 1e9) then return (a.pct or 1e9) > (b.pct or 1e9) end
+	return a.quest < b.quest
+end
 
 ---------------------------------------------------------------------------
 -- Quests by zone, read once in the background: map -> quests whose giver
@@ -200,6 +214,13 @@ function Z.Reading()
 	return not (index and index.done)
 end
 
+-- Read the quests again (Clear caches, and tests).
+function Z.ClearIndex()
+	index = nil
+	if worker then worker:SetScript("OnUpdate", nil); worker = nil end
+	Z.Clear()
+end
+
 -- For tests and /bpath zone: read the rest now.
 function Z.BuildNow()
 	if not index then index = { byMap = {}, byNpc = {}, done = false } end
@@ -212,7 +233,7 @@ end
 
 -- Can you take quest q now? Polestar's rule (level, grey, faction, race,
 -- class, done, in your log, earlier quests, exclusive ones).
-local function canTake(q)
+local function canTake(q, atLevel)
 	local QDB = Polestar and Polestar.QuestDB
 	local K = Polestar and Polestar.Compat
 	local function isDone(id)
@@ -221,13 +242,15 @@ local function canTake(q)
 	end
 	local function isOn(id) return K and K.IsOnQuest and K.IsOnQuest(id) or false end
 	if QDB and QDB.CheckAvailable and QDB.PlayerContext then
-		local ok, can, why = pcall(QDB.CheckAvailable, q, QDB.PlayerContext(), isDone, isOn, {})
+		local ctx = QDB.PlayerContext()
+		if atLevel and type(ctx) == "table" then ctx.level = atLevel end
+		local ok, can, why = pcall(QDB.CheckAvailable, q, ctx, isDone, isOn, {})
 		if ok and why ~= "unknown" then return can == true end
 	end
 	-- Polestar's quest data not loaded: the plain checks.
 	if isDone(q) or isOn(q) then return false end
 	local rec = codex() and codex().Quest(q)
-	if rec and rec.minLevel and rec.minLevel > (UnitLevel("player") or 1) then return false end
+	if rec and rec.minLevel and rec.minLevel > (atLevel or UnitLevel("player") or 1) then return false end
 	local fac = UnitFactionGroup and UnitFactionGroup("player")
 	if rec and rec.faction and ((rec.faction == "A" and fac ~= "Alliance") or (rec.faction == "H" and fac ~= "Horde")) then return false end
 	return true
@@ -272,10 +295,7 @@ function Z.Upgrades(map)
 			end
 		end
 	end
-	table.sort(out, function(a, b)
-		if (a.pct or 1e9) ~= (b.pct or 1e9) then return (a.pct or 1e9) > (b.pct or 1e9) end
-		return a.quest < b.quest
-	end)
+	table.sort(out, Z.Better)
 	cache.key, cache.list = key, out
 	return out
 end
@@ -300,6 +320,99 @@ function Z.Explain()
 		BP.Print("  " .. (r.title or "?") .. ": " .. name .. "  " .. BP.GainText({ gainPct = r.pct, newSlot = r.pct == nil, value = r.points }) .. " " .. r.slot)
 	end
 end
+
+-- Upgrades here from quests that open at your next two levels: "At 52".
+function Z.Soon(map)
+	map = map or playerMap()
+	local level = UnitLevel("player") or 1
+	if not map or level >= 60 or not ensureIndex() then return {} end
+	local s = BP.Settings()
+	local key = "soon:" .. tostring(map) .. ":" .. level .. ":" .. tostring(s.minUpgrade) .. ":" .. tostring(s.specMode)
+	if cache.soonKey == key and cache.soon then return cache.soon end
+	local C, skip, out = codex(), planned(), {}
+	for _, q in ipairs(index.byMap[map] or {}) do
+		local rec = C and C.Quest(q)
+		local min = rec and rec.minLevel
+		if min and min > level and min <= level + 2 and canTake(q, min) then
+			-- Its reward may need the new level too: scored as you will be.
+			local r = bestReward(q, min)
+			if r and not skip[r.item] then
+				local npcId, spot, npc = giverIn(q, map)
+				r.npc, r.npcName, r.spot, r.atLevel = npcId, npc and npc.name, spot, min
+				out[#out + 1] = r
+			end
+		end
+	end
+	table.sort(out, Z.Better)
+	cache.soonKey, cache.soon = key, out
+	return out
+end
+
+-- One line for chat: "+34% Hands (lasts to 55)" or "Earth Warder's Gloves +34%".
+local function short(r, hints)
+	local gain = BP.GainText({ gainPct = r.pct, newSlot = r.pct == nil, value = r.points })
+	local lasts = r.lasts and (", lasts to " .. r.lasts) or ""
+	if hints then return gain .. " " .. r.slot .. lasts end
+	local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(r.item)) or ("item " .. r.item)
+	return name .. " " .. gain .. " " .. r.slot .. lasts
+end
+Z.Short = short
+
+function Z.Hints() return BP.Settings().discoverHints == "hints" end
+
+-- Entering a zone: a line in chat when it has upgrades for you. Leaving one
+-- you spent a few minutes in: the ones you didn't take. Plain on/off:
+-- Settings' discoverChat.
+local here = { map = nil, at = 0, ups = nil }
+local function onZone()
+	if BP.Settings().discoverChat == false then return end
+	local map = playerMap()
+	if not map or map == here.map then return end
+	local now = GetTime and GetTime() or 0
+	-- Leaving: what was here and is still there.
+	if here.map and here.ups and now - here.at > 120 then
+		local left = {}
+		for _, r in ipairs(here.ups) do
+			if canTake(r.quest) and (r.lasts or (r.pct or 100) >= 20) then left[#left + 1] = r end
+			if #left >= 2 then break end
+		end
+		if #left > 0 then
+			local bits = {}
+			for _, r in ipairs(left) do bits[#bits + 1] = (Z.Hints() and "a quest" or (r.title or "a quest")) .. " (" .. short(r, true) .. ")" end
+			BP.Print("Left " .. Z.MapName(here.map) .. " with upgrades still there: " .. table.concat(bits, "; "))
+		end
+	end
+	Z.Clear()
+	local ups = Z.Upgrades(map)
+	here.map, here.at, here.ups = map, now, ups
+	if #ups > 0 then
+		local bits = {}
+		for i, r in ipairs(ups) do
+			if i > 2 then break end
+			bits[#bits + 1] = short(r, Z.Hints())
+		end
+		BP.Print(Z.MapName(map) .. ": " .. #ups .. (#ups == 1 and " upgrade" or " upgrades") .. " for you here  ·  " .. table.concat(bits, "; "))
+	end
+end
+
+-- A new level: upgrade quests it just opened in this zone.
+local function onLevel(newLevel)
+	if BP.Settings().discoverChat == false then return end
+	Z.Clear()
+	local opened = {}
+	for _, r in ipairs(Z.Upgrades()) do
+		if r.minLevel == newLevel then opened[#opened + 1] = r end
+	end
+	if #opened > 0 then
+		local bits = {}
+		for i, r in ipairs(opened) do
+			if i > 2 then break end
+			bits[#bits + 1] = (Z.Hints() and "" or ((r.title or "a quest") .. ": ")) .. short(r, Z.Hints())
+		end
+		BP.Print("Level " .. newLevel .. " opened " .. #opened .. (#opened == 1 and " upgrade quest" or " upgrade quests") .. " here: " .. table.concat(bits, "; "))
+	end
+end
+Z.OnZone, Z.OnLevel = onZone, onLevel
 
 -- The zone's name, for the tracker's heading.
 function Z.MapName(map)
@@ -343,8 +456,18 @@ local ev = CreateFrame("Frame")
 for _, e in ipairs({ "ZONE_CHANGED_NEW_AREA", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "QUEST_TURNED_IN", "QUEST_ACCEPTED" }) do
 	pcall(ev.RegisterEvent, ev, e)
 end
-ev:SetScript("OnEvent", function() Z.Clear() end)
+ev:SetScript("OnEvent", function(_, event, arg1)
+	Z.Clear()
+	-- After the client settles (the map and quest data follow the event).
+	if event == "ZONE_CHANGED_NEW_AREA" and C_Timer and C_Timer.After then C_Timer.After(3, onZone)
+	elseif event == "PLAYER_LEVEL_UP" and C_Timer and C_Timer.After then C_Timer.After(2, function() onLevel(tonumber(arg1) or UnitLevel("player")) end) end
+end)
 BP.On("PLAN", function() Z.Clear() end)
+BP.On("LONGEVITY", function()
+	Z.Clear()
+	if BP.Tracker and BP.Tracker.Refresh then BP.Tracker.Refresh() end
+end)
+BP.On("LOGIN", function() if C_Timer and C_Timer.After then C_Timer.After(10, onZone) end end)
 
 -- Quest givers' tooltips, through Polestar's tooltip hooks (one owner of the
 -- client's hooks): "BiS Path: <quest> -> <item> +23% (Legs)".

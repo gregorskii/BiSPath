@@ -52,12 +52,16 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   button for Polestar's arrow.
 - **Tracker.** A small window on screen, like Polestar's: the gear you're after now, what to do next
   ("Reach Friendly with the Magram", "Take Brutal Politics from Captain Pentigast", "Run Stratholme"),
-  following the pick Polestar's current step is for while you follow the BiS Path tab,
-  *Take me there*, and the next picks, ticked off as you get them. Collapses to one bar.
-- **Upgrades where you are.** While you level, the tracker lists the quests in your zone you can
-  take now whose reward is an upgrade for you ("In Stranglethorn Vale"), with or without a plan;
-  click one for Polestar's arrow to the quest giver. Quest givers' tooltips name the upgrade too:
-  *"BiS Path Cracking Maury's Foot: Beggar's Leggings  +23% Legs"*. Both follow *Upgrade at least*.
+  following the pick Polestar's current step is for while you follow the BiS Path tab. **Guide me**
+  takes Polestar's window to the BiS Path route at that pick's step (or opens Polestar's guide for
+  the item); **Details** opens the tracker on what the pick needs: the chain, this step's goals with
+  your progress, things to bring, gold, reputation and time,
+  and the next picks, ticked off as you get them. Collapses to one bar.
+- **Discover upgrades where you are.** While you level, plan or no plan, the tracker lists the
+  quests in your zone whose reward is an upgrade for you, items that stay good for levels first
+  ("lasts to 55": get it while you're here), and what your next level opens ("Soon"). Chat notes
+  when you enter a zone with upgrades, leave one with upgrades still there, or a level opens one.
+  Quest givers' tooltips name the upgrade. **Full** detail or **hints** only, your choice.
 - **Shopping list.** What to buy at the Auction House, from vendors, and what drops along the way,
   ticked off by itself as your bags, bank and mail fill, priced by Polestar.
 - **Your faction only.** Sources for the other faction, by flag or by place, never show.

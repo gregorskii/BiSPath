@@ -414,4 +414,93 @@ do
 	BP.Zone.Clear()
 end
 print("zone ok")
+-- Discover: an item that stays good ("lasts to N") comes first and is named
+-- when you leave; a quest your next level opens shows under Soon; hints only
+-- hides the item.
+do
+	local P = Polestar
+	local oldQ, oldN, oldDB, oldMap, oldPlan, oldEach = P.Codex.Quest, P.Codex.Npc, P.QuestDB, C_Map.GetBestMapForUnit, BP.LastPlan, P.Codex.Each
+	local oldLevel, oldTime, oldPrint = UnitLevel, GetTime, BP.Print
+	local now, said = 1000, {}
+	UnitLevel = function() return 50 end
+	GetTime = function() return now end
+	BP.Print = function(msg) said[#said + 1] = msg end
+	local zq = {
+		[9001] = { id = 9001, title = "Zone quest", minLevel = 45, rewards = { 1001 }, start = { npc = { 9101 } } },
+		[9004] = { id = 9004, title = "Soon quest", minLevel = 51, rewards = { 1001 }, start = { npc = { 9101 } } },
+	}
+	P.Codex.Quest = function(id) return zq[id] or oldQ(id) end
+	P.Codex.Npc = function(id) if id == 9101 then return { name = "Giver", spawns = { { map = 1434, x = 30, y = 40 } } } end return oldN(id) end
+	local codexEach = oldEach
+	P.Codex.Each = function(kind, fn)
+		if kind == "quest" then for q in pairs(zq) do fn(q) end return end
+		return codexEach(kind, fn)
+	end
+	P.QuestDB = { GetAvailableQuests = function() return {} end, PlayerContext = function() return { level = UnitLevel() } end,
+		CheckAvailable = function(q, ctx) local r = zq[q]; if r and r.minLevel and ctx.level < r.minLevel then return false, "level" end return r ~= nil, nil end }
+	C_Map.GetBestMapForUnit = function() return 1434 end
+	BP.LastPlan = nil
+	S.minUpgrade = 0
+	-- Nothing you can reasonably get beats the head before 60 (the better one is a raid drop).
+	BP.ClearCache(); assert(BP.BuildLongevityNow(), "the catalogue is read")
+	assert(BP.LastsTo(1001) == 60, "good until 60, got " .. tostring(BP.LastsTo(1001)))
+	BP.Zone.Clear(); BP.Zone.BuildNow()
+	local ups = BP.Zone.Upgrades()
+	assert(#ups == 1 and ups[1].quest == 9001 and ups[1].lasts == 60, "the zone's upgrade lasts")
+	local soon = BP.Zone.Soon()
+	assert(#soon == 1 and soon[1].quest == 9004 and soon[1].atLevel == 51, "next level's quest under Soon")
+	-- Entering says what is here; leaving after a while names what is still there.
+	BP.Zone.OnZone()
+	assert(said[#said] and said[#said]:find("1 upgrade for you here", 1, true) and said[#said]:find("lasts to 60", 1, true), "entering: " .. tostring(said[#said]))
+	now = now + 600
+	C_Map.GetBestMapForUnit = function() return 1 end
+	BP.Zone.OnZone()
+	local left = false
+	for _, m in ipairs(said) do if m:find("Left", 1, true) and m:find("Zone quest", 1, true) then left = true end end
+	assert(left, "leaving names what is still there")
+	-- A quest at your level that just opened.
+	C_Map.GetBestMapForUnit = function() return 1434 end
+	UnitLevel = function() return 51 end
+	BP.Zone.OnLevel(51)
+	assert(said[#said]:find("Level 51 opened 1 upgrade quest", 1, true) and said[#said]:find("Soon quest", 1, true), "level up: " .. tostring(said[#said]))
+	-- Hints only: no item name in chat.
+	S.discoverHints = "hints"
+	assert(not BP.Zone.Short(ups[1], BP.Zone.Hints()):find("Item1001", 1, true), "hints hide the item")
+	S.discoverHints = nil
+	-- A better quest head at 55: the first one lasts to 54 only.
+	UnitLevel = function() return 50 end
+	ENV.items[1099] = { inv = 1, req = 55, class = 4, subclass = 1, stats = { int = 40, spi = 30, sp = 40 } }
+	ENV.codexItems[1099] = { sources = { { type = "quest", quest = 510 } } }
+	BP.ClearCache(); BP.BuildLongevityNow()
+	assert(BP.LastsTo(1001) == 54, "replaced at 55, got " .. tostring(BP.LastsTo(1001)))
+	ENV.items[1099], ENV.codexItems[1099] = nil, nil
+	BP.ClearCache()
+	P.Codex.Quest, P.Codex.Npc, P.QuestDB, C_Map.GetBestMapForUnit, BP.LastPlan, P.Codex.Each = oldQ, oldN, oldDB, oldMap, oldPlan, oldEach
+	UnitLevel, GetTime, BP.Print = oldLevel, oldTime, oldPrint
+	BP.Zone.Clear()
+end
+print("discover ok")
+-- The tracker: Details opens on what the pick needs; Guide me takes Polestar's
+-- BiS Path tab to the step for this pick.
+do
+	local dp = ENV.drive(BP)
+	local q
+	for _, e in ipairs(dp.slots) do if e.src and e.src.row and e.src.row.type == "quest" and not e.have then q = e break end end
+	assert(q, "a quest pick")
+	local lines = BP.DetailLines(q)
+	assert(#lines > 0 and lines[1].head, "details start with a heading")
+	local E, P = Polestar.Engine, Polestar
+	local oldTabs, oldSel, oldG, oldI, oldGo, oldHide = E.GetTabs, E.SelectTab, E.GetGuide, E.GetStepIndex, E.Goto, P.SetHidden
+	local picked, went, shown
+	E.GetTabs = function() return { { guideId = "levelling/1" }, { guideId = "lookup/bispath/1" } } end
+	E.SelectTab = function(i) picked = i end
+	E.GetGuide = function() return { id = "lookup/bispath/1", steps = { { bpFor = 4 }, { bpFor = q.pick.id }, { bpFor = 5 }, { bpFor = q.pick.id } } } end
+	E.GetStepIndex = function() return 3 end
+	E.Goto = function(i) went = i end
+	P.SetHidden = function(h) shown = (h == false) end
+	assert(BP.Tracker.GuideMe(q), "guided")
+	assert(picked == 2 and went == 4 and shown, "the BiS Path tab, at this pick's next step, window shown")
+	E.GetTabs, E.SelectTab, E.GetGuide, E.GetStepIndex, E.Goto, P.SetHidden = oldTabs, oldSel, oldG, oldI, oldGo, oldHide
+end
+print("tracker ok")
 print("harness ok")

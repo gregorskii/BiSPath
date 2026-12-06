@@ -58,15 +58,32 @@ hand (a friend is sending it, for example).
 
 ## Upgrades where you are
 
-While you level, BiS Path also looks at **the zone you are in**, plan or no plan:
+An MMO is about discovery as much as chasing items. While you level, BiS Path looks at **the zone
+you are in**, plan or no plan, and tells you what is worth having here:
 
-1. **It asks Polestar which quests you can take now** (your level, faction, the quests you have
-   done, the chains you are on).
-2. **It keeps the ones whose quest giver stands in this zone.**
+1. **It reads which quests reward gear and where their givers stand** (Polestar's data, once per
+   session, in the background).
+2. **It keeps the ones you can take now**, by Polestar's own rule: your level, faction, race and
+   class, the quests you have done or hold, earlier quests in a chain.
 3. **It asks Forever Leveling BiS whether the reward is an upgrade** (the best of a choice of
    rewards), for the spec you plan for, at or above your **Upgrade at least** setting.
-4. **With a plan, items the plan already chases are left out** (they are the tracker's picks).
+4. **It checks how long the item stays good**: at each later level, with Forever Leveling BiS's
+   weights for that level, is there an item you can reasonably get (quests, dungeons, crafts,
+   vendors of your faction; no raids, PvP rank gear or world drops) that is 10% better? If not for
+   5 levels or more, the item **lasts to** that level, and it comes first. *Example: gloves at 50
+   that nothing beats until 55 show "lasts to 55": worth getting while you are here, even at +15%.*
+5. **With a plan, items the plan already chases are left out** (they are the tracker's picks).
 
-The tracker lists the best three under *"In <zone>"*; click one for Polestar's arrow to the quest
-giver. Hover a quest giver and its tooltip says the same: *"BiS Path Cracking Maury's Foot:
-Beggar's Leggings  +23% Legs"*. The menu turns either off.
+The tracker shows them under *"In <zone>"* (three at most), then **Soon**: quests here that open
+at your next two levels. Click one for Polestar's arrow to the quest giver; hover a quest giver and
+its tooltip says the same.
+
+**Full or hints.** Too much detail spoils discovery, so the heading has a switch: **Full** shows
+the item, the quest and the arrow; **Hints** only that an upgrade waits here, for which slot and
+how long it lasts. You find it.
+
+**In chat:** entering a zone with upgrades says so (*"Burning Steppes: 2 upgrades for you here"*);
+leaving one you spent a few minutes in names lasting or big upgrades you didn't take (*"Left the
+Hinterlands with upgrades still there: Saving Sharpbeak (+86% Trinket)"*); a new level names the
+upgrade quests it just opened here. The menu turns the notes, the tracker list, the tooltip lines
+or full detail on and off.
