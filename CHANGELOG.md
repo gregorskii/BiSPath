@@ -19,6 +19,10 @@ All notable changes to BiS Path. The format follows
 - Gains show in percent over what you wear, as Polestar shows them ("+23%"), with Forever Leveling
   BiS's points in the tooltip; "new" for an empty slot.
 - The tracker's bar names the slot next to the item, when collapsed.
+- Tracker: the NEXT list is an accordion: click a pick to open what it needs in place, without
+  changing the current one; its Guide me switches to it. Show all lists every pick. The tracker
+  grows downward (held by its top-left corner), and Reset window position resets it too.
+- The menu's on/off switches for the zone list, tooltip lines and chat notes turn back on.
 - Tracker: Guide me (was Take me there, which only set the arrow Polestar sets anyway) opens
   Polestar's BiS Path tab at the pick's step, or Polestar's guide for the item when there is no
   route; Details opens the tracker on what the pick needs (the chain, this step's goals with your

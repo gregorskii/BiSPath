@@ -123,15 +123,22 @@ local function build()
 	-- Wider or narrower from the corner grip; its height follows what it shows.
 	frame.grip = BP.MakeResizable(frame, 230, 28, 560, 900, function(w)
 		save().w = math.floor(w + 0.5)
+		T.PinTop() -- sizing can leave it held by another corner
 		T.Refresh()
 	end)
 	frame:SetFrameStrata("MEDIUM")
 	frame:SetClampedToScreen(true)
 	frame:SetMovable(true)
 	frame:EnableMouse(true)
+	-- Held by its top-left corner, so Details and the lists grow it downward
+	-- (held by its middle, it grew up as well). Older saves are moved over to
+	-- the corner the first time it shows.
 	local pos = save()
 	if pos.point then frame:SetPoint(pos.point, UIParent, pos.rel or pos.point, pos.x or 0, pos.y or 0)
-	else frame:SetPoint("RIGHT", UIParent, "RIGHT", -60, 120) end
+	else frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -60, -220) end
+	frame:HookScript("OnShow", function()
+		if save().point ~= "TOPLEFT" and C_Timer and C_Timer.After then C_Timer.After(0, T.PinTop) end
+	end)
 
 	local bg = K.tex(frame, "BACKGROUND", "bg")
 	bg:SetAllPoints()
@@ -147,9 +154,7 @@ local function build()
 	bar:SetScript("OnDragStart", function() frame:StartMoving() end)
 	bar:SetScript("OnDragStop", function()
 		frame:StopMovingOrSizing()
-		local p, _, rel, x, y = frame:GetPoint()
-		local t = save()
-		t.point, t.rel, t.x, t.y = p, rel, x, y
+		T.PinTop()
 	end)
 	bar:SetScript("OnClick", function() BP.Toggle("plan") end)
 	local star = bar:CreateTexture(nil, "ARTWORK")
@@ -211,14 +216,16 @@ local function build()
 	end
 	-- Details: open the tracker on what this pick needs (right-click: BiS Path's panel).
 	frame.open = K.pill(body, "Details", function()
-		save().expanded = not save().expanded
+		local cur = frame.current and frame.current.pick.id
+		if save().open == cur then save().open = nil else save().open = cur end
 		T.Refresh()
 	end, 78)
 	frame.open:SetHeight(22)
 	frame.open:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	frame.open:HookScript("OnClick", function(_, button)
 		if button == "RightButton" then
-			save().expanded = not save().expanded -- undo the left-click toggle above
+			local cur = frame.current and frame.current.pick.id
+			if save().open == cur then save().open = nil else save().open = cur end -- undo the left-click toggle above
 			BP.Toggle("plan"); if frame.current and BP.ShowDetails then BP.ShowDetails(frame.current) end
 		end
 	end)
@@ -278,14 +285,15 @@ local function row(i)
 	r.effort = K.text(r, "small", "textMuted", "RIGHT")
 	r.effort:SetPoint("RIGHT", -10, 0)
 	r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	-- Click: do this one now (the tracker follows it). Right-click: its details.
+	-- Click: open or close its details here, as an accordion (one open at a
+	-- time). Right-click: BiS Path's details panel.
 	r:SetScript("OnClick", function(self, button)
 		local e = self.entry
 		if not e then return end
 		if button == "RightButton" then
 			if BP.ShowDetails then BP.Toggle("plan"); BP.ShowDetails(e) end
 		else
-			save().focus = e.pick.id
+			if save().open == e.pick.id then save().open = nil else save().open = e.pick.id end
 			T.Refresh()
 		end
 	end)
@@ -293,7 +301,7 @@ local function row(i)
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 		GameTooltip:SetItemByID(self.entry.pick.id)
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine("Click: do this one now  ·  Right-click: details", 0.6, 0.6, 0.6)
+		GameTooltip:AddLine("Click: what it needs, here  ·  Right-click: BiS Path's panel", 0.6, 0.6, 0.6)
 		GameTooltip:Show()
 	end)
 	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -357,13 +365,21 @@ end
 
 -- The pick's details, inside the tracker (Details): its lines from
 -- BP.DetailLines, below the buttons. Returns the new y.
-local function detailsSection(e, y)
+local function clearDetails()
 	for _, fs in ipairs(frame.dlines) do fs:Hide() end
-	if not save().expanded then return y end
+	if frame.accGuide then frame.accGuide:Hide() end
+	frame.dn = 0
+end
+
+-- withButtons: a pick from the list, opened as an accordion: Guide me under
+-- its lines (Polestar to that pick, and the tracker with it).
+local function detailsSection(e, y, indent, withButtons)
+	if save().open ~= e.pick.id then return y end
 	local lines = BP.DetailLines and BP.DetailLines(e) or {}
-	local n = 0
+	local first = frame.dn + 1
 	for _, l in ipairs(lines) do
-		n = n + 1
+		frame.dn = frame.dn + 1
+		local n = frame.dn
 		local fs = frame.dlines[n]
 		if not fs then
 			fs = frame.body:CreateFontString(nil, "OVERLAY")
@@ -373,15 +389,32 @@ local function detailsSection(e, y)
 		end
 		BP.Font(fs, l.head and "caption" or "small")
 		fs:SetTextColor(BP.Color(l.head and "textMuted" or "textDim"))
-		if l.head and n > 1 then y = y + 4 end
+		if l.head and n > first then y = y + 4 end
 		fs:ClearAllPoints()
-		fs:SetPoint("TOPLEFT", 10 + (l.indent or 0), -y)
+		fs:SetPoint("TOPLEFT", 10 + (indent or 0) + (l.indent or 0), -y)
 		fs:SetPoint("RIGHT", frame.body, "RIGHT", -10, 0)
 		fs:SetText(l.text)
 		fs:Show()
 		y = y + fs:GetStringHeight() + (l.head and 4 or 2)
 	end
-	if n == 0 then return y end
+	if withButtons then
+		if not frame.accGuide then
+			frame.accGuide = K.primary(frame.body, "Guide me", function()
+				local it = frame.accEntry
+				if not it then return end
+				-- This pick becomes the tracker's (it follows Polestar on the
+				-- BiS Path tab anyway; on another tab, this holds it).
+				save().focus, save().open = it.pick.id, nil
+				T.GuideMe(it)
+				T.Refresh()
+			end, 100)
+			frame.accGuide:SetHeight(20)
+		end
+		frame.accEntry = e
+		y = y + 4
+		frame.accGuide:ClearAllPoints(); frame.accGuide:SetPoint("TOPLEFT", 10 + (indent or 0), -y); frame.accGuide:Show()
+		y = y + 20
+	end
 	return y + 8
 end
 
@@ -433,6 +466,29 @@ function T.GuideMe(e)
 	end
 	BP.Print("Polestar has no guide or place for this one.")
 	return false
+end
+
+-- Hold the tracker by its top-left corner where it stands now, and keep that.
+function T.PinTop()
+	if not frame then return end
+	local left, top = frame:GetLeft(), frame:GetTop()
+	if not (left and top) then return end
+	frame:ClearAllPoints()
+	frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+	local t = save()
+	t.point, t.rel, t.x, t.y = "TOPLEFT", "BOTTOMLEFT", left, top
+end
+
+-- Back to where it starts (the menu's Reset window position).
+function T.ResetPosition()
+	local t = save()
+	t.point, t.rel, t.x, t.y, t.w = nil, nil, nil, nil, nil
+	if not frame then return end
+	frame:ClearAllPoints()
+	frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -60, -220)
+	frame:SetWidth(WIDTH)
+	T.PinTop()
+	T.Refresh()
 end
 
 -- One upgrade row: the item (or, with hints only, what kind of thing it is),
@@ -607,6 +663,7 @@ function T.Refresh()
 	for _, r in ipairs(frame.rows) do r:Hide() end
 	local y
 	if not current then
+		clearDetails()
 		frame.icon:Hide(); frame.name:Hide(); frame.src:Hide(); frame.now:Hide(); frame.go:Hide(); frame.open:Hide(); frame.listHead:Hide()
 		frame.empty:SetText(total > 0 and "Every pick of the plan is in hand. Optimize again for the next ones." or "No plan yet. Open BiS Path (/bpath) and press Optimize.")
 		frame.empty:Show()
@@ -626,13 +683,20 @@ function T.Refresh()
 	y = 10 + 30 + 8 + frame.now:GetStringHeight() + 8
 	frame.go:ClearAllPoints(); frame.go:SetPoint("TOPLEFT", 10, -y)
 	frame.open:ClearAllPoints(); frame.open:SetPoint("LEFT", frame.go, "RIGHT", 6, 0)
-	frame.open.label:SetText(save().expanded and "Less" or "Details")
+	frame.open.label:SetText(save().open == current.pick.id and "Less" or "Details")
 	y = y + 22 + 10
-	y = detailsSection(current, y)
+	clearDetails()
+	y = detailsSection(current, y, 0, false)
 
+	-- NEXT: the first LIST_MAX, or all of them (Show all): every pick can be
+	-- looked over, and opened in place, without changing the current one.
+	local waiting = 0
+	for _, e in ipairs(list) do if e ~= current and not have(e.pick.id) then waiting = waiting + 1 end end
+	local max = T.ListMax or LIST_MAX
+	local limit = save().allNext and waiting or max
 	local shown = 0
 	for _, e in ipairs(list) do
-		if e ~= current and not have(e.pick.id) and shown < LIST_MAX then
+		if e ~= current and not have(e.pick.id) and shown < limit then
 			shown = shown + 1
 			if shown == 1 then
 				frame.listHead:ClearAllPoints(); frame.listHead:SetPoint("TOPLEFT", 10, -y); frame.listHead:Show()
@@ -644,13 +708,33 @@ function T.Refresh()
 			r.icon:SetTexture(K.itemIcon(e.pick.id))
 			local done = have(e.pick.id)
 			r.icon:SetDesaturated(done)
-			r.name:SetText((done and (BP.InlineIcon("check", 10, "success") .. " ") or "") .. K.itemName(e.pick.id))
+			local isOpen = save().open == e.pick.id
+			r.name:SetText((done and (BP.InlineIcon("check", 10, "success") .. " ") or "") .. K.itemName(e.pick.id)
+				.. " " .. BP.InlineIcon(isOpen and "chevron-down" or "chevron-right", 9, "textMuted"))
 			r.effort:SetText(BP.EffortText(BP.PickSeconds(e)))
 			r:Show()
 			y = y + 18
+			if isOpen then y = detailsSection(e, y + 2, 20, true) end
 		end
 	end
 	if shown == 0 then frame.listHead:Hide() end
+	if waiting > max then
+		if not frame.more then
+			frame.more = CreateFrame("Button", nil, frame.body)
+			frame.more:SetHeight(18)
+			frame.more.label = K.text(frame.more, "small", "accent")
+			frame.more.label:SetPoint("LEFT", 0, 0)
+			frame.more:SetScript("OnClick", function() save().allNext = not save().allNext or nil; T.Refresh() end)
+		end
+		frame.more.label:SetText(save().allNext and ("Show fewer " .. BP.InlineIcon("chevron-up", 9, "accent"))
+			or ("Show all " .. waiting .. " picks " .. BP.InlineIcon("chevron-down", 9, "accent")))
+		frame.more:SetWidth(frame.more.label:GetStringWidth() + 4)
+		frame.more:ClearAllPoints(); frame.more:SetPoint("TOPLEFT", 34, -y)
+		frame.more:Show()
+		y = y + 18
+	elseif frame.more then
+		frame.more:Hide()
+	end
 	y = zoneSection(y + 4)
 	frame:SetHeight(28 + y + 8)
 end

@@ -20,6 +20,8 @@ local function mock(name)
 		if k == "GetText" then return function(self) return self._text or "" end end
 		if k == "SetText" then return function(self, s) self._text = s end end
 		if k == "GetPoint" then return function() return "CENTER", nil, "CENTER", 0, 0 end end
+		if k == "GetLeft" then return function() return 1200 end end
+		if k == "GetTop" then return function() return 700 end end
 		if k == "GetVerticalScroll" then return function() return 0 end end
 		if k == "GetEffectiveScale" then return function() return 1 end end
 		if k:match("^Create") then return function() return mock(k) end end

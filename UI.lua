@@ -1396,14 +1396,14 @@ local function build()
 			{ text = "Clear the plan", func = function() BP.ClearPlan() end },
 			{ text = "Reset everything (settings and plan)", color = "danger", func = function() BP.ResetSettings(true) end },
 			{ text = (BP.Settings().zoneUpgrades == false and "Show" or "Hide") .. " this zone's upgrades on the tracker", func = function()
-				local s2 = BP.Settings(); s2.zoneUpgrades = (s2.zoneUpgrades == false) and nil or false
+				local s2 = BP.Settings(); if s2.zoneUpgrades == false then s2.zoneUpgrades = nil else s2.zoneUpgrades = false end
 				if BP.Tracker then BP.Tracker.Refresh() end
 			end },
 			{ text = (BP.Settings().giverTips == false and "Show" or "Hide") .. " upgrades on quest givers' tooltips", func = function()
-				local s2 = BP.Settings(); s2.giverTips = (s2.giverTips == false) and nil or false
+				local s2 = BP.Settings(); if s2.giverTips == false then s2.giverTips = nil else s2.giverTips = false end
 			end },
 			{ text = (BP.Settings().discoverChat == false and "Turn on" or "Turn off") .. " zone notes in chat (entering, leaving, new level)", func = function()
-				local s2 = BP.Settings(); s2.discoverChat = (s2.discoverChat == false) and nil or false
+				local s2 = BP.Settings(); if s2.discoverChat == false then s2.discoverChat = nil else s2.discoverChat = false end
 			end },
 			{ text = "Zone upgrades: " .. (BP.Settings().discoverHints == "hints" and "show everything" or "hints only"), func = function()
 				local s2 = BP.Settings(); s2.discoverHints = (s2.discoverHints == "hints") and "full" or "hints"
@@ -1778,6 +1778,7 @@ end
 function BP.ResetUI()
 	BP.Account().window = {}
 	BP.Account().detailsWidth = nil
+	if BP.Tracker and BP.Tracker.ResetPosition then BP.Tracker.ResetPosition() end
 	if frame then
 		frame:ClearAllPoints()
 		frame:SetPoint("CENTER")

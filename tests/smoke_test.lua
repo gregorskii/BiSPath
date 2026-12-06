@@ -126,13 +126,16 @@ assert(BP.NowText(BP.LastPlan.slots[1]) ~= nil, "a now line")
 BP.Account().tracker.collapsed = true
 BP.Tracker.Refresh()
 BP.Account().tracker.collapsed = nil
--- A click on a pick in the list makes it the current one.
+-- A click on a pick in the list opens it in place (an accordion); it does
+-- not change the current pick (Guide me does). A second click closes it.
 local second
 for _, r in ipairs(BiSPathTracker.rows or {}) do if r.entry then second = r break end end
 if second then
 	local clicked = second.entry.pick.id
 	second._scripts.OnClick(second, "LeftButton")
-	assert(BP.Account().tracker.focus == clicked, "the clicked pick is the focus")
+	assert(BP.Account().tracker.open == clicked and BP.Account().tracker.focus == nil, "the clicked pick opens, the current stays")
+	second._scripts.OnClick(second, "LeftButton")
+	assert(BP.Account().tracker.open == nil, "a second click closes it")
 end
 SlashCmdList.BISPATH("tracker")
 assert(not BiSPathTracker:IsShown(), "/bpath tracker hides it")
@@ -563,4 +566,52 @@ do
 	end
 end
 print("factions ok")
+-- The tracker is held by its top-left corner: it grows downward.
+do
+	BP.Tracker.Show()
+	BP.Tracker.PinTop()
+	local t = BP.Account().tracker
+	assert(t.point == "TOPLEFT" and t.rel == "BOTTOMLEFT", "held by its top-left corner")
+	BP.ResetUI()
+	assert(BP.Account().tracker.point == "TOPLEFT", "reset puts it back, still held by the corner")
+end
+print("tracker position ok")
+-- The list opens as an accordion: one pick at a time, its details under it;
+-- its Guide me makes it the tracker's pick.
+do
+	local tp = ENV.drive(BP)
+	BP.Tracker.Show()
+	local cur = BP.Tracker.Current()
+	BP.Tracker.Refresh()
+	local other = BiSPathTracker.rows[1] and BiSPathTracker.rows[1].entry -- the first in NEXT
+	assert(cur and other, "a current pick and another")
+	local t = BP.Account().tracker
+	t.open = other.pick.id
+	BP.Tracker.Refresh()
+	local f = BiSPathTracker
+	assert(f.accGuide and f.accGuide:IsShown(), "the open row has Guide me")
+	f.accGuide._scripts.OnClick(f.accGuide)
+	assert(t.focus == other.pick.id and t.open == nil, "Guide me: that pick is the tracker's now")
+	assert(BP.Tracker.Current().pick.id == other.pick.id, "and current")
+	t.focus = nil
+end
+print("accordion ok")
+-- Show all: every pick can be looked over without changing the current one.
+do
+	ENV.drive(BP)
+	BP.Tracker.Show()
+	BP.Tracker.ListMax = 3
+	local function visible() local n = 0 for _, r in ipairs(BiSPathTracker.rows) do if r:IsShown() then n = n + 1 end end return n end
+	BP.Account().tracker.allNext = nil
+	BP.Tracker.Refresh()
+	assert(visible() == 3 and BiSPathTracker.more:IsShown(), "three, and Show all")
+	local before = BP.Tracker.Current()
+	BiSPathTracker.more._scripts.OnClick(BiSPathTracker.more)
+	assert(BP.Account().tracker.allNext and visible() > 3, "all of them")
+	assert(BP.Tracker.Current() == before, "the current pick stays")
+	BiSPathTracker.more._scripts.OnClick(BiSPathTracker.more)
+	assert(not BP.Account().tracker.allNext and visible() == 3, "Show fewer folds it back")
+	BP.Tracker.ListMax = nil
+end
+print("show all ok")
 print("harness ok")
