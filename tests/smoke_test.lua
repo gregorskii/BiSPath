@@ -1110,6 +1110,22 @@ do
 	local rough = K.sourceText({ kind = "quests", rough = "A snapshot", row = { type = "quest", label = "X" } })
 	assert(rough:find("rough estimate", 1, true), "a rough estimate says so")
 
+	-- Each faction at its own pace: the Argent Dawn from Neutral 0.
+	local oldTarget = BP.TargetLevel
+	GetFactionInfoByID = function(id) if id == 529 then return "Argent Dawn", "", 4, 0, 3000, 0 end end
+	BP.TargetLevel = function() return 58 end
+	assert(G.Seconds(3000, 529) == 4 * 3600, "Friendly at 750 an hour, at 58")
+	-- Friendly to Revered: 6,000 at 750, then 12,000 at 350 (kills stop at Honored).
+	assert(G.Seconds(18000, 529, 3000) == math.floor(6000 / 750 * 3600 + 12000 / 350 * 3600 + 0.5), "slower past Honored")
+	-- Below level 55 the Plaguelands are above you: 40% of the rate.
+	BP.TargetLevel = function() return 52 end
+	assert(G.Seconds(3000, 529) == 10 * 3600, "at 52: ten hours, not four")
+	assert(G.Need(529, 5).seconds == 10 * 3600, "the need counts it")
+	assert(G.RateText(529, 4):find("about 300 reputation an hour (its content starts near level 55)", 1, true), "the rate in words")
+	-- A faction with no rate of its own: the general one.
+	assert(G.Seconds(1500, 47) == 2 * 3600, "general rate")
+	BP.TargetLevel = oldTarget
+
 	L.Travel, Polestar.Compat.MapToWorld = oldTravel, oldCompat
 	Polestar.Codex.Quest, L.QuestChain, L.QuestEnd, Polestar.Codex.Item, Polestar.Codex.Npc = savedQuest, savedChain, savedEnd, savedItem, savedNpc
 	GetFactionInfoByID = oldInfo

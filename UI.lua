@@ -477,6 +477,9 @@ local function makeRow(parent, i)
 				local needText = BP.RepGates and BP.RepGates.NeedText(need)
 					or string.format("%s with %s", BP.STANDING and BP.STANDING[need.standing] or "?", need.name)
 				GameTooltip:AddLine("Needs " .. needText .. " first: counted in its time", BP.Color("warning"))
+				if BP.RepGates and need.faction then
+					GameTooltip:AddLine("   ~" .. BP.EffortText(need.seconds):gsub("^~", "") .. " at " .. BP.RepGates.RateText(need.faction, need.have) .. " (an estimate)", 0.6, 0.6, 0.6, true)
+				end
 			end
 		end
 		BP.AddEstimateNotes(GameTooltip, e.src)
@@ -1024,7 +1027,8 @@ function BP.DetailLines(e)
 			local want = BP.STANDING and BP.STANDING[need.standing] or tostring(need.standing)
 			local now = BP.Standing and BP.Standing(need.faction)
 			local have = BP.STANDING and BP.STANDING[now or need.have] or "?"
-			line(colored("text", want .. " with " .. need.name) .. colored("textMuted", "  (you: " .. have .. ")"), 4)
+			local rate = (BP.RepGates and need.faction) and ("  ·  about " .. BP.EffortText(need.seconds):gsub("^~", "") .. ", " .. BP.RepGates.RateText(need.faction, need.have)) or ""
+			line(colored("text", want .. " with " .. need.name) .. colored("textMuted", "  (you: " .. have .. ")" .. rate), 4)
 		end
 	end
 	local parts = BP.TimeParts and BP.TimeParts(e) or {}

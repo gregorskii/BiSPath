@@ -52,6 +52,47 @@ G.BASE = { [TIMBERMAW] = -3500 }
 -- long costs a pick its place; one that runs short costs the player hours.
 G.REP_PER_HOUR = 750
 
+-- Factions whose reputation comes slower than that. No source gives a rate
+-- an hour; these are worked out from what each kill, turn-in and quest is
+-- worth (WoW Forever guides, Dec 2026: Method's Argent Dawn guide,
+-- ConquestCapped's Cenarion Circle guide; Classic guides for the rest),
+-- solo, rounded down. `rate` while the easy reputation lasts, `slow` from
+-- standing `slowAt` on (kills that stop counting, turn-ins only), and below
+-- `level` its content is above you: G.UNDER_LEVEL of the rate.
+--   Argent Dawn: +5 a Plaguelands undead to Friendly (to Honored in
+--     Stratholme and Scholomance), zone quests over 1,000 each; then bosses,
+--     quests and Scourgestones (+25 and a +25 token for 20 kills).
+--   Timbermaw Hold: +5 a Deadwood or Winterfall furbolg (Felwood 48+), only
+--     their named ones past Revered.
+--   Cenarion Circle: Silithus one-time quests (about 5,500 in all), cultists
+--     +1 to Honored; Forever removed the Twilight Texts turn-in (Nov 25), so
+--     after the quests only Silithyst and Abyssal Council turn-ins.
+--   Thorium Brotherhood: 25 a material turn-in to Friendly; then Dark Iron
+--     Residue from Blackrock Depths (960 for Friendly to Honored).
+--   Wintersaber Trainers: repeatable Winterspring quests only, a known grind.
+--   Shen'dralar: Dire Maul North librams and runs.
+--   Ravenholdt: +5 a Syndicate kill until Honored, then Thieves' Tools.
+G.RATES = {
+	[529] = { level = 55, rate = 750, slowAt = 6, slow = 350 }, -- Argent Dawn
+	[576] = { level = 48, rate = 750, slowAt = 7, slow = 300 }, -- Timbermaw Hold
+	[609] = { level = 54, rate = 600, slowAt = 6, slow = 300 }, -- Cenarion Circle
+	[59] = { level = 52, rate = 500, slowAt = 5, slow = 300 },  -- Thorium Brotherhood
+	[589] = { level = 58, rate = 250 },                         -- Wintersaber Trainers
+	[809] = { level = 58, rate = 400 },                         -- Shen'dralar
+	[349] = { level = 30, rate = 600, slowAt = 6, slow = 250 }, -- Ravenholdt
+}
+G.UNDER_LEVEL = 0.4 -- below a faction's content level: lower mobs, fewer quests, or none yet
+
+-- Reputation an hour with `faction` while in standing `inStanding` (the one
+-- you're climbing out of), at level `level` (the plan's target).
+function G.Rate(faction, inStanding, level)
+	local r = G.RATES[faction]
+	if not r then return G.REP_PER_HOUR end
+	local rate = (r.slowAt and inStanding >= r.slowAt) and r.slow or r.rate
+	if r.level and level and level < r.level then rate = rate * G.UNDER_LEVEL end
+	return rate
+end
+
 local STANDING_NAME = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
 G.STANDING_NAME = STANDING_NAME
 
@@ -83,8 +124,33 @@ function G.Gap(faction, standing)
 	return gap > 0 and gap or 0
 end
 
-function G.Seconds(points)
-	return math.floor((points or 0) / G.REP_PER_HOUR * 3600 + 0.5)
+-- Seconds to earn `points` reputation; with `faction`, from where you stand
+-- (value `from`, else your own) standing by standing at each one's rate.
+function G.Seconds(points, faction, from)
+	points = points or 0
+	if not faction then return math.floor(points / G.REP_PER_HOUR * 3600 + 0.5) end
+	local level = BP.TargetLevel and BP.TargetLevel() or (UnitLevel and UnitLevel("player")) or 60
+	local v = from or G.Value(faction)
+	local goal, secs = v + points, 0
+	while v < goal do
+		local st = 1
+		for i, bottom in ipairs(G.BOTTOM) do if v >= bottom then st = i end end
+		local top = math.min(goal, G.BOTTOM[st + 1] or goal)
+		if top <= v then top = goal end
+		secs = secs + (top - v) / G.Rate(faction, st, level) * 3600
+		v = top
+	end
+	return math.floor(secs + 0.5)
+end
+
+-- The rate in words, for tooltips: "about 350 reputation an hour".
+function G.RateText(faction, standing)
+	local level = BP.TargetLevel and BP.TargetLevel() or 60
+	local rate = G.Rate(faction, standing or G.StandingOf(faction), level)
+	local r = G.RATES[faction]
+	local under = r and r.level and level < r.level
+	return string.format("about %d reputation an hour%s", math.floor(rate + 0.5),
+		under and (" (its content starts near level " .. r.level .. ")") or "")
 end
 
 local function factionName(faction)
@@ -104,7 +170,7 @@ function G.Need(faction, standing)
 	local points = G.Gap(faction, standing)
 	if points <= 0 then return nil end
 	return { faction = faction, name = factionName(faction), standing = standing, have = G.StandingOf(faction),
-		points = points, seconds = G.Seconds(points) }
+		points = points, seconds = G.Seconds(points, faction) }
 end
 
 -- "Neutral with Timbermaw Hold (3,425 reputation to go)".

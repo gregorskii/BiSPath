@@ -6,6 +6,14 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Reputation is timed per faction, not at one flat 750 an hour: the Argent
+  Dawn, Timbermaw Hold, Cenarion Circle, Thorium Brotherhood, Wintersaber
+  Trainers, Shen'dralar and Ravenholdt climb at their own estimated rates,
+  slower once kills stop counting and well below the level their content
+  starts. The Argent Dawn's Friendly at level 52 is now about 10 hours, not 4.
+  Tooltips and Details show the rate used.
+
 ## [0.2.3-alpha] - 2026-12-06
 
 ### Added
