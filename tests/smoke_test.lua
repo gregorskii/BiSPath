@@ -111,4 +111,31 @@ for _, e in ipairs(BP.LastPlan.slots) do if e.pick and e.src and e.src.row and e
 BiSPathDetails.go._scripts.OnClick(BiSPathDetails.go)
 assert(navigated and navigated.map and navigated.x and navigated.y, "Take me there passed no coordinates")
 print("details ok")
+-- The Darkmoon Faire: off, its vendor's item never shows; on, it does, with its
+-- gold counted as time at the gold-per-hour setting.
+S.target, S.specMode, S.session, S.effort = nil, "main", nil, "high"
+S.content.faire, S.goldPerHour = true, 20
+local fp = ENV.drive(BP)
+local faireItem
+for _, e in ipairs(fp.slots) do if e.pick and e.pick.id == 1013 then faireItem = e end end
+assert(faireItem and faireItem.src and faireItem.src.kind == "faire", "Faire on: the Faire item is planned")
+assert(faireItem.src.gold == 50000 and math.abs(faireItem.src.goldSeconds - 0.25 * 3600) < 1, "5g at 20g/h is a quarter hour")
+-- A gold budget smaller than its price leaves it for another day.
+S.goldBudget = 1
+fp = ENV.drive(BP)
+for _, e in ipairs(fp.slots) do
+	if e.pick and e.pick.id == 1013 then assert(e.inSession == false and e.overGold, "over a 1g budget") end
+end
+assert(fp.limited, "a gold budget limits the plan")
+S.goldBudget, S.content.faire = nil, false
+print("faire and gold ok")
+-- One spec alone: shadow's line scores, gains and labels, not the main spec's.
+S.specMode = "line:2"
+local sp = ENV.drive(BP)
+assert(#sp.lines == 1 and sp.lines[1].spec == "shadow" and sp.lines[1].index == 2, "shadow alone")
+for _, e in ipairs(sp.slots) do
+	if e.pick and e.gain ~= nil and e.pick.id ~= 1005 then assert(e.gain == 1.5, "shadow's gain, got " .. tostring(e.gain)) end
+end
+S.specMode = "main"
+print("single spec ok")
 print("harness ok")

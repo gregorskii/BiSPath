@@ -23,9 +23,11 @@ local DEFAULTS = {
 	effort = "medium",              -- low | medium | high
 	target = nil,                   -- nil = the character's level
 	minPct = 80,                    -- flag picks below this share of the slot's best
-	content = { quests = true, dungeons = true, raids = false, farming = true, crafting = true, vendors = true, pvp = false },
+	content = { quests = true, dungeons = true, raids = false, farming = true, crafting = true, vendors = true, pvp = false, faire = false },
+	goldPerHour = 20,               -- gold you make in an hour: prices count as that much time
+	goldBudget = nil,               -- gold to spend on the plan, in gold; nil = no limit
 	useWishLists = true,
-	specMode = "main",              -- main | both (every FLBiS spec line)
+	specMode = "main",              -- main | line:N (one FLBiS spec line) | both (Hybrid: every line)
 	session = nil,                  -- hours to spend this session; nil = no limit
 	hideHave = false,
 }
@@ -66,7 +68,26 @@ BP.CONTENT = {
 	{ key = "crafting", label = "Crafting" },
 	{ key = "vendors", label = "Vendors" },
 	{ key = "pvp", label = "PvP" },
+	{ key = "faire", label = "Faire" },
 }
+
+-- Is the Darkmoon Faire in town this week? From the game's calendar when the
+-- client has one (true / false), else nil: not known.
+function BP.FaireActive()
+	local Cal = C_Calendar
+	if not (Cal and Cal.GetNumDayEvents and Cal.GetDayEvent and C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime) then return nil end
+	local ok, result = pcall(function()
+		if Cal.OpenCalendar and not BP._calendarOpened then Cal.OpenCalendar(); BP._calendarOpened = true end
+		local now = C_DateAndTime.GetCurrentCalendarTime()
+		for i = 1, Cal.GetNumDayEvents(0, now.monthDay) do
+			local ev = Cal.GetDayEvent(0, now.monthDay, i)
+			if ev and type(ev.title) == "string" and ev.title:lower():find("darkmoon", 1, true) then return true end
+		end
+		return false
+	end)
+	if ok then return result end
+	return nil
+end
 
 -- The character's current PvP rank: number (1 Private/Scout .. 14, 0 for
 -- none), its name, and the share of the way to the next rank (0..1).
@@ -329,6 +350,19 @@ local CAPITALS = {
 	Horde = { [1453] = "Stormwind", [1455] = "Ironforge", [1457] = "Darnassus" },
 }
 function BP.EnemyCapitals() return CAPITALS[UnitFactionGroup("player") or ""] or {} end
+
+-- The character's FLBiS spec lines, for the spec picker: { { index, label } }.
+function BP.SpecLines()
+	local FLB = BP.FLB()
+	local out = {}
+	if not (FLB and FLB.GetSpecLines) then return out end
+	local ok, got = pcall(FLB.GetSpecLines)
+	for i, l in ipairs(ok and type(got) == "table" and got or {}) do
+		if i > 3 then break end
+		out[#out + 1] = { index = i, label = l.spec and (l.spec:gsub("^%l", string.upper)) or ("Spec " .. i) }
+	end
+	return out
+end
 
 ---------------------------------------------------------------------------
 -- Messages

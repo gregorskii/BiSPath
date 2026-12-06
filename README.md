@@ -25,11 +25,13 @@ slot, a Polestar route to collect them and a shopping list for the trip.
 
 - **Optimize for your play style.** A target level (now, or *Pre-BiS 60* while you level), an
   effort level (Low, Medium, High) and the content you want: quests, dungeons, raids, farming,
-  crafting, vendors, PvP.
-- **Both specs.** Scores every spec line you set up in Forever Leveling BiS and prefers items good
-  for all of them.
+  crafting, vendors, PvP, and the Darkmoon Faire when it is in town.
+- **Pick your spec, or both.** One button per spec you set up in Forever Leveling BiS (say Holy or
+  Shadow), or **Hybrid** for the piece that is best across all of them.
 - **Gain per hour and "Tonight".** Picks are ranked by gain per hour; give it 1, 2 or 4 hours and it
   plans the best use of that time.
+- **Gold counts.** Prices are counted as the time it takes you to earn them, and a gold budget keeps
+  the plan affordable.
 - **Bundled runs.** Items from one dungeon, raid or mob share their runs, and the time counts them
   once. A drop too slow alone is picked when it rides along with runs you make anyway.
 - **One Polestar route.** The picks become a single guide in its own Polestar tab, in value order,
@@ -89,8 +91,9 @@ it to pin, skip or pick another. **Build Polestar route** opens the plan in Pole
 
 ## How it works
 
-See [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md): where every number comes from, how effort and
-bundling are counted, and what is an estimate.
+- **[The plain-language guide](docs/guide/README.md)**: step by step, with worked examples, so any
+  player can check how it decides. Start here.
+- [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md): the same for developers.
 
 ## Known limits
 

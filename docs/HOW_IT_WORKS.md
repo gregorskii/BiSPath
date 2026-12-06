@@ -16,8 +16,8 @@ content go on.
 - **At your own level:** Forever Leveling BiS's own score (`ScoreItem`), exactly as its tooltips.
 - **At another target level:** Forever Leveling BiS's weights for that level (`GetWeights`) over
   the item's stats. An estimate: no set bonuses, procs or weapon speed rules.
-- **Both specs:** a score per spec line; the item's score is its average share of each line's
-  best, so an item good for both wins.
+- **Specs:** one spec line alone (its weights, gains and weapon setup), or **Hybrid**: a score per
+  spec line, the item's score its average share of each line's best, so an item good for all wins.
 
 **% of best** is the item's share of the best item found for the slot from any source, including
 ones your choices leave out (raids while Raids is off, for example).
@@ -36,6 +36,11 @@ objectives and open prerequisites, a drop's expected kills or runs (40 minutes a
 - counts PvP rank gear from your current rank: hours that grow steeply with the rank (rank 13 from
   nothing is about 900 hours), or a trip to the vendor when you hold the rank;
 - counts raid-only reputations (Zandalar, Brood of Nozdormu, Hydraxian) as raids;
+- adds gold as time: a source's price (the Codex's vendor cost, or a craft's reagents at Polestar's
+  Auction House prices) divided by your gold per hour; a Darkmoon Faire prize with no gold price
+  counts 2 hours of ticket turn-ins;
+- drops Darkmoon Faire sources unless Faire is on, and holiday sources always (NPC titles name
+  them; Polestar's data has no event flag);
 - drops every source for the other faction: by Polestar's faction, race and class checks, by the
   NPC's faction, and by place (an NPC only in the other faction's capitals);
 - drops PvP rank gear unless PvP is on, and anything on your Forever Leveling BiS blacklist.
@@ -52,7 +57,8 @@ not the sum. After the first picks, an item whose own time is over the cap is pi
 ## 5. Order and Tonight
 
 Picks are taken greedily by gain per hour of the time each adds (bundles counted once). With a
-session budget, only what fits it is planned for tonight; the rest shows as *Another day*.
+session budget, only what fits it is planned for tonight; with a gold budget, only what the gold
+covers; the rest shows as *Another day* or *Over budget*.
 
 ## 6. Picks
 

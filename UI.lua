@@ -5,7 +5,7 @@
 local _, ns = ...
 local BP = ns.BP
 
-local W, H = 620, 680
+local W, H = 660, 720
 local PAD = 16
 local ROW_H = 40
 
@@ -164,15 +164,15 @@ end
 ---------------------------------------------------------------------------
 
 local MEDIA = "Interface\\AddOns\\Polestar\\Media\\UI\\"
-local KIND_ICON = { quests = "icon-accept", dungeons = "icon-dungeon", raids = "icon-elite", farming = "icon-kill", crafting = "icon-craft", vendors = "icon-vendor", pvp = "flag" }
+local KIND_ICON = { quests = "icon-accept", dungeons = "icon-dungeon", raids = "icon-elite", farming = "icon-kill", crafting = "icon-craft", vendors = "icon-vendor", pvp = "flag", faire = "icon-buy" }
 local function inlineIcon(name, size, colorName)
 	local r, g, b = BP.Color(colorName or "textDim")
 	return string.format("|T%s%s:%d:%d:0:0:64:64:0:64:0:64:%d:%d:%d|t", MEDIA, name, size, size, r * 255, g * 255, b * 255)
 end
 BP.InlineIcon = inlineIcon
 
-local KIND_LABEL = { quests = "Quest", dungeons = "Dungeon", raids = "Raid", farming = "Farm", crafting = "Craft", vendors = "Vendor", pvp = "PvP" }
-local KIND_COLOR = { quests = "quest", dungeons = "npc", raids = "danger", farming = "place", crafting = "item", vendors = "textDim", pvp = "danger" }
+local KIND_LABEL = { quests = "Quest", dungeons = "Dungeon", raids = "Raid", farming = "Farm", crafting = "Craft", vendors = "Vendor", pvp = "PvP", faire = "Faire" }
+local KIND_COLOR = { quests = "quest", dungeons = "npc", raids = "danger", farming = "place", crafting = "item", vendors = "textDim", pvp = "danger", faire = "item" }
 
 local function itemName(id)
 	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
@@ -314,6 +314,10 @@ local function makeRow(parent, i)
 		GameTooltip:AddLine("|c" .. BP.Hex("accent") .. "BiS Path|r")
 		GameTooltip:AddLine(sourceText(e.src), 1, 1, 1, true)
 		if e.src then GameTooltip:AddDoubleLine("Effort", BP.EFFORT_LABEL[BP.EffortTier(e.src.seconds)] .. "  " .. BP.EffortText(e.src.seconds), 0.7, 0.7, 0.7, 1, 1, 1) end
+		if e.src and (e.src.gold or 0) > 0 then
+			GameTooltip:AddDoubleLine("  of which gold", string.format("%s  =  %s at %dg/h", (GetCoinTextureString or tostring)(e.src.gold), BP.EffortText(e.src.goldSeconds), BP.Settings().goldPerHour or 20), 0.7, 0.7, 0.7, 1, 1, 1)
+		end
+		if e.src and e.src.goldNote then GameTooltip:AddLine(e.src.goldNote, 0.7, 0.7, 0.7) end
 		GameTooltip:AddDoubleLine("Share of slot's best", string.format("%d%%", math.floor((e.pct or 1) * 100 + 0.5)), 0.7, 0.7, 0.7, 1, 1, 1)
 		if plan and plan.lines and #plan.lines > 1 then
 			for li, line in ipairs(plan.lines) do
@@ -402,9 +406,9 @@ local function fillRow(r, e)
 	if e.why == "wish" then r.flag:SetText(inlineIcon("star", 14, "accent"))
 	elseif e.why == "pinned" then r.flag:SetText(inlineIcon("lock", 13, "accent"))
 	elseif e.order then r.flag:SetText(colored("textMuted", "#" .. e.order)) end
-	local later = plan and plan.session and e.order == nil and not e.have
+	local later = plan and plan.limited and e.order == nil and not e.have
 	r:SetAlpha(later and 0.45 or 1)
-	if later then r.effort:Set("Another day", "textMuted") end
+	if later then r.effort:Set(e.overGold and "Over budget" or "Another day", "textMuted") end
 	-- Names arrive late for uncached items.
 	if not (C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) and Item and Item.CreateFromItemID then
 		Item:CreateFromItemID(id):ContinueOnItemLoad(function()
@@ -999,10 +1003,11 @@ local function subtitle()
 	local className = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[classFile]) or classFile or ""
 	local specName = spec and (spec:gsub("^%l", string.upper)) or ""
 	local level, target = UnitLevel("player") or 0, BP.TargetLevel()
-	if BP.Settings().specMode == "both" and plan and plan.lines and #plan.lines > 1 then
+	if plan and plan.lines and plan.lines[1] then
 		local names = {}
 		for _, l in ipairs(plan.lines) do names[#names + 1] = l.label end
 		specName = table.concat(names, " + ")
+		if #plan.lines > 1 then specName = specName .. " (hybrid)" end
 	end
 	local base = string.format("%s %s  ·  level %d", specName, className, level)
 	if target ~= level then base = base .. "  ·  |c" .. BP.Hex("accent") .. "planning for " .. target .. "|r" end
@@ -1024,8 +1029,32 @@ local function syncControls()
 	for _, c in ipairs(BP.CONTENT) do controls.content[c.key]:SetOn(s.content[c.key]) end
 	controls.wish:SetOn(s.useWishLists)
 	for h, b in pairs(controls.session) do b:SetOn((s.session or 0) == h) end
-	controls.specMain:SetOn(s.specMode ~= "both")
-	controls.specBoth:SetOn(s.specMode == "both")
+	for g, b in pairs(controls.gph) do b:SetOn((s.goldPerHour or 20) == g) end
+	for g, b in pairs(controls.gold) do b:SetOn((s.goldBudget or 0) == g) end
+	-- The spec pills follow the player's FLBiS spec lines.
+	local specLines = BP.SpecLines()
+	if #specLines == 0 then specLines = { { index = 1, label = "Main" } } end
+	local prevPill = nil
+	for i, line in ipairs(specLines) do
+		local b = controls.specPills[i]
+		if not b then
+			b = pill(controls.specAnchor:GetParent(), line.label, nil, 60)
+			controls.specPills[i] = b
+		end
+		b.label:SetText(line.label)
+		b:SetWidth(math.max(50, b.label:GetStringWidth() + 18))
+		b:SetScript("OnClick", function() s.specMode = (line.index == 1) and "main" or ("line:" .. line.index); syncControls() end)
+		b:ClearAllPoints()
+		if prevPill then b:SetPoint("LEFT", prevPill, "RIGHT", 6, 0) else b:SetPoint("LEFT", controls.specAnchor, "RIGHT", 10, 0) end
+		local on = (line.index == 1 and (s.specMode == "main" or s.specMode == "line:1" or not s.specMode)) or s.specMode == ("line:" .. line.index)
+		b:SetOn(on)
+		b:Show()
+		prevPill = b
+	end
+	for i = #specLines + 1, #controls.specPills do controls.specPills[i]:Hide() end
+	controls.specHybrid:ClearAllPoints()
+	controls.specHybrid:SetPoint("LEFT", prevPill, "RIGHT", 6, 0)
+	controls.specHybrid:SetOn(s.specMode == "both")
 	controls.hide:SetOn(s.hideHave)
 	frame.subtitle:SetText(subtitle())
 	local n = 0
@@ -1048,7 +1077,7 @@ function Refresh()
 	local s = BP.Settings()
 	local y, n, count = 0, 0, 0
 	local ordered = plan.slots
-	if plan.session then
+	if plan.limited then
 		ordered = {}
 		for _, e in ipairs(plan.slots) do ordered[#ordered + 1] = e end
 		table.sort(ordered, function(a, b)
@@ -1077,9 +1106,11 @@ function Refresh()
 	pages.plan.scroll:UpdateThumb()
 	local together, alone = plan.seconds or 0, plan.alone or 0
 	local saved = (alone - together > 600) and string.format("  |c%s(%s one by one)|r", BP.Hex("textMuted"), BP.EffortText(alone)) or ""
-	if plan.session then
-		frame.summary:SetText(string.format("|c%sTonight:|r %d picks  ·  %s  ·  +%.0f gain   |c%s%d upgrades in all, %s|r",
-			BP.Hex("accent"), plan.sessionCount or 0, BP.EffortText(plan.sessionSeconds or 0), plan.sessionValue or 0,
+	if plan.limited then
+		local goldText = ""
+		if plan.goldBudget then goldText = string.format("  ·  %dg of %dg", math.floor((plan.goldSpent or 0) / 10000 + 0.5), math.floor(plan.goldBudget / 10000)) end
+		frame.summary:SetText(string.format("|c%s%s:|r %d picks  ·  %s  ·  +%.0f gain%s   |c%s%d upgrades in all, %s|r",
+			BP.Hex("accent"), plan.session and "Tonight" or "Planned", plan.sessionCount or 0, BP.EffortText(plan.sessionSeconds or 0), plan.sessionValue or 0, goldText,
 			BP.Hex("textMuted"), count, BP.EffortText(together)))
 	else
 		frame.summary:SetText(string.format("%d upgrades to chase  ·  %s in all%s", count, BP.EffortText(together), saved))
@@ -1200,7 +1231,7 @@ local function build()
 	local card = CreateFrame("Frame", nil, p)
 	card:SetPoint("TOPLEFT", PAD, -PAD)
 	card:SetPoint("TOPRIGHT", -PAD, -PAD)
-	card:SetHeight(196)
+	card:SetHeight(234)
 	local cbg = tex(card, "BACKGROUND", "panel")
 	cbg:SetAllPoints()
 	BP.Border(card, 1, 1, 1, 0.08)
@@ -1245,6 +1276,14 @@ local function build()
 		controls.content[c.key] = b
 		prev = b
 	end
+	controls.content.faire.tooltip = function(tt)
+		tt:AddLine("Darkmoon Faire")
+		local here = BP.FaireActive()
+		if here == true then tt:AddLine("The Faire is in town this week (the game's calendar).", 0.42, 0.85, 0.6, true)
+		elseif here == false then tt:AddLine("The Faire is not in town this week (the game's calendar).", 0.98, 0.75, 0.3, true)
+		else tt:AddLine("Turn it on when the Faire is in town: its vendors are only there that week.", 1, 1, 1, true) end
+		tt:AddLine("Prizes bought with tickets count about 2 hours of turn-ins each.", 0.7, 0.7, 0.7, true)
+	end
 	controls.content.pvp.tooltip = function(tt)
 		local rank, name, progress = BP.PvPRank()
 		tt:AddLine("PvP rank gear")
@@ -1275,13 +1314,46 @@ local function build()
 	end
 	local c6 = caption(card, "Specs")
 	c6:SetPoint("LEFT", prev, "RIGHT", 22, 0)
-	controls.specMain = pill(card, "Main", function() s.specMode = "main"; syncControls() end, 50)
-	controls.specMain:SetPoint("LEFT", c6, "RIGHT", 10, 0)
-	controls.specBoth = pill(card, "Both", function() s.specMode = "both"; syncControls() end, 50)
-	controls.specBoth:SetPoint("LEFT", controls.specMain, "RIGHT", 6, 0)
-	controls.specBoth.tooltip = function(tt)
-		tt:AddLine("Both specs")
-		tt:AddLine("Scores every spec line you set up in Forever Leveling BiS (Settings, spec lines) and prefers items good for all of them.", 0.7, 0.7, 0.7, true)
+	-- One pill per FLBiS spec line (Holy, Shadow, ...), then Hybrid: built in syncControls.
+	controls.specAnchor = c6
+	controls.specPills = {}
+	controls.specHybrid = pill(card, "Hybrid", function() s.specMode = "both"; syncControls() end, 60)
+	local c7 = caption(card, "Gold")
+	c7:SetPoint("TOPLEFT", LABEL_X, -208)
+	controls.gph = {}
+	prev = nil
+	for _, g in ipairs({ 10, 20, 40 }) do
+		local b = pill(card, g .. "g/h", function() s.goldPerHour = g; syncControls() end, 50)
+		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -212) end
+		b.tooltip = function(tt)
+			tt:AddLine("Gold you make in an hour")
+			tt:AddLine("Prices count as the time it takes you to earn them: at " .. g .. "g an hour, a 100g item adds " .. string.format("%.1f", 100 / g) .. " hours.", 0.7, 0.7, 0.7, true)
+		end
+		controls.gph[g] = b
+		prev = b
+	end
+	local c8 = caption(card, "Budget")
+	c8:SetPoint("LEFT", prev, "RIGHT", 22, 0)
+	controls.gold = {}
+	local prevB
+	for _, g in ipairs({ 0, 100, 300 }) do
+		local b = pill(card, g == 0 and "Any" or (g .. "g"), function() s.goldBudget = (g > 0) and g or nil; syncControls() end, g == 0 and 44 or 52)
+		if prevB then b:SetPoint("LEFT", prevB, "RIGHT", 6, 0) else b:SetPoint("LEFT", c8, "RIGHT", 10, 0) end
+		b.tooltip = function(tt)
+			tt:AddLine("Gold to spend on the plan")
+			tt:AddLine("Picks that would go over it wait for another day.", 0.7, 0.7, 0.7, true)
+		end
+		controls.gold[g] = b
+		prevB = b
+	end
+
+	controls.specHybrid.tooltip = function(tt)
+		tt:AddLine("Hybrid: good for every spec")
+		if #BP.SpecLines() > 1 then
+			tt:AddLine("Scores each of your Forever Leveling BiS spec lines and prefers the piece that is best across all of them.", 0.7, 0.7, 0.7, true)
+		else
+			tt:AddLine("Set up your other spec in Forever Leveling BiS (Settings, spec lines) to plan for both.", 0.98, 0.75, 0.3, true)
+		end
 	end
 
 	-- Optimize + progress, under the card.
@@ -1308,7 +1380,7 @@ local function build()
 	rs:SetScript("OnClick", function() wipe(s.skips); BP.RunOptimize() end)
 
 	-- Results list.
-	local listTop = -(PAD + 196 + 28)
+	local listTop = -(PAD + 234 + 28)
 	local listHead = CreateFrame("Frame", nil, p)
 	listHead:SetPoint("TOPLEFT", PAD, listTop)
 	listHead:SetPoint("TOPRIGHT", -PAD, listTop)

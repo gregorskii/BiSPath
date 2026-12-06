@@ -6,6 +6,21 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Spec picker: plan for one of your Forever Leveling BiS spec lines (Holy or Shadow, say, with that
+  spec's weapon setup) or Hybrid, the best piece across all of them.
+- Gold counts: prices are counted as the time it takes you to earn them (10, 20 or 40g an hour), and
+  a gold budget (100g, 300g) leaves what it can't cover for another day.
+- Darkmoon Faire switch: Faire vendors and prizes when the Faire is in town (the tooltip reads the
+  game's calendar where the client has one); ticket prizes count about 2 hours of turn-ins.
+- A plain-language guide in `docs/guide/`: how BiS Path decides, step by step, with worked examples.
+
+### Fixed
+
+- "Take me there" now hands Polestar's arrow the full place.
+- Darkmoon Faire and holiday vendors are no longer planned when they are not there.
+
 ## [0.1.0] - 2026-12-05
 
 First public version.

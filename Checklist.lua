@@ -137,7 +137,7 @@ function BP.Checklist(plan)
 	end
 
 	for _, e in ipairs(plan.slots) do
-		if e.pick and e.src and not e.have and (not plan.session or e.inSession) then
+		if e.pick and e.src and not e.have and (not plan.limited or e.inSession) then
 			local id, row = e.pick.id, e.src.row
 			local entry = { id = id, slot = e.slot.label, kind = e.src.kind, seconds = e.src.seconds, group = e.src.group, quests = 0, steps = 0 }
 			data.items[#data.items + 1] = entry

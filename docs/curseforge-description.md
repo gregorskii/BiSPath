@@ -12,8 +12,10 @@ Polestar route to collect them, and a shopping list for the trip.
 ## Features
 
 - **Optimize for how you play:** target level (or Pre-BiS 60), Low / Medium / High effort, and the
-  content you want: quests, dungeons, raids, farming, crafting, vendors, PvP.
-- **Both specs:** prefers items good for every spec line you set up in Forever Leveling BiS.
+  content you want: quests, dungeons, raids, farming, crafting, vendors, PvP, the Darkmoon Faire.
+- **Gold counts:** prices count as the time it takes you to earn them, with an optional gold budget.
+- **Your spec, or Hybrid:** plan for Holy, Shadow or any spec line you set up in Forever Leveling
+  BiS, or Hybrid for the piece that is best across all of them.
 - **Gain per hour and "Tonight":** the best use of 1, 2 or 4 hours.
 - **Bundled runs:** items from one dungeon or mob share their runs.
 - **One Polestar route** in its own tab, in value order, without repeated quests.

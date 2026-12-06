@@ -191,6 +191,7 @@ local EVENT_TITLES = {
 	"darkmoon faire", "lunar festival", "love is in the air", "noblegarden", "children's week",
 	"midsummer", "brewfest", "hallow's end", "harvest festival", "pilgrim", "winter veil", "feast of winter veil",
 }
+-- -> "faire" (a Darkmoon Faire NPC), "holiday", or false.
 local function eventNpc(npcId)
 	local C = codex()
 	local npc = npcId and C and C.Npc(npcId)
@@ -198,9 +199,14 @@ local function eventNpc(npcId)
 	if type(title) ~= "string" then return false end
 	title = title:lower()
 	for _, word in ipairs(EVENT_TITLES) do
-		if title:find(word, 1, true) then return true end
+		if title:find(word, 1, true) then return (word == "darkmoon faire") and "faire" or "holiday" end
 	end
 	return false
+end
+
+-- An event NPC a source may still use: the Faire's, while Faire is switched on.
+local function eventAllowed(kind)
+	return not kind or (kind == "faire" and BP.Settings().content.faire)
 end
 BP.EventNpc = eventNpc
 
@@ -229,7 +235,7 @@ local function rowFitsCharacter(row, p)
 	return true
 end
 
-local function judgeRow(row, target, bl, itemId, p)
+local function judgeRowRaw(row, target, bl, itemId, p)
 	-- PvP rank gear comes only through its rank (the "pvp" source), and only
 	-- with PvP switched on; its vendor's own row is not a way to get it.
 	local pvpItem = isPvpItem(itemId)
@@ -243,14 +249,14 @@ local function judgeRow(row, target, bl, itemId, p)
 	end
 	if row.available == false and not OK_WHY[row.why] then return nil end
 	if not rowFitsCharacter(row, p) then return nil end
-	if row.src and row.src.npc and eventNpc(row.src.npc) then return nil end
+	if row.src and row.src.npc and not eventAllowed(eventNpc(row.src.npc)) then return nil end
 	if row.type == "quest" and row.src and row.src.quest then
 		local C = codex()
 		local q = C and C.Quest(row.src.quest)
 		local starts = q and type(q.start) == "table" and q.start.npc
 		if type(starts) == "table" and #starts > 0 then
 			local everyday = false
-			for _, id in ipairs(starts) do if not eventNpc(id) then everyday = true; break end end
+			for _, id in ipairs(starts) do if eventAllowed(eventNpc(id)) then everyday = true; break end end
 			if not everyday then return nil end
 		end
 	end
@@ -292,6 +298,52 @@ local function judgeRow(row, target, bl, itemId, p)
 	end
 	if not kind then return nil end
 	return { kind = kind, seconds = (row.effort or 0) + extra, group = group, row = row, bundle = bundle }
+end
+
+-- Gold a source costs, in copper: a vendor's price (the Codex's), a craft's
+-- reagents at Polestar's Auction House prices. A Darkmoon Faire prize with no
+-- gold price is bought with tickets: their turn-ins are counted as time.
+local FAIRE_TICKETS_SECONDS = 2 * 3600 -- rough: the turn-ins for one prize
+local function goldCost(row, itemId)
+	local src = row.src or {}
+	local copper, extra, note = 0, 0, nil
+	if row.type == "vendor" or row.type == "rep" or row.type == "gift" or row.type == "pvp" then
+		copper = row.price or src.cost or 0
+		if copper == 0 and row.type == "pvp" then
+			local C = codex()
+			local rec = C and C.Item(itemId)
+			for _, s in ipairs(rec and rec.sources or {}) do
+				if s.type == "vendor" and s.cost then copper = s.cost; break end
+			end
+		end
+		if copper == 0 and src.npc and eventNpc(src.npc) == "faire" then
+			extra, note = FAIRE_TICKETS_SECONDS, "Darkmoon Faire tickets (estimate)"
+		end
+	elseif row.type == "craft" and BP.Reagents then
+		local M = Polestar and Polestar.Materials
+		for _, r in ipairs(BP.Reagents(itemId, src.spell) or {}) do
+			local ok, price = false, nil
+			if M and M.Price then ok, price = pcall(M.Price, r.item, r.count or 1) end
+			if ok and price then copper = copper + price end
+		end
+	end
+	return copper, extra, note
+end
+
+-- Every source as the plan sees it: its time, plus its gold counted as the
+-- time it takes you to earn it (Settings: gold per hour), and Faire sources
+-- under their own switch.
+local function judgeRow(row, target, bl, itemId, p)
+	local j = judgeRowRaw(row, target, bl, itemId, p)
+	if not j then return nil end
+	if row.src and row.src.npc and eventNpc(row.src.npc) == "faire" then j.kind = "faire" end
+	local copper, extra, note = goldCost(row, itemId)
+	local gph = math.max(1, BP.Settings().goldPerHour or 20)
+	local goldSeconds = (copper > 0) and (copper / 10000 / gph * 3600) or 0
+	j.gold, j.goldSeconds, j.goldNote = copper, goldSeconds, note
+	j.seconds = j.seconds + goldSeconds + extra
+	if j.bundle then j.bundle.base = (j.bundle.base or 0) + goldSeconds + extra end
+	return j
 end
 
 ---------------------------------------------------------------------------
@@ -453,6 +505,33 @@ local function run(progress)
 	for _, id in pairs(s.pins) do pinned[id] = true end
 	local me = player()
 
+	-- The spec lines scored, from the player's FLBiS spec lines (main first):
+	--   "main"      the main spec
+	--   "line:N"    one spec line alone (shadow only, say), with its own weapon setup
+	--   "both"      every line: Hybrid, items good for all of them
+	local lines = { { index = nil, spec = spec, setup = setup } }
+	local specLines = {}
+	if FLB.GetSpecLines then
+		local ok, got = pcall(FLB.GetSpecLines)
+		if ok and type(got) == "table" then specLines = got end
+	end
+	local mode = s.specMode or "main"
+	local one = tonumber(mode:match("^line:(%d+)$"))
+	if mode == "both" and #specLines > 1 then
+		lines = {}
+		for i, l in ipairs(specLines) do
+			if i > 3 then break end
+			lines[#lines + 1] = { index = (i == 1) and nil or i, spec = l.spec, setup = l.setup }
+		end
+	elseif one and specLines[one] then
+		lines = { { index = (one == 1) and nil or one, spec = specLines[one].spec, setup = specLines[one].setup or setup } }
+		setup = lines[1].setup -- that spec's weapons fill the hands
+	end
+	for _, l in ipairs(lines) do
+		l.weights = FLB.GetWeights(classFile, l.spec, target, l.setup) or {}
+		l.label = l.spec and (l.spec:gsub("^%l", string.upper)) or "?"
+	end
+
 	-- The scan groups the slots use with this weapon setup, and how many picks each feeds.
 	local slotGroups = {}
 	for _, slot in ipairs(BP.SLOTS) do slotGroups[slot.key] = { slot.group or slot.key } end
@@ -464,23 +543,6 @@ local function run(progress)
 		for _, g in ipairs(list) do need[g] = (need[g] or 0) + 1 end
 	end
 
-	-- The spec lines scored: the main spec, or with "Both specs" every line
-	-- the player set up in FLBiS (main first). Each has its own weights.
-	local lines = { { index = nil, spec = spec, setup = setup } }
-	if s.specMode == "both" and FLB.GetSpecLines then
-		local ok, got = pcall(FLB.GetSpecLines)
-		if ok and type(got) == "table" and #got > 1 then
-			lines = {}
-			for i, l in ipairs(got) do
-				if i > 3 then break end
-				lines[#lines + 1] = { index = (i == 1) and nil or i, spec = l.spec, setup = l.setup }
-			end
-		end
-	end
-	for _, l in ipairs(lines) do
-		l.weights = FLB.GetWeights(classFile, l.spec, target, l.setup) or {}
-		l.label = l.spec and (l.spec:gsub("^%l", string.upper)) or "?"
-	end
 	-- FLBiS scores exactly only at the character's own level; for another
 	-- target the score is its weights for that level over the item's stats.
 	local exact = (target == (UnitLevel("player") or target))
@@ -683,7 +745,7 @@ local function run(progress)
 
 	-- 3. Picks per slot.
 	phase("pick per slot")
-	local plan = { target = target, effort = s.effort, spec = spec, setup = setup, classFile = classFile, slots = {}, lines = lines, exact = exact }
+	local plan = { target = target, effort = s.effort, spec = lines[1].spec or spec, setup = setup, classFile = classFile, slots = {}, lines = lines, exact = exact, specMode = mode }
 	-- FLBiS's gain over what is worn, per line; "have" only when no line gains.
 	local function gains(en, id)
 		en.gains, en.value = {}, 0
@@ -819,6 +881,8 @@ local function run(progress)
 	-- (bundled runs counted once), within the session's time when one is set.
 	phase("order by gain per hour")
 	local budget = s.session and s.session * 3600 or nil
+	local goldBudget = s.goldBudget and s.goldBudget * 10000 or nil
+	local spent = 0
 	local left, picked, srcs, used, value = {}, 0, {}, 0, 0
 	for _, en in ipairs(plan.slots) do
 		if en.pick and en.src and not en.have then left[#left + 1] = en end
@@ -830,7 +894,7 @@ local function run(progress)
 			local list = { en.src }
 			for _, o in ipairs(srcs) do list[#list + 1] = o end
 			local added = math.max(300, BP.TogetherSeconds(list) - base)
-			local fits = not budget or used + added <= budget
+			local fits = (not budget or used + added <= budget) and (not goldBudget or spent + (en.src.gold or 0) <= goldBudget)
 			local ratio = (en.value or 0) / added
 			if fits and (not bestRatio or ratio > bestRatio) then bestI, bestRatio, bestAdded = i, ratio, added end
 		end
@@ -841,9 +905,15 @@ local function run(progress)
 		en.inSession = true
 		srcs[#srcs + 1] = en.src
 		used, value = used + bestAdded, value + (en.value or 0)
+		spent = spent + (en.src.gold or 0)
 	end
-	for _, en in ipairs(left) do en.inSession = false end -- did not fit tonight
+	for _, en in ipairs(left) do
+		en.inSession = false -- did not fit tonight, or the gold
+		if goldBudget and spent + (en.src.gold or 0) > goldBudget then en.overGold = true end
+	end
 	plan.session, plan.sessionSeconds, plan.sessionValue, plan.sessionCount = s.session, used, value, picked
+	plan.goldBudget, plan.goldSpent = goldBudget, spent
+	plan.limited = (budget ~= nil) or (goldBudget ~= nil)
 	return plan
 end
 
