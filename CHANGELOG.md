@@ -27,6 +27,9 @@ All notable changes to BiS Path. The format follows
   stages by travel instead of one chain after another.
 - "Prefer higher item level": among picks within 2% of the best score, the higher item level wins;
   exact ties always go to the higher item level.
+- Reputation in the route: before a stage that needs a standing, Polestar's own reputation guide for
+  the faction (its tips and branches), each step only while you are below the standing, so the route
+  moves on by itself once you reach it (the Desolace centaurs: the totems, then Buying Friendship).
 - Every route step says which pick it is for ("For: Brantwood Sash (Waist)").
 - Manual install steps (from the code, or with git) until the first release.
 - Reset the window (`/bpath reset ui`), clear the plan and its route (`/bpath reset plan`), reset

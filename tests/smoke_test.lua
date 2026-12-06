@@ -205,6 +205,12 @@ for i, st in ipairs(steps) do
 	if st.title == "Curated step" then curated = true end
 end
 assert(repAt and (not stageAt or repAt <= stageAt), "the reputation step comes first")
+-- Polestar's reputation guide is in the route before it, each step only while below the standing.
+local guideStep
+for _, st in ipairs(steps) do if st.title == "Pick your clan" then guideStep = st end end
+assert(guideStep, "Polestar's reputation guide is embedded")
+local last = guideStep.when[#guideStep.when]
+assert(last.k == "rep" and last.neg and last.standing == 5, "only while below the standing")
 assert(curated, "Polestar's hand-written guide is used")
 assert(select(2, BP.RepGuide(93, "Magram Clan Centaur")) == "Gelkis and Magram Centaur Reputation", "the clan's guide is found")
 for _, st in ipairs(steps) do assert(st.note and st.note:find("For: ", 1, true), "every step names its item") end

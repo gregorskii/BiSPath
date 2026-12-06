@@ -8,8 +8,12 @@ those steps are used: they carry its tips and warnings. Otherwise Polestar build
 **one step per stage of the chain**, from picking it up to handing it in, with the objectives in
 between (Polestar tours those in the best order by place).
 
-**Then, if a stage needs a reputation you don't have yet**, a reputation step goes in just before it,
-naming Polestar's reputation guide for that faction. The details panel opens that guide.
+**Then, if a stage needs a reputation you don't have yet**, Polestar's own reputation guide for that
+faction goes in just before it, as it is: its tips, and its own choices (the Desolace guide, for
+example, follows the Gelkis or the Magram depending on which clan's quests you picked up). Every one
+of those steps carries Polestar's own check "while below the standing you need", so **as soon as
+you reach it, Polestar skips the rest of that guide by itself** and the route goes on to the stage
+that needed it. With no reputation guide in Polestar, a single step names the standing to reach.
 
 **Then BiS Path puts all the stages in one line, by travel.** Each chain keeps its own order (a stage
 never comes before the one it needs), but the next stage is always the quickest to reach from where

@@ -143,6 +143,30 @@ local function repStep(need)
 		goals = { { t = "rep", faction = need.faction, factionName = need.name, standing = need.standing } } }
 end
 
+-- Polestar's reputation guide for a standing a stage wants, embedded as it is:
+-- its own branches (the Desolace guide picks Gelkis or Magram from what you
+-- carry) and checks. Each step gets Polestar's own condition "while below that
+-- standing" (`when !rep`), so the moment you reach it Polestar passes the rest
+-- by itself. Kept together (its jumps between its own steps must not skip
+-- another pick's), and closed by the reputation step. nil without a guide.
+local function repGuideSteps(need)
+	local gid = BP.RepGuide(need.faction, need.name)
+	local G = Polestar and Polestar.Guides
+	local def = gid and G and G.Get and G.Get(gid)
+	if not (def and G.ReadSteps) then return nil end
+	local ok, steps = pcall(G.ReadSteps, def)
+	if not (ok and type(steps) == "table" and #steps > 0) then return nil end
+	local out = BP.DataCopy(steps)
+	for _, st in ipairs(out) do
+		local when = {}
+		for i, w in ipairs(st.when or {}) do when[i] = w end
+		when[#when + 1] = { k = "rep", faction = need.faction, standing = need.standing, neg = true }
+		st.when = when
+	end
+	return out, def.title
+end
+BP.RepGuideSteps = repGuideSteps
+
 local function located(g)
 	if g.map and g.x and g.y then return { map = g.map, x = g.x, y = g.y } end
 	local sp = type(g.spots) == "table" and g.spots[1]
@@ -175,6 +199,8 @@ end
 -- The picks' stages in one line: each pick's own steps stay in order, and the
 -- next step is always the quickest to reach of the picks' next ones, from
 -- where the last one ended (ties: the pick worth more first).
+local function unitSteps(u) return u.block or { u } end
+
 local function interleave(segments)
 	local out = {}
 	local pos
@@ -187,18 +213,22 @@ local function interleave(segments)
 	while true do
 		local best, bestCost
 		for i, seg in ipairs(segments) do
-			local st = seg[at[i]]
-			if st then
-				local place = stepStart(st)
+			local unit = seg[at[i]]
+			if unit then
+				local place = stepStart(unitSteps(unit)[1])
 				local cost = place and travel(pos, place) or 0
 				if not bestCost or cost < bestCost then best, bestCost = i, cost end
 			end
 		end
 		if not best then break end
-		local st = segments[best][at[best]]
+		local unit = segments[best][at[best]]
 		at[best] = at[best] + 1
-		out[#out + 1] = st
-		pos = stepEnd(st) or pos
+		local list = unitSteps(unit)
+		for _, st in ipairs(list) do out[#out + 1] = st end
+		for k = #list, 1, -1 do
+			local e = stepEnd(list[k])
+			if e then pos = e break end
+		end
 	end
 	return out
 end
@@ -244,7 +274,8 @@ local function buildSteps(list)
 			for _, st in ipairs(seg) do
 				st.note = st.note and (st.note .. "  " .. forText) or forText
 			end
-			-- A standing a stage wants: its step just before that stage.
+			-- A standing a stage wants: Polestar's reputation guide, live, then the
+			-- reputation step, as one block just before that stage.
 			for _, need in ipairs(p.repNeeds or {}) do
 				local at = 1
 				for i, st in ipairs(seg) do
@@ -253,9 +284,13 @@ local function buildSteps(list)
 					end
 					if at ~= 1 then break end
 				end
+				local block = repGuideSteps(need) or {}
 				local rs = repStep(need)
-				rs.note = rs.note .. "  " .. forText
-				table.insert(seg, at, rs)
+				block[#block + 1] = rs
+				for _, st in ipairs(block) do
+					st.note = st.note and (st.note .. "  " .. forText) or forText
+				end
+				table.insert(seg, at, { block = block })
 			end
 			segments[#segments + 1] = seg
 		else

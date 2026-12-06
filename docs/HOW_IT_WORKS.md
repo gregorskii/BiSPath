@@ -78,7 +78,10 @@ other side's picks take their next choice.
 
 For each pick, Polestar's hand-written guide when it has one (`Lookup.CuratedGuide`, read with
 `Guides.ReadSteps`), else **Polestar builds the guide** from the chosen source (`Lookup.BuildGuide`:
-one step per chain stage). A reputation step goes before each stage whose standing is missing.
+one step per chain stage). Before each stage whose standing is missing goes Polestar's reputation
+guide for that faction (`Guides.ReadSteps`, its branches intact), every step with Polestar's
+`when !rep <faction> <standing>` predicate added so the engine passes the rest once the standing is
+reached, then a `rep` goal; the block is never split by the travel ordering.
 BiS Path then interleaves the picks' steps by travel (`Nav.API.Estimate` from where the last step
 ended; each pick's own order kept), and drops a quest taken, finished or handed in twice, a
 profession trained twice, and repeated travel. The steps are saved, so the tab survives a reload. The **Checklist** reads the same

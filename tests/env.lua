@@ -161,7 +161,9 @@ Polestar = {
 	Guides = {
 		List = function() return { { id = "tailoring" }, { id = "centaurs" }, { id = "forever/class/curated" } } end,
 		Get = function(id)
-			if id == "centaurs" then return { category = "Reputation", title = "Gelkis and Magram Centaur Reputation", keywords = "Gelkis Clan Centaur, Magram Clan Centaur" } end
+			if id == "centaurs" then return { category = "Reputation", title = "Gelkis and Magram Centaur Reputation", keywords = "Gelkis Clan Centaur, Magram Clan Centaur",
+				steps = { { title = "Pick your clan", goals = { { t = "accept", quest = 93224, map = 1443, x = 66.6, y = 10.9 } } },
+					{ title = "Buying Friendship", when = { { k = "onquest", q = { 93226 } } }, goals = { { t = "turnin", quest = 93226 } } } } } end
 			if id == "forever/class/curated" then return { category = "Class", title = "Curated guide", steps = { { title = "Curated step", goals = { { t = "accept", quest = 509 }, { t = "turnin", quest = 509 } } } } } end
 			return { kind = "profession", steps = { { goals = { { t = "craft", spell = 77, item = 1006, reagents = { { item = 2002, itemName = "Runecloth", count = 6 } } } } } } }
 		end,
