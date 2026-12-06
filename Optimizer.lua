@@ -17,7 +17,7 @@
 --
 -- BP.Optimize(onProgress(frac, text), onDone(plan)); BP.LastPlan
 
-local ADDON, ns = ...
+local _, ns = ...
 local BP = ns.BP
 
 local PER_GROUP_CATEGORY = 6 -- rough-ranked items kept per group and content kind
@@ -225,7 +225,8 @@ local function judgeRow(row, target, bl, itemId, p)
 	if row.why == "level" and target <= (UnitLevel("player") or 1) then return nil end
 	local src = row.src or {}
 	if src.npc and bl.boss[src.npc] then return nil end
-	local kind, extra, group = nil, 0, false
+	local kind, extra, group
+	extra, group = 0, false
 	local bundle -- { key, name, runSec, p, base }: runs shared with other picks
 	if row.type == "quest" then
 		local where
@@ -241,7 +242,7 @@ local function judgeRow(row, target, bl, itemId, p)
 		-- Out in the world, a drop with no known chance gets Polestar's 10%
 		-- guess: a BoE world drop at a fraction of a percent would look like
 		-- minutes of farming. Leave those out.
-		if not inst and not ((src.chance or 0) > 0) then return nil end
+		if not inst and (src.chance or 0) <= 0 then return nil end
 		kind = k or "farming"
 		local chance = (src.chance and src.chance > 0) and math.min(src.chance, 100) or 10
 		if inst then
@@ -573,12 +574,12 @@ local function run(progress)
 	-- 2c. Sources, best score first, until each group has its picks and alternatives.
 	phase("ask Polestar for sources")
 	local scored = {}
-	local gi, gn = 0, 0
-	for _ in pairs(pools) do gn = gn + 1 end
+	local gi, groupCount = 0, 0
+	for _ in pairs(pools) do groupCount = groupCount + 1 end
 	budgetAt = debugprofilestop()
 	for g, pool in pairs(pools) do
 		gi = gi + 1
-		progress(0.5 + 0.5 * gi / gn, "Asking Polestar where they come from… (" .. g .. ")")
+		progress(0.5 + 0.5 * gi / groupCount, "Asking Polestar where they come from… (" .. g .. ")")
 		-- Each line's score, then (with several lines) the average share of
 		-- each line's best in the group: an item good for both specs wins.
 		local list, best = {}, {}
@@ -777,9 +778,9 @@ local function run(progress)
 			plan.bundles[#plan.bundles + 1] = bd
 		end
 	end
-	local all, alone = chosen(nil), 0
-	for _, j in ipairs(all) do alone = alone + (j.seconds or 0) end
-	plan.seconds, plan.alone = BP.TogetherSeconds(all), alone
+	local planned, alone = chosen(nil), 0
+	for _, j in ipairs(planned) do alone = alone + (j.seconds or 0) end
+	plan.seconds, plan.alone = BP.TogetherSeconds(planned), alone
 	for _, en in ipairs(plan.slots) do en.pool = nil end
 
 	-- Value order: greedily the pick with the most gain per hour it adds

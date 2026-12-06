@@ -103,5 +103,11 @@ assert(BP.LastPlan and BP.LastPlan.exact == false, "target 55 at level 60 should
 print("target 55 plan ok, exact =", tostring(BP.LastPlan.exact))
 SlashCmdList.BISPATH("guide")
 for _, e in ipairs(BP.LastPlan.slots) do if e.pick then BP.ShowDetails(e) end end
+-- "Take me there" hands Polestar's arrow a full place (a Lua slip once passed only the map).
+local navigated
+Polestar.Nav.API.Navigate = function(owner, map, x, y, title) navigated = { owner = owner, map = map, x = x, y = y, title = title } return true end
+for _, e in ipairs(BP.LastPlan.slots) do if e.pick and e.src and e.src.row and e.src.row.type == "quest" then BP.ShowDetails(e) break end end
+BiSPathDetails.go._scripts.OnClick(BiSPathDetails.go)
+assert(navigated and navigated.map and navigated.x and navigated.y, "Take me there passed no coordinates")
 print("details ok")
 print("harness ok")

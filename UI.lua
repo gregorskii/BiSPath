@@ -2,7 +2,7 @@
 -- ladder, 1px hairlines). Two tabs: Plan (the Optimize controls and the
 -- picks) and Guide (the class's quick-read guide).
 
-local ADDON, ns = ...
+local _, ns = ...
 local BP = ns.BP
 
 local W, H = 620, 680
@@ -452,12 +452,6 @@ end
 -- hand-written notes, when there are any (guides/<CLASS>.md)
 ---------------------------------------------------------------------------
 
-local function inline(s)
-	s = s:gsub("%*%*(.-)%*%*", "|c" .. BP.Hex("text") .. "%1|r")
-	s = s:gsub("%*(.-)%*", "|c" .. BP.Hex("quest") .. "%1|r")
-	s = s:gsub("`(.-)`", "|c" .. BP.Hex("npc") .. "%1|r")
-	return s
-end
 
 local function money(copper)
 	copper = math.floor(copper or 0)
@@ -495,15 +489,6 @@ local function renderGuide(page)
 		page.regions[#page.regions + 1] = fs
 		return fs
 	end
-	local function rule()
-		local t = child:CreateTexture(nil, "ARTWORK")
-		t:SetColorTexture(1, 1, 1, 0.08)
-		t:SetHeight(1)
-		t:SetPoint("TOPLEFT", 0, y - 8)
-		t:SetWidth(width)
-		y = y - 18
-		page.regions[#page.regions + 1] = t
-	end
 	local function section(title) add("title", "accent", title, 0, 14) end
 	local function line(s, indent) return add("note", "textDim", s, 8 + (indent or 0), 1) end
 
@@ -517,19 +502,19 @@ local function renderGuide(page)
 		add("display", "text", "Nothing left to chase", 0, 16)
 		add("note", "textDim", "Every slot is already as good as these choices allow. Try a higher target level, more effort or more kinds of content.", 0, 4)
 	else
-		local m = data.money
+		local cash = data.money
 		add("display", "text", "Checklist", 0, 4)
 		add("note", "textMuted", string.format("%d items  ·  %s  ·  level %d  ·  %s effort", #data.items, BP.EffortText(plan.seconds or data.seconds), plan.target, BP.EFFORT_LABEL[plan.effort] or plan.effort), 0, 0)
 
 		section("Money")
-		local total = m.vendor + m.ah
+		local total = cash.vendor + cash.ah
 		line(colored("text", "Known so far: ") .. money(total))
-		if m.vendor > 0 then line("Vendors: " .. money(m.vendor), 12) end
-		if m.ah > 0 then line("Auction House: " .. money(m.ah) .. colored("textMuted", "  (Polestar's prices from your searches or Auctionator)"), 12) end
-		if m.unpriced > 0 then
-			line(colored("warning", m.unpriced .. (m.unpriced == 1 and " item has" or " items have") .. " no price yet") .. colored("textMuted", ": search them once at the Auction House and Polestar remembers the price."), 12)
+		if cash.vendor > 0 then line("Vendors: " .. money(cash.vendor), 12) end
+		if cash.ah > 0 then line("Auction House: " .. money(cash.ah) .. colored("textMuted", "  (Polestar's prices from your searches or Auctionator)"), 12) end
+		if cash.unpriced > 0 then
+			line(colored("warning", cash.unpriced .. (cash.unpriced == 1 and " item has" or " items have") .. " no price yet") .. colored("textMuted", ": search them once at the Auction House and Polestar remembers the price."), 12)
 		end
-		if total == 0 and m.unpriced == 0 then line(colored("success", "No gold needed beyond repairs.")) end
+		if total == 0 and cash.unpriced == 0 then line(colored("success", "No gold needed beyond repairs.")) end
 
 		-- The shopping list: one section per way of getting things, rows you
 		-- can tick, ticked by themselves once your bags, bank and mail hold enough.
@@ -828,7 +813,8 @@ local function buildFlyout()
 	bar:SetPoint("TOPLEFT", 12, -74); bar:SetPoint("TOPRIGHT", -12, -74); bar:SetHeight(58)
 	flyout.go = primary(bar, "Take me there", function()
 		local e = flyout.entry
-		local map, x, y, title = e and nextPlace(e)
+		local map, x, y, title
+		if e then map, x, y, title = nextPlace(e) end
 		local Nav = Polestar and Polestar.Nav and Polestar.Nav.API
 		if map and Nav and Nav.Navigate and Nav.Navigate(OWNER, map, x, y, title or itemName(e.pick.id)) then
 			BP.Print("Polestar's arrow: " .. tostring(title or "?") .. (zoneName(map) and (", " .. zoneName(map)) or ""))
