@@ -1244,6 +1244,7 @@ function BP.Optimize(onProgress, onDone)
 			BP.LastPlan = plan
 			if plan then pcall(BP.SavePlan, plan) end
 			onDone(plan, err)
+			if plan then BP.Fire("PLAN") end
 		end
 	end)
 end

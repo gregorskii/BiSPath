@@ -17,3 +17,4 @@ Optimizer.lua
 Route.lua
 Checklist.lua
 UI.lua
+Tracker.lua

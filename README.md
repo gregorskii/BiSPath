@@ -44,6 +44,9 @@ slot, a Polestar route to collect them and a shopping list for the trip.
 - **Details and directions.** Click a pick for its quest chain with your progress, the next quest
   giver and where they stand, drop chances and runs, vendor and reputation, and a *Take me there*
   button for Polestar's arrow.
+- **Tracker.** A small window on screen, like Polestar's: the gear you're after now, what to do next
+  ("Reach Friendly with the Magram", "Take Brutal Politics from Captain Pentigast", "Run Stratholme"),
+  *Take me there*, and the next picks, ticked off as you get them. Collapses to one bar.
 - **Shopping list.** What to buy at the Auction House, from vendors, and what drops along the way,
   ticked off by itself as your bags, bank and mail fill, priced by Polestar.
 - **Your faction only.** Sources for the other faction, by flag or by place, never show.
@@ -129,6 +132,7 @@ BiS's own command.)
 | `/bpath` | Open or close the window |
 | `/bpath go` | Optimize |
 | `/bpath list` | Open the Checklist (shopping list) |
+| `/bpath tracker` | Show or hide the tracker |
 | `/bpath log` | Where the last Optimize spent its time |
 | `/bpath reset ui` | Put the window back in the middle of the screen |
 | `/bpath reset plan` | Clear the current plan and its Polestar route |

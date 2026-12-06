@@ -6,6 +6,12 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The tracker: a small Polestar-style window with the pick you're after, what to do now, *Take me
+  there*, and the next picks ticked off as you get them; collapses to one bar, remembers where you
+  put it; "Got <item> · N picks left" in chat. `/bpath tracker` or the menu shows and hides it.
+
 ## [0.1.0-alpha] - 2026-12-05
 
 First public alpha. Tested by its author on one character (a level 51 priest); expect rough edges,

@@ -41,6 +41,8 @@ function geterrorhandler() return function(e) print("ERROR: " .. tostring(e)) en
 function UnitClass() return "Priest", "PRIEST" end
 function UnitLevel() return 60 end
 function UnitFactionGroup() return "Alliance" end
+function IsEquippedItem(id) return id == 1001 end
+C_Timer = { After = function(_, fn) fn() end }
 function GetTime() return os.clock() end
 function debugprofilestop() return os.clock() * 1000 end
 function GetCursorPosition() return 100, 100 end
@@ -201,7 +203,7 @@ ForeverLevelingBiSDB = { chars = { Me = { wish = { { 1005 } }, blacklist = { ite
 local ENV = {}
 function ENV.load()
 	local ns = {}
-	for _, f in ipairs({ "Core.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "UI.lua" }) do
+	for _, f in ipairs({ "Core.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "UI.lua", "Tracker.lua" }) do
 		local chunk = assert(loadfile(root .. "/" .. f))
 		chunk("BiSPath", ns)
 	end

@@ -17,7 +17,7 @@ read_globals = {
 	"Polestar", "ForeverLevelingBiS_API", "ForeverLevelingBiSDB", "ForeverLevelingBiSChar", "Auctionator",
 	"C_AddOns", "C_Calendar", "C_DateAndTime", "C_Item", "C_Map", "C_Timer", "Item",
 	"ChatEdit_InsertLink", "CreateColor", "CreateFrame", "date", "debugprofilestop", "DEFAULT_CHAT_FRAME",
-	"GameTooltip", "GetAddOnMetadata", "GetCoinTextureString", "GetCursorPosition", "geterrorhandler",
+	"GameTooltip", "GetAddOnMetadata", "IsEquippedItem", "GetCoinTextureString", "GetCursorPosition", "geterrorhandler",
 	"GetFactionInfoByID", "GetItemCount", "GetItemIcon", "GetItemInfo", "GetMoneyString", "GetNumSkillLines",
 	"GetPVPRankInfo", "GetPVPRankProgress", "GetSkillLineInfo", "GetTime", "InCombatLockdown", "IsModifiedClick",
 	"ITEM_QUALITY_COLORS", "LOCALIZED_CLASS_NAMES_MALE", "STANDARD_TEXT_FONT", "time", "tinsert", "UIParent",

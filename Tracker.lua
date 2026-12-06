@@ -1,0 +1,371 @@
+-- The tracker: a small window on screen, like Polestar's, saying what you are
+-- after and what to do now. It follows the plan in value order (the route's
+-- order): the current pick with its source and the next thing to do, then the
+-- picks still to get, ticked off as they reach your bags or you equip them.
+-- Collapsed, it is one bar: the current pick and the progress.
+--
+-- BP.Tracker.Show() / Hide() / Toggle() / Refresh(); BP.NowText(entry)
+
+local _, ns = ...
+local BP = ns.BP
+local K -- BP.UIKit, set once UI.lua has loaded
+
+local T = {}
+BP.Tracker = T
+
+local WIDTH = 270
+local LIST_MAX = 6
+local frame
+local owned = {} -- itemId -> true once seen in your bags or equipped (for the "Got it" line)
+
+---------------------------------------------------------------------------
+-- What the plan is after, and what to do now
+---------------------------------------------------------------------------
+
+local function codex() return Polestar and Polestar.Codex end
+
+local function have(id)
+	if IsEquippedItem and IsEquippedItem(id) then return true end
+	local n = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(id, true)) or (GetItemCount and GetItemCount(id, true)) or 0
+	return n > 0
+end
+
+-- The plan's picks still worth getting, in value order (the route's order).
+local function picks()
+	local plan = BP.LastPlan
+	local out = {}
+	for _, e in ipairs(plan and plan.slots or {}) do
+		if e.pick and e.src and not e.have and (not plan.limited or e.inSession) then out[#out + 1] = e end
+	end
+	table.sort(out, function(a, b) return (a.order or 999) < (b.order or 999) end)
+	return out
+end
+
+local STANDING = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
+
+-- One line: what to do now for this pick.
+function BP.NowText(e)
+	local src = e and e.src
+	if not src then return "" end
+	local row = src.row or {}
+	-- A standing the chain still wants comes first.
+	for _, need in ipairs(src.repNeeds or {}) do
+		if (BP.Standing and BP.Standing(need.faction) or 0) < need.standing then
+			return "Reach " .. (STANDING[need.standing] or "?") .. " with " .. need.name
+		end
+	end
+	local C, L = codex(), Polestar and Polestar.Lookup
+	if row.type == "quest" and row.src and row.src.quest then
+		local ok, prog = false, nil
+		if L and L.ChainProgress then ok, prog = pcall(L.ChainProgress, row.src.quest) end
+		local q = ok and prog and prog.quests and prog.quests[prog.step]
+		local id = q and q.id or row.src.quest
+		local title = (q and q.title) or (C and C.Quest(id) and C.Quest(id).title) or "the quest"
+		local state = q and q.state or "open"
+		if state == "log" then
+			local K2 = Polestar and Polestar.Compat
+			local done = K2 and K2.IsQuestComplete and K2.IsQuestComplete(id)
+			return (done and "Hand in " or "Do ") .. title
+		elseif state == "later" then
+			return title .. ((q and q.why) and (": " .. q.why) or ": not yet")
+		end
+		local cq = C and C.Quest(id)
+		local giver = cq and cq.start and cq.start.npc and cq.start.npc[1]
+		return "Take " .. title .. (giver and K and (" from " .. K.npcName(giver)) or "")
+	elseif row.type == "drop" then
+		local chance = row.chance or (row.src and row.src.chance)
+		local where = row.instance and C and C.Instance(row.instance)
+		local who = row.label or "the boss"
+		return (where and ("Run " .. where.name .. ": ") or "Farm ") .. who .. (chance and string.format(" (%.0f%%)", chance) or "")
+	elseif row.type == "vendor" or row.type == "rep" then
+		return "Buy from " .. (row.label or "the vendor") .. (row.zone and (", " .. row.zone) or "")
+	elseif row.type == "craft" then
+		return "Craft it" .. (row.label and (": " .. row.label) or "")
+	elseif row.type == "pvp" then
+		return "PvP rank " .. tostring(src.rank or "?") .. ", then buy it"
+	elseif row.type == "object" then
+		return "Loot " .. (row.label or "it") .. (row.zone and (", " .. row.zone) or "")
+	end
+	return K and K.sourceText(src) or ""
+end
+
+---------------------------------------------------------------------------
+-- The window
+---------------------------------------------------------------------------
+
+local function save()
+	local db = BP.Account()
+	db.tracker = db.tracker or {}
+	return db.tracker
+end
+
+local function build()
+	K = BP.UIKit
+	frame = CreateFrame("Frame", "BiSPathTracker", UIParent)
+	frame:SetSize(WIDTH, 30)
+	frame:SetFrameStrata("MEDIUM")
+	frame:SetClampedToScreen(true)
+	frame:SetMovable(true)
+	frame:EnableMouse(true)
+	local pos = save()
+	if pos.point then frame:SetPoint(pos.point, UIParent, pos.rel or pos.point, pos.x or 0, pos.y or 0)
+	else frame:SetPoint("RIGHT", UIParent, "RIGHT", -60, 120) end
+
+	local bg = K.tex(frame, "BACKGROUND", "bg")
+	bg:SetAllPoints()
+	bg:SetAlpha(0.92)
+	BP.Border(frame, 1, 1, 1, 0.12)
+
+	-- The bar: star, the current pick, progress, collapse, close.
+	local bar = CreateFrame("Button", nil, frame)
+	bar:SetPoint("TOPLEFT"); bar:SetPoint("TOPRIGHT"); bar:SetHeight(28)
+	local barBg = K.tex(bar, "BACKGROUND", "sidebar")
+	barBg:SetAllPoints()
+	bar:RegisterForDrag("LeftButton")
+	bar:SetScript("OnDragStart", function() frame:StartMoving() end)
+	bar:SetScript("OnDragStop", function()
+		frame:StopMovingOrSizing()
+		local p, _, rel, x, y = frame:GetPoint()
+		local t = save()
+		t.point, t.rel, t.x, t.y = p, rel, x, y
+	end)
+	bar:SetScript("OnClick", function() BP.Toggle("plan") end)
+	local star = bar:CreateTexture(nil, "ARTWORK")
+	star:SetSize(14, 14)
+	star:SetPoint("LEFT", 8, 0)
+	star:SetTexture(K.MEDIA .. "star")
+	star:SetVertexColor(BP.Color("accent"))
+	frame.title = K.text(bar, "label", "text")
+	frame.title:SetPoint("LEFT", star, "RIGHT", 6, 0)
+	frame.title:SetPoint("RIGHT", -84, 0)
+	frame.progress = K.text(bar, "number", "textMuted", "RIGHT")
+	frame.progress:SetPoint("RIGHT", -50, 0)
+	local function iconButton(name, x, onClick, tip)
+		local b = CreateFrame("Button", nil, bar)
+		b:SetSize(20, 20)
+		b:SetPoint("RIGHT", x, 0)
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetSize(11, 11)
+		b.icon:SetPoint("CENTER")
+		b.icon:SetTexture(K.MEDIA .. name)
+		b.icon:SetVertexColor(BP.Color("textMuted"))
+		b:SetScript("OnEnter", function(self)
+			self.icon:SetVertexColor(BP.Color("text"))
+			GameTooltip:SetOwner(self, "ANCHOR_TOP"); GameTooltip:AddLine(tip); GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function(self) self.icon:SetVertexColor(BP.Color("textMuted")); GameTooltip:Hide() end)
+		b:SetScript("OnClick", onClick)
+		return b
+	end
+	frame.fold = iconButton("chevron-up", -26, function() local t = save(); t.collapsed = not t.collapsed; T.Refresh() end, "Collapse or expand")
+	iconButton("close", -4, function() T.Hide(); BP.Print("Tracker hidden: /bpath tracker shows it again.") end, "Hide the tracker")
+	frame.bar = bar
+
+	-- The body: the current pick, what to do now, actions, the picks still to get.
+	local body = CreateFrame("Frame", nil, frame)
+	body:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, 0)
+	body:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT", 0, 0)
+	frame.body = body
+	frame.icon = body:CreateTexture(nil, "ARTWORK")
+	frame.icon:SetSize(30, 30)
+	frame.icon:SetPoint("TOPLEFT", 10, -10)
+	frame.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	frame.name = K.text(body, "body", "text")
+	frame.name:SetPoint("TOPLEFT", frame.icon, "TOPRIGHT", 8, 0)
+	frame.name:SetPoint("RIGHT", -10, 0)
+	frame.src = K.text(body, "small", "textMuted")
+	frame.src:SetPoint("TOPLEFT", frame.name, "BOTTOMLEFT", 0, -3)
+	frame.src:SetPoint("RIGHT", -10, 0)
+	frame.now = K.text(body, "note", "text")
+	frame.now:SetWordWrap(true)
+	frame.now:SetPoint("TOPLEFT", frame.icon, "BOTTOMLEFT", 0, -8)
+	frame.now:SetPoint("RIGHT", -10, 0)
+	frame.go = K.primary(body, "Take me there", function()
+		local e = frame.current
+		local map, x, y, title
+		if e then map, x, y, title = K.nextPlace(e) end
+		local Nav = Polestar and Polestar.Nav and Polestar.Nav.API
+		if map and Nav and Nav.Navigate and Nav.Navigate("BiSPath", map, x, y, title or K.itemName(e.pick.id)) then
+			BP.Print("Polestar's arrow: " .. tostring(title or "?"))
+		else
+			BP.Print("No place to point to for this one.")
+		end
+	end, 118)
+	frame.go:SetHeight(22)
+	frame.open = K.pill(body, "Details", function() BP.Toggle("plan"); if frame.current and BP.ShowDetails then BP.ShowDetails(frame.current) end end, 70)
+	frame.open:SetHeight(22)
+	frame.rows = {}
+	frame.listHead = K.text(body, "caption", "textMuted")
+	frame.listHead:SetText("NEXT")
+	frame.empty = K.text(body, "note", "textMuted", "CENTER")
+	frame.empty:SetWordWrap(true)
+	frame.empty:SetPoint("TOPLEFT", 10, -12)
+	frame.empty:SetPoint("RIGHT", -10, 0)
+	frame.empty:SetText("No plan yet. Open BiS Path (/bpath) and press Optimize.")
+end
+
+local function row(i)
+	local r = frame.rows[i]
+	if r then return r end
+	r = CreateFrame("Button", nil, frame.body)
+	r:SetHeight(18)
+	r.icon = r:CreateTexture(nil, "ARTWORK")
+	r.icon:SetSize(14, 14)
+	r.icon:SetPoint("LEFT", 10, 0)
+	r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	r.name = K.text(r, "small", "textDim")
+	r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
+	r.name:SetPoint("RIGHT", -60, 0)
+	r.effort = K.text(r, "small", "textMuted", "RIGHT")
+	r.effort:SetPoint("RIGHT", -10, 0)
+	r:SetScript("OnClick", function(self) if self.entry and BP.ShowDetails then BP.Toggle("plan"); BP.ShowDetails(self.entry) end end)
+	frame.rows[i] = r
+	return r
+end
+
+function T.Refresh()
+	if not frame or not frame:IsShown() then return end
+	local list = picks()
+	local plan = BP.LastPlan
+	local total, got = 0, 0
+	for _, e in ipairs(plan and plan.slots or {}) do
+		if e.pick and e.src and (not plan.limited or e.inSession or e.have) then
+			total = total + 1
+			if e.have or have(e.pick.id) then got = got + 1 end
+		end
+	end
+	local current
+	for _, e in ipairs(list) do if not have(e.pick.id) then current = e break end end
+	frame.current = current
+	frame.progress:SetText(total > 0 and (got .. " / " .. total) or "")
+	local collapsed = save().collapsed
+	frame.fold.icon:SetTexture(K.MEDIA .. (collapsed and "chevron-down" or "chevron-up"))
+
+	if current then
+		frame.title:SetText(K.itemName(current.pick.id))
+		frame.title:SetTextColor(K.itemColor(current.pick.id))
+	else
+		frame.title:SetText(total > 0 and "All picks in hand" or "BiS Path")
+		frame.title:SetTextColor(BP.Color("text"))
+	end
+	if collapsed then
+		frame.body:Hide()
+		frame:SetHeight(28)
+		return
+	end
+	frame.body:Show()
+
+	for _, r in ipairs(frame.rows) do r:Hide() end
+	local y
+	if not current then
+		frame.icon:Hide(); frame.name:Hide(); frame.src:Hide(); frame.now:Hide(); frame.go:Hide(); frame.open:Hide(); frame.listHead:Hide()
+		frame.empty:SetText(total > 0 and "Every pick of the plan is in hand. Optimize again for the next ones." or "No plan yet. Open BiS Path (/bpath) and press Optimize.")
+		frame.empty:Show()
+		frame:SetHeight(28 + 12 + frame.empty:GetStringHeight() + 14)
+		return
+	end
+	frame.empty:Hide()
+	frame.icon:Show(); frame.name:Show(); frame.src:Show(); frame.now:Show(); frame.go:Show(); frame.open:Show()
+	frame.icon:SetTexture(K.itemIcon(current.pick.id))
+	frame.name:SetText(current.slot.label)
+	frame.name:SetTextColor(BP.Color("textMuted"))
+	frame.src:SetText(K.sourceText(current.src))
+	frame.now:SetText(K.colored("accent", "Now: ") .. BP.NowText(current))
+	y = 10 + 30 + 8 + frame.now:GetStringHeight() + 8
+	frame.go:ClearAllPoints(); frame.go:SetPoint("TOPLEFT", 10, -y)
+	frame.open:ClearAllPoints(); frame.open:SetPoint("LEFT", frame.go, "RIGHT", 6, 0)
+	y = y + 22 + 10
+
+	local shown = 0
+	local afterCurrent = false
+	for _, e in ipairs(list) do
+		if e == current then afterCurrent = true
+		elseif afterCurrent and shown < LIST_MAX then
+			shown = shown + 1
+			if shown == 1 then
+				frame.listHead:ClearAllPoints(); frame.listHead:SetPoint("TOPLEFT", 10, -y); frame.listHead:Show()
+				y = y + 16
+			end
+			local r = row(shown)
+			r.entry = e
+			r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", frame.body, "RIGHT", 0, 0)
+			r.icon:SetTexture(K.itemIcon(e.pick.id))
+			local done = have(e.pick.id)
+			r.icon:SetDesaturated(done)
+			r.name:SetText((done and (BP.InlineIcon("check", 10, "success") .. " ") or "") .. K.itemName(e.pick.id))
+			r.effort:SetText(BP.EffortText(e.added or e.src.seconds))
+			r:Show()
+			y = y + 18
+		end
+	end
+	if shown == 0 then frame.listHead:Hide() end
+	frame:SetHeight(28 + y + 8)
+end
+
+function T.Show()
+	if not frame then build() end
+	save().hidden = nil
+	frame:Show()
+	T.Refresh()
+end
+function T.Hide()
+	save().hidden = true
+	if frame then frame:Hide() end
+end
+function T.Toggle()
+	if frame and frame:IsShown() then T.Hide() else T.Show() end
+end
+
+-- "Got it" in chat when a pick reaches your bags or you equip it.
+local function noteGains()
+	local plan = BP.LastPlan
+	if not plan then return end
+	local left = 0
+	local gained = {}
+	for _, e in ipairs(picks()) do
+		local id = e.pick.id
+		if have(id) then
+			if owned[id] == false then gained[#gained + 1] = id end
+			owned[id] = true
+		else
+			owned[id] = false
+			left = left + 1
+		end
+	end
+	for _, id in ipairs(gained) do
+		BP.Print("Got " .. (K and K.itemName(id) or ("item " .. id)) .. "  ·  " .. left .. (left == 1 and " pick" or " picks") .. " left")
+	end
+end
+
+local pending = false
+local function later()
+	if pending then return end
+	pending = true
+	C_Timer.After(0.5, function()
+		pending = false
+		noteGains()
+		T.Refresh()
+	end)
+end
+
+local ev = CreateFrame("Frame")
+for _, e in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_LOG_UPDATE", "UPDATE_FACTION", "PLAYER_LEVEL_UP" }) do
+	pcall(ev.RegisterEvent, ev, e)
+end
+ev:SetScript("OnEvent", later)
+
+-- After every Optimize (and a plan cleared), and at login with a saved plan.
+BP.On("PLAN", function()
+	K = K or BP.UIKit
+	noteGains() -- the baseline: what you already hold is not news
+	if BP.LastPlan and not save().hidden then T.Show() else T.Refresh() end
+end)
+BP.On("LOGIN", function()
+	K = BP.UIKit
+	if BP.LastPlan and not save().hidden then
+		C_Timer.After(1, function()
+			for _, e in ipairs(picks()) do owned[e.pick.id] = have(e.pick.id) end
+			T.Show()
+		end)
+	end
+end)

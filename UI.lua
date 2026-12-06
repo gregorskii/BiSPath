@@ -1242,6 +1242,7 @@ local function build()
 	local function windowMenu()
 		showMenu(nil, {
 			{ text = "BiS Path", header = true },
+			{ text = "Show or hide the tracker", func = function() if BP.Tracker then BP.Tracker.Toggle() end end },
 			{ text = "Reset window position", func = function() BP.ResetUI() end },
 			{ text = "Clear the plan", func = function() BP.ClearPlan() end },
 			{ text = "Reset everything (settings and plan)", color = "danger", func = function() BP.ResetSettings(true) end },
@@ -1594,6 +1595,7 @@ function BP.ClearPlan(quiet)
 		Refresh()
 		if pages.guide and pages.guide:IsShown() then renderGuide(pages.guide) end
 	end
+	BP.Fire("PLAN")
 	if not quiet then BP.Print("Plan cleared.") end
 end
 
@@ -1634,10 +1636,18 @@ SlashCmdList.BISPATH = function(msg)
 	elseif msg == "reset plan" or msg == "clear" then BP.ClearPlan()
 	elseif msg == "reset all" or msg == "reset everything" then BP.ResetSettings(true)
 	elseif msg == "reset" or msg == "reset cache" then BP.ClearCache(); BP.Print("Caches cleared.")
+	elseif msg == "tracker" then if BP.Tracker then BP.Tracker.Toggle() end
 	elseif msg == "help" then
-		BP.Print("/bpath  ·  go  ·  list  ·  log  ·  reset ui  ·  reset plan  ·  reset settings  ·  reset all  ·  reset cache")
+		BP.Print("/bpath  ·  go  ·  list  ·  tracker  ·  log  ·  reset ui  ·  reset plan  ·  reset settings  ·  reset all  ·  reset cache")
 	elseif msg == "go" or msg == "optimize" then BP.Toggle("plan"); BP.RunOptimize()
 	else BP.Toggle() end
 end
 
 function BiSPath_OnCompartmentClick() BP.Toggle() end
+
+-- The drawing kit and lookups the tracker shares (Tracker.lua).
+BP.UIKit = {
+	tex = tex, text = text, pill = pill, primary = primary, colored = colored,
+	itemName = itemName, itemIcon = itemIcon, itemColor = itemColor, sourceText = sourceText,
+	nextPlace = nextPlace, zoneName = zoneName, npcName = npcName, MEDIA = MEDIA,
+}

@@ -117,6 +117,18 @@ for _, e in ipairs(BP.LastPlan.slots) do if e.pick and e.src and e.src.row and e
 BiSPathDetails.go._scripts.OnClick(BiSPathDetails.go)
 assert(navigated and navigated.map and navigated.x and navigated.y, "Take me there passed no coordinates")
 print("details ok")
+-- The tracker: shown after Optimize, the current pick and what to do now, collapses to a bar.
+ENV.drive(BP)
+assert(BiSPathTracker and BiSPathTracker:IsShown(), "the tracker shows after Optimize")
+BP.Tracker.Refresh()
+assert(BP.NowText(BP.LastPlan.slots[1]) ~= nil, "a now line")
+BP.Account().tracker.collapsed = true
+BP.Tracker.Refresh()
+BP.Account().tracker.collapsed = nil
+SlashCmdList.BISPATH("tracker")
+assert(not BiSPathTracker:IsShown(), "/bpath tracker hides it")
+SlashCmdList.BISPATH("tracker")
+print("tracker ok")
 -- The Darkmoon Faire: off, its vendor's item never shows; on, it does, with its
 -- gold counted as time at the gold-per-hour setting.
 S.target, S.specMode, S.session, S.effort = nil, "main", nil, "high"
