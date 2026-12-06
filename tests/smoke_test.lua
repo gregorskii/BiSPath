@@ -161,8 +161,10 @@ print("reload ok")
 -- Resets: the window and every setting.
 SlashCmdList.BISPATH("reset ui")
 BP.Settings().effort = "high"
+local before = BP.Settings()
 SlashCmdList.BISPATH("reset settings")
 assert(BP.Settings().effort == "medium", "settings back to defaults")
+assert(BP.Settings() == before, "the same settings table: the window's buttons keep working")
 print("reset ok")
 -- A chain with a 426-item step counts that step: hours, not minutes.
 assert(BP.ChainSeconds(503) >= 426 * 60, "the whole chain is timed")
@@ -195,5 +197,17 @@ end
 assert(repAt and (not stageAt or repAt <= stageAt), "the reputation step comes first")
 assert(curated, "Polestar's hand-written guide is used")
 assert(select(2, BP.RepGuide(93, "Magram Clan Centaur")) == "Gelkis and Magram Centaur Reputation", "the clan's guide is found")
+for _, st in ipairs(steps) do assert(st.note and st.note:find("For: ", 1, true), "every step names its item") end
 print("reputation ok")
+-- Item level: off, the best score; on, within 2% the higher item level.
+local function feetPick()
+	for _, e in ipairs(ENV.drive(BP).slots) do if e.slot.key == "feet" then return e end end
+end
+S.preferIlvl = false
+assert(feetPick().pick.id == 1018, "stats alone: the higher score")
+S.preferIlvl = true
+local f = feetPick()
+assert(f.pick.id == 1020 and f.why == "ilvl", "within 2%: the higher item level")
+S.preferIlvl = false
+print("ilvl ok")
 print("harness ok")

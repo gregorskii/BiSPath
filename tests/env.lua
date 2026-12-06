@@ -66,7 +66,8 @@ local items = {
 	[1012] = { inv = 3, req = 58, class = 4, subclass = 1, stats = { int = 60, sp = 60 } },          -- shoulder, Alliance PvP rank 13
 	[1011] = { inv = 1, req = 58, class = 4, subclass = 1, stats = { int = 60, sp = 60 } },          -- head, PvP rank gear from an "AH" Orgrimmar vendor
 	[1017] = { inv = 7, req = 45, class = 4, subclass = 1, stats = { int = 40, sp = 40 } },          -- legs, Magram chain
-	[1018] = { inv = 8, req = 45, class = 4, subclass = 1, stats = { int = 39, sp = 39 } },          -- feet, Gelkis chain
+	[1018] = { inv = 8, req = 45, ilvl = 50, class = 4, subclass = 1, stats = { int = 39, sp = 39 } }, -- feet, Gelkis chain
+	[1020] = { inv = 8, req = 45, ilvl = 60, class = 4, subclass = 1, stats = { int = 38, sp = 39 } }, -- feet, 1% lower, higher item level
 	[1019] = { inv = 3, req = 45, class = 4, subclass = 1, stats = { int = 20, sp = 20 } },          -- shoulder, curated
 	[1014] = { inv = 6, req = 45, class = 4, subclass = 1, stats = { int = 99, sp = 99 } },          -- waist, chest luck
 	[1015] = { inv = 8, req = 45, class = 4, subclass = 1, stats = { int = 99, sp = 99 } },          -- feet, chest, chance unknown
@@ -88,6 +89,7 @@ local codexItems = {
 	[1012] = { sources = { { type = "vendor", npc = 906, cost = 102553 }, { type = "pvp", rank = 13, npc = 906 } } },
 	[1011] = { sources = { { type = "vendor", npc = 905, cost = 102553 }, { type = "pvp", rank = 13, npc = 905 } } },
 	[1013] = { sources = { { type = "vendor", npc = 907, cost = 50000 } } },
+	[1020] = { sources = { { type = "quest", quest = 510 } } },
 	[1017] = { sources = { { type = "quest", quest = 505 } } },                     -- legs: a chain wanting the Magram
 	[1018] = { sources = { { type = "quest", quest = 507 } } },                     -- feet: a chain wanting the Gelkis
 	[1019] = { sources = { { type = "quest", quest = 509 } } },                     -- shoulder: a pick with Polestar's own guide
@@ -105,6 +107,7 @@ local quests = {
 	[507] = { id = 507, title = "Gelkis reward", objectives = {} },
 	[508] = { id = 508, title = "Valley of Bones", repFaction = 92, repStanding = 5, objectives = {} },
 	[509] = { id = 509, title = "Curated quest", objectives = {} },
+	[510] = { id = 510, title = "Plain feet quest", objectives = {} },
 	[504] = { objectives = { { type = "kill", id = 904, count = 1 } } }, [501] = { objectives = { { type = "kill", id = 902, count = 5 } } }, [503] = { objectives = { { type = "kill", id = 901, count = 1 } } } }
 
 Polestar = {

@@ -237,6 +237,13 @@ local function buildSteps(list)
 			end
 		end
 		if #seg > 0 then
+			-- Every step says which pick it is for (Polestar shows a step's note).
+			local itemName = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(p.id))
+				or (PS.Codex and PS.Codex.Name and PS.Codex.Name("item", p.id)) or ("item " .. p.id)
+			local forText = "For: " .. itemName .. (p.slot and (" (" .. p.slot .. ")") or "")
+			for _, st in ipairs(seg) do
+				st.note = st.note and (st.note .. "  " .. forText) or forText
+			end
 			-- A standing a stage wants: its step just before that stage.
 			for _, need in ipairs(p.repNeeds or {}) do
 				local at = 1
@@ -246,7 +253,9 @@ local function buildSteps(list)
 					end
 					if at ~= 1 then break end
 				end
-				table.insert(seg, at, repStep(need))
+				local rs = repStep(need)
+				rs.note = rs.note .. "  " .. forText
+				table.insert(seg, at, rs)
 			end
 			segments[#segments + 1] = seg
 		else
@@ -314,7 +323,7 @@ function BP.BuildRoute(plan)
 
 	local list, saved = {}, {}
 	for _, e in ipairs(picks) do
-		list[#list + 1] = { id = e.pick.id, row = e.src.row, repNeeds = e.src.repNeeds }
+		list[#list + 1] = { id = e.pick.id, row = e.src.row, repNeeds = e.src.repNeeds, slot = e.slot.label }
 		saved[#saved + 1] = { id = e.pick.id, key = rowKey(e.src.row), repNeeds = BP.DataCopy(e.src.repNeeds) }
 	end
 	local steps, failed = buildSteps(list)

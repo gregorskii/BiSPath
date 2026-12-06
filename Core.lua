@@ -24,6 +24,7 @@ local DEFAULTS = {
 	target = nil,                   -- nil = the character's level
 	minPct = 80,                    -- flag picks below this share of the slot's best
 	content = { quests = true, dungeons = true, raids = false, farming = true, crafting = true, vendors = true, pvp = false, faire = false },
+	preferIlvl = false,             -- among picks within 2% of the best score, the higher item level
 	goldBudget = nil,               -- gold to spend on the plan, in gold: nil = any, 0 = none (only free sources)
 	useWishLists = true,
 	specMode = "main",              -- main | line:N (one FLBiS spec line) | both (Hybrid: every line)

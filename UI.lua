@@ -336,6 +336,7 @@ local function makeRow(parent, i)
 		if e.why == "wish" then GameTooltip:AddLine("On your Forever Leveling BiS wish list", BP.Color("accent")) end
 		if e.why == "pinned" then GameTooltip:AddLine("Pinned to this slot", BP.Color("accent")) end
 		if e.why == "bundled" then GameTooltip:AddLine("Picked because it shares runs with your other picks", BP.Color("npc")) end
+		if e.why == "ilvl" then GameTooltip:AddLine("Picked for its higher item level (within 2% of the best score)", BP.Color("npc")) end
 		if e.conflict then GameTooltip:AddLine("Changed: " .. e.conflict .. " (you can only climb with one side)", BP.Color("warning")) end
 		if e.src and e.src.repNeeds and #e.src.repNeeds > 0 then
 			for _, need in ipairs(e.src.repNeeds) do
@@ -1072,6 +1073,7 @@ local function syncControls()
 	controls.wish:SetOn(s.useWishLists)
 	for h, b in pairs(controls.session) do b:SetOn((s.session or 0) == h) end
 	for g, b in pairs(controls.gold) do b:SetOn((s.goldBudget == nil and g < 0) or s.goldBudget == g) end
+	controls.ilvl:SetOn(s.preferIlvl and true or false)
 	-- The spec pills follow the player's FLBiS spec lines.
 	local specLines = BP.SpecLines()
 	if #specLines == 0 then specLines = { { index = 1, label = "Main" } } end
@@ -1388,6 +1390,13 @@ local function build()
 		prev = b
 	end
 
+	controls.ilvl = pill(card, "Prefer higher item level", function() s.preferIlvl = not s.preferIlvl; syncControls() end)
+	controls.ilvl:SetPoint("LEFT", prev, "RIGHT", 22, 0)
+	controls.ilvl.tooltip = function(tt)
+		tt:AddLine("Prefer higher item level")
+		tt:AddLine("Picks go by Forever Leveling BiS's score for your spec. With this on, when two items are within 2% of each other, the one with the higher item level wins (a little more armour, longer useful).", 0.7, 0.7, 0.7, true)
+	end
+
 	controls.specHybrid.tooltip = function(tt)
 		tt:AddLine("Hybrid: good for every spec")
 		if #BP.SpecLines() > 1 then
@@ -1508,8 +1517,11 @@ end
 -- Every choice back to its default, pins and skips too. The plan shown stays
 -- until the next Optimize.
 function BP.ResetSettings()
-	local keepPlan, keepRoute = BiSPathChar and BiSPathChar.plan, BiSPathChar and BiSPathChar.route
-	BiSPathChar = { plan = keepPlan, route = keepRoute }
+	-- Cleared in place: the window's buttons hold this very table.
+	local t = BP.Settings()
+	local keepPlan, keepRoute = t.plan, t.route
+	for k in pairs(t) do t[k] = nil end
+	t.plan, t.route = keepPlan, keepRoute
 	BP.Settings()
 	if frame then syncControls(); Refresh() end
 	BP.Print("Settings back to their defaults.")

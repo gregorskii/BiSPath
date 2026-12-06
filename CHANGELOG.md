@@ -25,6 +25,9 @@ All notable changes to BiS Path. The format follows
   are never planned together: the side you stand better with is kept.
 - The route uses Polestar's hand-written guide for an item when it has one, and orders the picks'
   stages by travel instead of one chain after another.
+- "Prefer higher item level": among picks within 2% of the best score, the higher item level wins;
+  exact ties always go to the higher item level.
+- Every route step says which pick it is for ("For: Brantwood Sash (Waist)").
 - Manual install steps (from the code, or with git) until the first release.
 - Reset the window (`/bpath reset ui`) or every setting (`/bpath reset settings`), also from the
   header's right-click menu.
@@ -33,6 +36,8 @@ All notable changes to BiS Path. The format follows
 ### Fixed
 
 - The status line named `/bis log`; it is `/bpath log`.
+- After "Reset all settings", the window's buttons changed nothing until a reload.
+- The reputation cache never cleared on a level, a hand-in or a standing change.
 - A quest chain's earlier quests are timed by their objectives: a chain with "Mountain of Bones"
   (426 bones) no longer shows as a 15-minute pick.
 - "Take me there" now hands Polestar's arrow the full place.

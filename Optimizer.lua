@@ -126,7 +126,7 @@ end
 -- open: a chain step like "Mountain of Bones" (426 bones) then looked like
 -- minutes. Cached per quest for the session.
 local QUEST_BASE, QUEST_ITEM, QUEST_OBJECT, QUEST_EVENT = 300, 60, 30, 120
-local chainCache = {}
+local chainCache, chainReps = {}, {}
 BP.On("LOGIN", function()
 	local f = CreateFrame("Frame")
 	pcall(f.RegisterEvent, f, "QUEST_TURNED_IN")
@@ -151,7 +151,6 @@ end
 BP.Standing = standing
 
 local REP_STANDING = 14400 -- Polestar's own: four hours a standing to climb
-local chainReps = {}
 
 local function chainSeconds(questId)
 	if chainCache[questId] ~= nil then return chainCache[questId], chainReps[questId] end
@@ -851,7 +850,8 @@ local function run(progress)
 				end
 			end
 			if bestAny then
-				out[#out + 1] = { id = e.id, group = g, score = x.score, linePct = x.linePct, req = e.req, unique = e.unique,
+				local rec = e.rec or (scan.byId[e.id] and scan.byId[e.id].rec)
+				out[#out + 1] = { id = e.id, group = g, score = x.score, linePct = x.linePct, req = e.req, unique = e.unique, ilvl = rec and rec.ilvl or 0,
 					src = bestSrc, over = over, anySrc = bestAny, wish = wish[e.id], pinned = pinned[e.id] }
 				if bestSrc then allowed = allowed + 1 end
 			end
@@ -890,7 +890,12 @@ local function run(progress)
 				if c.score > ref then ref = c.score end
 			end
 		end
-		table.sort(pool, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.id < b.id end)
+		-- Equal scores: the higher item level, then the item id (never by chance).
+		table.sort(pool, function(a, b)
+			if a.score ~= b.score then return a.score > b.score end
+			if (a.ilvl or 0) ~= (b.ilvl or 0) then return (a.ilvl or 0) > (b.ilvl or 0) end
+			return a.id < b.id
+		end)
 		local function free(c) return not (taken[c.id] and (c.unique or c.group == "finger" or c.group == "trinket" or c.group == "w1h")) end
 		local pick, why
 		local pinId = s.pins[slot.key]
@@ -905,6 +910,15 @@ local function run(progress)
 		if not pick then
 			for _, c in ipairs(pool) do
 				if c.src and free(c) then pick, why = c, "best"; break end
+			end
+			-- Prefer higher item level (an option): among picks within 2% of the
+			-- best score, the one with the highest item level.
+			if pick and s.preferIlvl then
+				for _, c in ipairs(pool) do
+					if c ~= pick and c.src and free(c) and c.score >= pick.score * 0.98 and (c.ilvl or 0) > (pick.ilvl or 0) then
+						pick, why = c, "ilvl"
+					end
+				end
 			end
 		end
 		local entry = { slot = slot, ref = ref, empty = (#slotGroups[slot.key] == 0) }
