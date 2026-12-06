@@ -92,11 +92,12 @@ bundled runs, the merged route and the shopping list.
 
 Install Polestar and Forever Leveling BiS first. Then one of these:
 
-**From a release** (once one is out): download `BiSPath-<version>.zip` from
-[Releases](https://github.com/gregorskii/BiSPath/releases) or CurseForge and unzip it into
-`World of Warcraft/_forever_/Interface/AddOns/`. You get a `BiSPath` folder there.
+**From a release** (recommended): download `BiSPath-<version>.zip` from
+[Releases](https://github.com/gregorskii/BiSPath/releases) (the first is the **0.1.0 alpha**) and
+unzip it into `World of Warcraft/_forever_/Interface/AddOns/`. You get a `BiSPath` folder there with
+only the add-on's files.
 
-**From the code, by hand** (until then):
+**From the code, by hand** (the newest, untested changes):
 
 1. On this page, **Code → Download ZIP**.
 2. Unzip it into `World of Warcraft/_forever_/Interface/AddOns/`.

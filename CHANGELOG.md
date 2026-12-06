@@ -6,8 +6,29 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-alpha] - 2026-12-05
+
+First public alpha. Tested by its author on one character (a level 51 priest); expect rough edges,
+and please report them with `/bpath log`.
+
 ### Added
 
+- Optimize: the best item per slot for a target level (or Pre-BiS 60), an effort level and the
+  content you choose (quests, dungeons, raids, farming, crafting, vendors, PvP), scored by Forever
+  Leveling BiS and sourced by Polestar.
+- Both specs: every Forever Leveling BiS spec line scored, items good for all of them preferred.
+- Gain per hour ranking and a session budget ("Tonight": 1, 2 or 4 hours).
+- Bundled runs: items from one dungeon, raid or mob share their runs; slow drops picked when they
+  ride along.
+- Polestar route: all picks as one guide in its own tab, in value order, without repeated quests.
+- Details panel: quest chain progress, next quest giver and place, drops, vendors, crafts, PvP rank,
+  "Take me there" (Polestar's arrow), Polestar Lookup and Forever Leveling BiS buttons.
+- Checklist: a shopping list (Auction House, vendors, along the way) ticked off from bags, bank and
+  mail, with Polestar's prices, Auction House search and an Auctionator list; reputations,
+  professions and groups to find.
+- Forever Leveling BiS wish lists win their slot; its blacklist is respected; pin, skip and switch.
+- Faction safety: sources for the other faction are dropped by flag and by place.
+- `/bpath log`: where a run spent its time.
 - Spec picker: plan for one of your Forever Leveling BiS spec lines (Holy or Shadow, say, with that
   spec's weapon setup) or Hybrid, the best piece across all of them.
 - Gold: each pick shows its price and the footer what the plan costs; a gold budget of None (only
@@ -40,7 +61,7 @@ All notable changes to BiS Path. The format follows
 - A cleaner window: the everyday choices in view, the rest under **More options** with a summary of
   what is set; **Clear plan** next to **Optimize**.
 
-### Fixed
+### Fixed during the alpha
 
 - The status line named `/bis log`; it is `/bpath log`.
 - The first `/bpath` after logging in opened and closed the window at once; it took two.
@@ -54,26 +75,3 @@ All notable changes to BiS Path. The format follows
   planned as a few minutes of farming.
 - Optimize gives the same plan for the same settings: ties are broken by item, and items whose data
   is slow to load are estimated instead of dropped.
-
-## [0.1.0] - 2026-12-05
-
-First public version.
-
-### Added
-
-- Optimize: the best item per slot for a target level (or Pre-BiS 60), an effort level and the
-  content you choose (quests, dungeons, raids, farming, crafting, vendors, PvP), scored by Forever
-  Leveling BiS and sourced by Polestar.
-- Both specs: every Forever Leveling BiS spec line scored, items good for all of them preferred.
-- Gain per hour ranking and a session budget ("Tonight": 1, 2 or 4 hours).
-- Bundled runs: items from one dungeon, raid or mob share their runs; slow drops picked when they
-  ride along.
-- Polestar route: all picks as one guide in its own tab, in value order, without repeated quests.
-- Details panel: quest chain progress, next quest giver and place, drops, vendors, crafts, PvP rank,
-  "Take me there" (Polestar's arrow), Polestar Lookup and Forever Leveling BiS buttons.
-- Checklist: a shopping list (Auction House, vendors, along the way) ticked off from bags, bank and
-  mail, with Polestar's prices, Auction House search and an Auctionator list; reputations,
-  professions and groups to find.
-- Forever Leveling BiS wish lists win their slot; its blacklist is respected; pin, skip and switch.
-- Faction safety: sources for the other faction are dropped by flag and by place.
-- `/bpath log`: where a run spent its time.
