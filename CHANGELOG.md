@@ -29,8 +29,9 @@ All notable changes to BiS Path. The format follows
   exact ties always go to the higher item level.
 - Every route step says which pick it is for ("For: Brantwood Sash (Waist)").
 - Manual install steps (from the code, or with git) until the first release.
-- Reset the window (`/bpath reset ui`) or every setting (`/bpath reset settings`), also from the
-  header's right-click menu.
+- Reset the window (`/bpath reset ui`), clear the plan and its route (`/bpath reset plan`), reset
+  every setting (`/bpath reset settings`) or everything (`/bpath reset all`), also from the window's
+  menu button (top right) or a right-click on its header.
 - Screenshots in the README and the guide.
 
 ### Fixed

@@ -1221,14 +1221,19 @@ local function build()
 		local w = BP.Account().window
 		w.point, w.rel, w.x, w.y = p, rel, x, y
 	end)
-	-- Right-click the header: put the window back, or every choice.
-	header:SetScript("OnMouseUp", function(_, button)
-		if button ~= "RightButton" then return end
+	-- The window's menu: from the menu button, or a right-click on the header.
+	local function windowMenu()
 		showMenu(nil, {
 			{ text = "BiS Path", header = true },
 			{ text = "Reset window position", func = function() BP.ResetUI() end },
-			{ text = "Reset all settings", color = "danger", func = function() BP.ResetSettings() end },
+			{ text = "Clear the plan", func = function() BP.ClearPlan() end },
+			{ text = "Reset everything (settings and plan)", color = "danger", func = function() BP.ResetSettings(true) end },
+			{ text = "Clear caches", func = function() BP.ClearCache(); BP.Print("Caches cleared.") end },
+			{ text = "Show the last run's log", func = function() BP.PrintLog() end },
 		})
+	end
+	header:SetScript("OnMouseUp", function(_, button)
+		if button == "RightButton" then windowMenu() end
 	end)
 	local star = header:CreateTexture(nil, "ARTWORK")
 	star:SetSize(22, 22)
@@ -1251,6 +1256,23 @@ local function build()
 	close:SetScript("OnEnter", function(self) self.x:SetVertexColor(BP.Color("text")) end)
 	close:SetScript("OnLeave", function(self) self.x:SetVertexColor(BP.Color("textMuted")) end)
 	close:SetScript("OnClick", function() frame:Hide() end)
+	local menuBtn = CreateFrame("Button", nil, header)
+	menuBtn:SetSize(24, 24)
+	menuBtn:SetPoint("RIGHT", close, "LEFT", -4, 0)
+	menuBtn.icon = menuBtn:CreateTexture(nil, "ARTWORK")
+	menuBtn.icon:SetSize(14, 14)
+	menuBtn.icon:SetPoint("CENTER")
+	menuBtn.icon:SetTexture(MEDIA .. "menu")
+	menuBtn.icon:SetVertexColor(BP.Color("textMuted"))
+	menuBtn:SetScript("OnEnter", function(self)
+		self.icon:SetVertexColor(BP.Color("text"))
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine("Menu: reset the window or settings, caches, log")
+		GameTooltip:Show()
+	end)
+	menuBtn:SetScript("OnLeave", function(self) self.icon:SetVertexColor(BP.Color("textMuted")); GameTooltip:Hide() end)
+	menuBtn:SetScript("OnClick", function() windowMenu() end)
+	frame.menuBtn = menuBtn
 	local hair = tex(header, "ARTWORK", "text", 0.08)
 	hair:SetPoint("BOTTOMLEFT"); hair:SetPoint("BOTTOMRIGHT"); hair:SetHeight(1)
 
@@ -1514,17 +1536,34 @@ function BP.ResetUI()
 	BP.Print("Window reset.")
 end
 
--- Every choice back to its default, pins and skips too. The plan shown stays
--- until the next Optimize.
-function BP.ResetSettings()
+-- The current plan gone: on screen, saved, and its route (with its Polestar tab).
+function BP.ClearPlan(quiet)
+	BP.LastPlan = nil
+	BP.Settings().plan = nil
+	if BP.ClearRoute then BP.ClearRoute() end
+	if BP.ClearChecklist then BP.ClearChecklist() end
+	plan = nil
+	if flyout then flyout:Hide() end
+	if frame then
+		controls.status:SetText("")
+		Refresh()
+		if pages.guide and pages.guide:IsShown() then renderGuide(pages.guide) end
+	end
+	if not quiet then BP.Print("Plan cleared.") end
+end
+
+-- Every choice back to its default, pins and skips too; with `everything`,
+-- the plan and its route as well.
+function BP.ResetSettings(everything)
 	-- Cleared in place: the window's buttons hold this very table.
 	local t = BP.Settings()
 	local keepPlan, keepRoute = t.plan, t.route
 	for k in pairs(t) do t[k] = nil end
-	t.plan, t.route = keepPlan, keepRoute
+	if not everything then t.plan, t.route = keepPlan, keepRoute end
 	BP.Settings()
+	if everything then BP.ClearPlan(true) end
 	if frame then syncControls(); Refresh() end
-	BP.Print("Settings back to their defaults.")
+	BP.Print(everything and "Everything reset: settings back to their defaults, plan cleared." or "Settings back to their defaults.")
 end
 
 function BP.Toggle(tab)
@@ -1544,9 +1583,11 @@ SlashCmdList.BISPATH = function(msg)
 	elseif msg == "log" then BP.PrintLog()
 	elseif msg == "reset ui" or msg == "resetui" then BP.ResetUI()
 	elseif msg == "reset settings" then BP.ResetSettings()
+	elseif msg == "reset plan" or msg == "clear" then BP.ClearPlan()
+	elseif msg == "reset all" or msg == "reset everything" then BP.ResetSettings(true)
 	elseif msg == "reset" or msg == "reset cache" then BP.ClearCache(); BP.Print("Caches cleared.")
 	elseif msg == "help" then
-		BP.Print("/bpath  ·  go  ·  list  ·  log  ·  reset ui  ·  reset settings  ·  reset cache")
+		BP.Print("/bpath  ·  go  ·  list  ·  log  ·  reset ui  ·  reset plan  ·  reset settings  ·  reset all  ·  reset cache")
 	elseif msg == "go" or msg == "optimize" then BP.Toggle("plan"); BP.RunOptimize()
 	else BP.Toggle() end
 end

@@ -130,10 +130,13 @@ BiS's own command.)
 | `/bpath list` | Open the Checklist (shopping list) |
 | `/bpath log` | Where the last Optimize spent its time |
 | `/bpath reset ui` | Put the window back in the middle of the screen |
-| `/bpath reset settings` | Every choice back to its default (pins and skips too) |
+| `/bpath reset plan` | Clear the current plan and its Polestar route |
+| `/bpath reset settings` | Every choice back to its default (pins and skips too); the plan stays |
+| `/bpath reset all` | Both: settings back to defaults and the plan cleared |
 | `/bpath reset cache` | Clear the caches |
 
-Right-click the window's header for the same resets.
+The **menu button** (☰) at the top right of the window, next to the close button, has the same
+resets, plus clearing the caches and the last run's log. Right-clicking the header opens it too.
 
 Hover a pick for the item and why it was chosen, click it for details and directions, right-click
 it to pin, skip or pick another. **Build Polestar route** opens the plan in Polestar.

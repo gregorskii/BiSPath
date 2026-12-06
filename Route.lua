@@ -361,6 +361,19 @@ function BP.BuildRoute(plan)
 	return guide.id, #picks - #failed
 end
 
+-- Forget the route: this session's steps, the saved ones, and its Polestar tab.
+function BP.ClearRoute()
+	current = nil
+	BP.Settings().route = nil
+	local E = Polestar and Polestar.Engine
+	if E and E.GetTabs and E.CloseTab then
+		local ok, tabs = pcall(E.GetTabs)
+		for i, t in ipairs(ok and type(tabs) == "table" and tabs or {}) do
+			if t.guideId == "lookup/bispath/1" then pcall(E.CloseTab, i, true) break end
+		end
+	end
+end
+
 -- Polestar rebuilds generated tabs while it loads, before BiS Path's files
 -- run, so it cannot rebuild this one. Register the saved route as soon as the
 -- saved variables are in (before PLAYER_LOGIN, when Polestar reopens the

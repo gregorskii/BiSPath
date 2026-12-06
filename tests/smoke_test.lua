@@ -165,6 +165,11 @@ local before = BP.Settings()
 SlashCmdList.BISPATH("reset settings")
 assert(BP.Settings().effort == "medium", "settings back to defaults")
 assert(BP.Settings() == before, "the same settings table: the window's buttons keep working")
+-- Reset everything clears the plan and its route too.
+ENV.drive(BP)
+BP.BuildRoute(BP.LastPlan)
+SlashCmdList.BISPATH("reset all")
+assert(BP.LastPlan == nil and BP.Settings().plan == nil and BP.Settings().route == nil, "the plan and route are gone")
 print("reset ok")
 -- A chain with a 426-item step counts that step: hours, not minutes.
 assert(BP.ChainSeconds(503) >= 426 * 60, "the whole chain is timed")
