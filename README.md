@@ -11,6 +11,7 @@
 <p align="center">
   <a href="https://github.com/gregorskii/BiSPath/actions/workflows/ci.yml"><img src="https://github.com/gregorskii/BiSPath/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0"></a>
+  <a href="https://claude.com/claude-code"><img src="https://img.shields.io/badge/built%20with-Claude%20Code-d97757" alt="Built with Claude Code"></a>
 </p>
 
 ---
@@ -130,3 +131,5 @@ It relies on, and is not affiliated with:
   your own wish lists and blacklist; it ships none of its code, data or weights.
 
 BiS Path's icon is original artwork, under the same licence as the add-on.
+
+BiS Path was built with [Claude Code](https://claude.com/claude-code).
