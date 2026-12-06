@@ -1567,8 +1567,11 @@ function BP.ResetSettings(everything)
 end
 
 function BP.Toggle(tab)
-	if not frame then build() end
-	if frame:IsShown() and not tab then frame:Hide() return end
+	-- A frame is shown as soon as it is made: the first call opens it, never
+	-- toggles it shut again (that took two /bpath to open the window).
+	local fresh = not frame
+	if fresh then build() end
+	if not fresh and frame:IsShown() and not tab then frame:Hide() return end
 	frame:Show()
 	if tab then selectTab(tab) end
 	syncControls()

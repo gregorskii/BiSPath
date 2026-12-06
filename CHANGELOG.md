@@ -37,6 +37,7 @@ All notable changes to BiS Path. The format follows
 ### Fixed
 
 - The status line named `/bis log`; it is `/bpath log`.
+- The first `/bpath` after logging in opened and closed the window at once; it took two.
 - After "Reset all settings", the window's buttons changed nothing until a reload.
 - The reputation cache never cleared on a level, a hand-in or a standing change.
 - A quest chain's earlier quests are timed by their objectives: a chain with "Mountain of Bones"

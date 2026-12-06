@@ -3,6 +3,11 @@
 local here = (arg and arg[0] and arg[0]:match("^(.*)/tests/")) or "."
 local ENV = dofile(here .. "/tests/env.lua")
 local BP, frames = ENV.load()
+-- The first /bpath opens the window (a new frame starts out shown).
+SlashCmdList.BISPATH("")
+assert(BiSPathFrame and BiSPathFrame:IsShown(), "the first /bpath opens the window")
+SlashCmdList.BISPATH("")
+assert(not BiSPathFrame:IsShown(), "the second closes it")
 
 -- Open the window, run Optimize, drive OnUpdate until it finishes.
 BP.Toggle()
