@@ -319,6 +319,7 @@ local function buildSteps(list)
 			local forText = "For: " .. itemName .. (p.slot and (" (" .. p.slot .. ")") or "")
 			for _, st in ipairs(seg) do
 				st.note = st.note and (st.note .. "  " .. forText) or forText
+				st.bpFor = st.bpFor or p.id -- the tracker follows Polestar's step by this
 			end
 			-- A standing a stage wants: Polestar's reputation guide, live, then the
 			-- reputation step, as one block just before that stage.
@@ -335,6 +336,7 @@ local function buildSteps(list)
 				block[#block + 1] = rs
 				for _, st in ipairs(block) do
 					st.note = st.note and (st.note .. "  " .. forText) or forText
+					st.bpFor = st.bpFor or p.id
 				end
 				table.insert(seg, at, { block = block })
 			end

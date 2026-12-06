@@ -264,17 +264,62 @@ local function row(i)
 	return r
 end
 
--- The pick you chose (a click on it in the list) stays current until you have
--- it; else the first in the plan's order (value, with the trip from where you are).
+-- The pick Polestar's current step is for, when the BiS Path tab is the one
+-- Polestar is guiding (each step says "For: <item>"; new routes also carry
+-- the item's ID). Returns the entry and the step index.
+local function polestarPick(list)
+	local E = Polestar and Polestar.Engine
+	if not (E and E.GetGuide and E.GetStepIndex) then return nil end
+	local okG, g = pcall(E.GetGuide)
+	if not (okG and type(g) == "table" and tostring(g.id or ""):find("bispath", 1, true)) then return nil end
+	local okI, i = pcall(E.GetStepIndex)
+	local st = okI and i and g.steps and g.steps[i]
+	if type(st) ~= "table" then return nil end
+	for _, e in ipairs(list) do
+		if st.bpFor and st.bpFor == e.pick.id then return e, i end
+	end
+	local note = type(st.note) == "string" and st.note or ""
+	for _, e in ipairs(list) do
+		local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(e.pick.id))
+		if name and note:find("For: " .. name, 1, true) then return e, i end
+	end
+	return nil, i
+end
+
+-- Which pick is current: Polestar's step when you follow the BiS Path tab (a
+-- pick you click in the list holds until Polestar moves to another step);
+-- else the pick you clicked, until you have it; else the first in the plan's
+-- order (value, with the trip from where you are).
 function T.Current(list)
 	list = list or picks()
-	local focus = save().focus
+	local ps, step = polestarPick(list)
+	local st = save()
+	if step and step ~= st.psStep then
+		st.psStep = step
+		if ps then st.focus = nil end -- Polestar moved on: follow it again
+	end
+	if ps and not have(ps.pick.id) and not st.focus then return ps end
+	local focus = st.focus
 	if focus then
 		for _, e in ipairs(list) do if e.pick.id == focus and not have(e.pick.id) then return e end end
 		save().focus = nil
 	end
 	for _, e in ipairs(list) do if not have(e.pick.id) then return e end end
 end
+
+-- Polestar moves to the next step on its own (a quest done, a place reached):
+-- look every two seconds and follow it.
+local lastStep
+local function followPolestar()
+	if not (frame and frame:IsShown()) then return end
+	local E = Polestar and Polestar.Engine
+	local ok, i = pcall(function() return E and E.GetStepIndex and E.GetStepIndex() end)
+	if ok and i ~= lastStep then
+		lastStep = i
+		T.Refresh()
+	end
+end
+if C_Timer and C_Timer.NewTicker then C_Timer.NewTicker(2, followPolestar) end
 
 -- Shown on screen: you're working on the plan (hidden, your time isn't counted).
 function T.Active() return frame ~= nil and frame:IsShown() end

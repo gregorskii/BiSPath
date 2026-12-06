@@ -13,6 +13,9 @@ All notable changes to BiS Path. The format follows
   (solo quests, group quests, dungeons, ...) follow your pace. *Forget my pace* in the menu, or
   `/bpath reset pace`, starts over.
 - The tracker shows the current pick's time and the time so far.
+- The tracker follows Polestar: while the BiS Path tab is the one guiding you, the tracker shows
+  the pick Polestar's current step is for. A pick you click in the tracker holds until Polestar
+  moves to another step.
 
 ### Fixed
 

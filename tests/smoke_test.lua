@@ -305,4 +305,28 @@ end
 BP.Settings().pace = nil
 assert(groupSeen, "the elite quest is planned with its group time")
 print("times ok")
+-- The tracker follows Polestar's step while the BiS Path tab is guiding.
+do
+	local fp = ENV.drive(BP)
+	local list = {}
+	for _, e in ipairs(fp.slots) do if e.pick and e.src and not e.have and (not fp.limited or e.inSession) then list[#list + 1] = e end end
+	table.sort(list, function(a, b) return (a.order or 999) < (b.order or 999) end)
+	assert(#list >= 2, "two picks to follow")
+	local last = list[#list]
+	local E = Polestar.Engine
+	local oldG, oldI = E.GetGuide, E.GetStepIndex
+	local idx = 1
+	E.GetGuide = function() return { id = "lookup/bispath/1", steps = { { bpFor = last.pick.id }, { note = "For: nothing here" } } } end
+	E.GetStepIndex = function() return idx end
+	assert(BP.Tracker.Current() == last, "Polestar's step picks the tracker's pick")
+	BP.Account().tracker.focus = list[1].pick.id
+	assert(BP.Tracker.Current() == list[1], "a pick you click holds while Polestar stays on its step")
+	idx = 2
+	assert(BP.Tracker.Current() == list[1], "Polestar on a step for no pick: your pick stays")
+	E.GetGuide = function() return { id = "levelling/1", steps = {} } end
+	assert(BP.Tracker.Current() == list[1], "another tab guiding: Polestar's step says nothing")
+	E.GetGuide, E.GetStepIndex = oldG, oldI
+	BP.Account().tracker.focus, BP.Account().tracker.psStep = nil, nil
+end
+print("follow ok")
 print("harness ok")
