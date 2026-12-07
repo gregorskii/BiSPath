@@ -602,7 +602,7 @@ local function makeRow(parent, i)
 	-- How far along: a chain's quests done, or reputation toward the standing.
 	r.bar = progressBar(r, 2)
 	r.bar.track:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 116, 3)
-	r.bar.track:SetPoint("RIGHT", r, "RIGHT", -310, 0)
+	r.bar.track:SetWidth(160)
 	-- Show the way: one click points Polestar's arrow at the pick's next stop
 	-- (the quest giver, the vendor, the boss's door).
 	r.go = CreateFrame("Button", nil, r)
@@ -779,8 +779,9 @@ local function fillRow(r, e)
 	r.go:SetShown(e.pick ~= nil and e.src ~= nil and not e.have and BP.NextPlaceText ~= nil and BP.NextPlaceText(e) ~= nil)
 	r.bar:Set(nil)
 	if e.pick and e.src and not e.have and BP.PickProgress then
+		-- Only once there's progress to show: an empty track reads as a divider.
 		local frac, color = BP.PickProgress(e)
-		if frac then r.bar:Set(frac, color) end
+		if frac and frac > 0 then r.bar:Set(frac, color) end
 	end
 	if not e.pick then
 		r.icon:SetTexture(136813) -- empty slot art
@@ -1791,11 +1792,12 @@ local function repStrip(list, y)
 			l.name = text(l, "body", "text")
 			l.name:SetPoint("LEFT", 10, 1)
 			l.name:SetWidth(250)
-			l.info = text(l, "small", "textDim", "RIGHT")
-			l.info:SetPoint("RIGHT", -10, 1)
+			-- Name, a short bar, then the numbers: read as one line, left to right.
 			l.bar = progressBar(l, 6)
 			l.bar.track:SetPoint("LEFT", 270, 0)
-			l.bar.track:SetPoint("RIGHT", l.info, "LEFT", -14, 0)
+			l.bar.track:SetWidth(180)
+			l.info = text(l, "small", "textDim")
+			l.info:SetPoint("LEFT", l.bar.track, "RIGHT", 14, 1)
 			l:SetScript("OnClick", function(self)
 				local g = self.rep
 				local gid = g and BP.RepGuide and BP.RepGuide(g.faction, g.name)
