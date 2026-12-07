@@ -204,6 +204,68 @@ end
 
 local function colored(colorName, s) return "|c" .. BP.Hex(colorName) .. s .. "|r" end
 
+local function mapName(map)
+	local info = map and C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+	return info and info.name or nil
+end
+
+-- A quest source's next stop: who to see and where. The giver of the chain's
+-- next quest, or the hand-in once that quest is in your log. from: the
+-- player's point (the nearest of several givers), or nil for any.
+-- -> { name, map, x, y, handIn, title (the step's quest, when not the reward's) } | nil
+local function questStop(row, from)
+	local L, C = Polestar and Polestar.Lookup, Polestar and Polestar.Codex
+	local qid = row and row.type == "quest" and row.src and row.src.quest
+	if not (qid and L and L.QuestEnd and C and C.Quest) then return nil end
+	local id, state, title = qid, nil, nil
+	if L.ChainProgress then
+		local ok, prog = pcall(L.ChainProgress, qid)
+		local step = ok and prog and prog.quests and prog.quests[prog.step]
+		if step and step.state ~= "done" then id, state, title = step.id, step.state, step.title end
+	end
+	if not state then
+		local K = Polestar.Compat
+		if K and K.IsOnQuest then
+			local ok, on = pcall(K.IsOnQuest, qid)
+			if ok and on then state = "log" end
+		end
+	end
+	local q = C.Quest(id)
+	if not q then return nil end
+	local stepTitle = id ~= qid and (title or q.title) or nil
+	-- A quest that starts from an item (the Head of Ossirian): no giver, but
+	-- the item and who drops it.
+	local st = q.start or {}
+	local startItem = state ~= "log" and st.item and st.item[1]
+	if startItem and not ((st.npc and st.npc[1]) or (st.object and st.object[1])) then
+		local K = Polestar.Compat
+		local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(startItem))
+			or (C.Name and C.Name("item", startItem)) or ("item " .. startItem)
+		local okB, count = pcall(function() return K and K.GetItemCount and K.GetItemCount(startItem, true) end)
+		local rec = C.Item and C.Item(startItem)
+		local dropper, best = nil, -1
+		for _, s in ipairs(rec and rec.sources or {}) do
+			if s.type == "drop" and s.npc and (s.chance or 0) > best then dropper, best = s.npc, s.chance or 0 end
+		end
+		local stop = { startItem = name, inBags = okB and (count or 0) > 0, title = stepTitle }
+		if dropper then
+			local okD, at = pcall(L.QuestEnd, { npc = { dropper } }, from, nil, true)
+			if okD and at and at.name then
+				stop.name, stop.map, stop.x, stop.y = at.name, at.spawn and at.spawn.map, at.spawn and at.spawn.x, at.spawn and at.spawn.y
+			else
+				local n = C.Npc and C.Npc(dropper)
+				stop.name = n and n.name or nil
+			end
+		end
+		return stop
+	end
+	local ok, at = pcall(L.QuestEnd, state == "log" and q["end"] or q.start, from, nil, true)
+	if not (ok and at and at.name) then return nil end
+	local s = at.spawn or {}
+	return { name = at.name, map = s.map, x = s.x, y = s.y, handIn = state == "log", title = stepTitle }
+end
+BP.QuestStop = questStop
+
 local function sourceText(src)
 	if not src then return "" end
 	local row = src.row or {}
@@ -212,7 +274,7 @@ local function sourceText(src)
 	if row.label then
 		-- A chain: the reward comes from its last quest, after all the others.
 		local n = src.chainQuests
-		parts[#parts + 1] = (row.type == "quest" and n and n > 1) and (row.label .. " (last of " .. n .. " quests)") or row.label
+		parts[#parts + 1] = (row.type == "quest" and n and n > 1) and (row.label .. colored("textMuted", " (" .. n .. "-quest chain)")) or row.label
 	end
 	if row.chance and row.chance > 0 and row.type ~= "quest" then parts[#parts + 1] = string.format("%.0f%%", row.chance) end
 	if src.kind == "pvp" then
@@ -233,7 +295,40 @@ local function sourceText(src)
 	end
 	local where = row.zone
 	if not where and row.detail then where = row.detail:match("·%s*(.+)$") or nil end
-	if where and where ~= row.label then parts[#parts + 1] = where end
+	-- A quest says who to see next: its giver, the giver of the chain's next
+	-- quest, or the hand-in once it's in your log.
+	local stop = row.type == "quest" and questStop(row) or nil
+	if stop and stop.startItem then
+		-- Starts from an item: say which, and who drops it.
+		local lead = stop.title and "next: " or ""
+		if stop.inBags then
+			parts[#parts + 1] = lead .. "use " .. colored("item", stop.startItem) .. colored("success", " (in your bags)")
+		else
+			local zone = mapName(stop.map)
+			parts[#parts + 1] = lead .. "starts from " .. colored("item", stop.startItem)
+				.. (stop.name and (", dropped by " .. colored("npc", stop.name)) or "")
+				.. (zone and colored("textMuted", ", " .. zone) or "")
+		end
+	elseif stop then
+		local zone = mapName(stop.map) or where
+		local lead = stop.handIn and "hand in to " or (stop.title and "next: " or "from ")
+		parts[#parts + 1] = lead .. colored("npc", stop.name) .. (zone and colored("textMuted", ", " .. zone) or "")
+	elseif row.type == "rep" then
+		-- A reputation vendor: the standing, then who sells it and where.
+		local need = row.standing and BP.STANDING and BP.STANDING[row.standing]
+		if need then parts[#parts + 1] = need end
+		local C = Polestar and Polestar.Codex
+		local npc = row.src and row.src.npc and C and C.Npc and C.Npc(row.src.npc)
+		if npc and npc.name then
+			parts[#parts + 1] = "from " .. colored("npc", npc.name) .. (row.zone and colored("textMuted", ", " .. row.zone) or "")
+		elseif need == nil and where and where ~= row.label then
+			parts[#parts + 1] = where
+		elseif row.zone then
+			parts[#parts + 1] = row.zone
+		end
+	elseif where and where ~= row.label then
+		parts[#parts + 1] = where
+	end
 	if src.rough or src.unverified then parts[#parts + 1] = colored("warning", "rough estimate") end
 	return table.concat(parts, "  ·  ")
 end
@@ -384,10 +479,36 @@ local function makeRow(parent, i)
 	r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	r.name = text(r, "body", "text")
 	r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 10, 1)
-	r.name:SetPoint("RIGHT", -278, 0)
+	r.name:SetPoint("RIGHT", -310, 0)
 	r.src = text(r, "small", "textDim")
 	r.src:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 10, -1)
-	r.src:SetPoint("RIGHT", -278, 0)
+	r.src:SetPoint("RIGHT", -310, 0)
+	-- Show the way: one click points Polestar's arrow at the pick's next stop
+	-- (the quest giver, the vendor, the boss's door).
+	r.go = CreateFrame("Button", nil, r)
+	r.go:SetSize(24, 24)
+	r.go:SetPoint("RIGHT", -280, 0)
+	r.go.icon = r.go:CreateTexture(nil, "ARTWORK")
+	r.go.icon:SetAllPoints()
+	r.go.icon:SetTexture(MEDIA .. "icon-goto")
+	r.go.icon:SetVertexColor(BP.Color("place"))
+	local goHl = r.go:CreateTexture(nil, "HIGHLIGHT")
+	goHl:SetPoint("TOPLEFT", -3, 3); goHl:SetPoint("BOTTOMRIGHT", 3, -3)
+	goHl:SetColorTexture(1, 1, 1, 0.12)
+	r.go:SetScript("OnClick", function(self)
+		local e = self:GetParent().entry
+		if e and BP.GoTo then BP.GoTo(e) end
+	end)
+	r.go:SetScript("OnEnter", function(self)
+		local e = self:GetParent().entry
+		local place = e and BP.NextPlaceText and BP.NextPlaceText(e)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine("Show the way")
+		if place then GameTooltip:AddLine(place, 1, 1, 1, true) end
+		GameTooltip:AddLine("Points Polestar's arrow there.", 0.6, 0.6, 0.6, true)
+		GameTooltip:Show()
+	end)
+	r.go:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	r.gain = text(r, "number", "success", "RIGHT")
 	r.gain:SetPoint("RIGHT", -10, 0)
 	r.gain:SetWidth(52)
@@ -428,6 +549,10 @@ local function makeRow(parent, i)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine("|c" .. BP.Hex("accent") .. "BiS Path|r")
 		GameTooltip:AddLine(sourceText(e.src), 1, 1, 1, true)
+		local stop = e.src and questStop(e.src.row)
+		if stop and stop.title then
+			GameTooltip:AddLine("Next in the chain: " .. colored("quest", stop.title), 0.7, 0.7, 0.7, true)
+		end
 		if e.src then
 			local secs = BP.PickSeconds(e)
 			GameTooltip:AddDoubleLine("Time", BP.EFFORT_LABEL[BP.EffortTier(secs)] .. "  " .. BP.EffortText(secs), 0.7, 0.7, 0.7, 1, 1, 1)
@@ -489,7 +614,14 @@ local function makeRow(parent, i)
 				#b.members - 1, b.name or "the same place", BP.EffortText(b.seconds), BP.EffortText(b.alone)), BP.Color("npc"))
 		end
 		if not e.pick.src and e.why ~= "bundled" then GameTooltip:AddLine("No source fits your content and effort: shown for reference.", BP.Color("warning")) end
-		GameTooltip:AddLine("Click: details and directions  ·  Right-click: pin, skip, pick another or set this slot's effort", 0.6, 0.6, 0.6, true)
+		if e.src then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("Click for the details: " .. (stop and "the quest chain, what it asks and Polestar's guide" or "where to go and Polestar's guide"), BP.Color("accent"), true)
+			if self.go:IsShown() then
+				GameTooltip:AddLine(BP.InlineIcon("icon-goto", 12, "place") .. " Show the way: Polestar's arrow to " .. (stop and stop.name or "it"), BP.Color("accent"))
+			end
+		end
+		GameTooltip:AddLine("Right-click: pin, skip, pick another or set this slot's effort", 0.6, 0.6, 0.6, true)
 		GameTooltip:Show()
 	end)
 	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -500,6 +632,8 @@ local function makeRow(parent, i)
 		elseif IsModifiedClick("CHATLINK") then
 			local _, link = (C_Item and C_Item.GetItemInfo or GetItemInfo)(e.pick.id)
 			if link then ChatEdit_InsertLink(link) end
+		elseif IsAltKeyDown() and BP.GoTo then
+			BP.GoTo(e)
 		elseif showDetails then
 			showDetails(e)
 		end
@@ -513,6 +647,7 @@ local function fillRow(r, e)
 	-- A slot whose effort was set by hand says so under its name.
 	r.slot:SetText(e.custom and (e.slot.label .. "\n" .. colored("accent", BP.EFFORT_LABEL[e.effort] or "")) or e.slot.label)
 	r.effort:Hide(); r.pct:Hide(); r.flag:SetText(""); r.gain:SetText("")
+	r.go:SetShown(e.pick ~= nil and e.src ~= nil and BP.NextPlaceText ~= nil and BP.NextPlaceText(e) ~= nil)
 	if not e.pick then
 		r.icon:SetTexture(136813) -- empty slot art
 		r.icon:SetDesaturated(true)
@@ -913,24 +1048,64 @@ local function npcName(id)
 	return n and n.name or (id and ("NPC " .. id)) or "?"
 end
 
+-- Who drops an item a quest asks for, and where: "  from Nekrum Gutchewer,
+-- Zul'Farrak" (the likeliest dropper), or "" when nothing drops it.
+local function dropText(itemId)
+	local C, L = codex(), Polestar and Polestar.Lookup
+	local rec = itemId and C and C.Item and C.Item(itemId)
+	local npc, best = nil, -1
+	for _, s in ipairs(rec and rec.sources or {}) do
+		if s.type == "drop" and s.npc and (s.chance or 0) > best then npc, best = s.npc, s.chance or 0 end
+	end
+	if not npc then return "" end
+	local zone
+	if L and L.QuestEnd then
+		local ok, at = pcall(L.QuestEnd, { npc = { npc } }, nil, nil, true)
+		zone = ok and at and at.spawn and zoneName(at.spawn.map) or nil
+	end
+	return colored("textMuted", "  from " .. npcName(npc) .. (zone and (", " .. zone) or ""))
+end
+BP.DropText = dropText
+
 -- The next place to go for this source: the giver of the chain's next quest,
 -- else the source's own place (Polestar's row: giver, vendor, mob, entrance).
 local function nextPlace(e)
 	local row = e.src and e.src.row or {}
-	local L, C = Polestar and Polestar.Lookup, codex()
-	if row.type == "quest" and row.src and row.src.quest and L and L.ChainProgress and C then
-		local ok, prog = pcall(L.ChainProgress, row.src.quest)
-		local step = ok and prog and prog.quests and prog.quests[prog.step]
-		if step and step.id ~= row.src.quest then
-			local q = C.Quest(step.id)
-			local ends = q and ((step.state == "log") and q["end"] or q.start)
-			local okE, at = pcall(L.QuestEnd, ends, Polestar.PlayerPoint and Polestar.PlayerPoint() or nil, nil, true)
-			if okE and at and at.spawn then
-				return at.spawn.map, at.spawn.x, at.spawn.y, (at.name or "?") .. " (" .. (step.title or "quest") .. ")"
-			end
+	if row.type == "quest" then
+		local from
+		if Polestar and Polestar.PlayerPoint then
+			local ok, p = pcall(Polestar.PlayerPoint)
+			if ok then from = p end
+		end
+		local stop = questStop(row, from)
+		if stop and stop.map and stop.x and stop.y and stop.name and not stop.inBags then
+			local what = stop.startItem and ("drops " .. stop.startItem) or (stop.handIn and "hand in " or "") .. (stop.title or row.label or "quest")
+			return stop.map, stop.x, stop.y, stop.name .. " (" .. what .. ")"
 		end
 	end
 	if row.map and row.x and row.y then return row.map, row.x, row.y, row.label end
+end
+
+-- The next place in words, for the row's Show the way button: nil when
+-- there's nowhere to point.
+function BP.NextPlaceText(e)
+	local map, _, _, title = nextPlace(e)
+	if not map then return nil end
+	return tostring(title or "?") .. (zoneName(map) and (", " .. zoneName(map)) or "")
+end
+
+-- Point Polestar's arrow at a pick's next place (the row's Show the way
+-- button or Alt-click, and the details' Take me there).
+function BP.GoTo(e)
+	local map, x, y, title
+	if e then map, x, y, title = nextPlace(e) end
+	local Nav = Polestar and Polestar.Nav and Polestar.Nav.API
+	if map and Nav and Nav.Navigate and Nav.Navigate(OWNER, map, x, y, title or itemName(e.pick.id)) then
+		BP.Print("Polestar's arrow: " .. tostring(title or "?") .. (zoneName(map) and (", " .. zoneName(map)) or ""))
+		return true
+	end
+	BP.Print("No place to point to for this one: click the row for its details.")
+	return false
 end
 
 local STATE = {
@@ -981,14 +1156,14 @@ function BP.DetailLines(e)
 		elseif q and q.objectives and #q.objectives > 0 then
 			head("Now: " .. (q.title or "this quest"))
 			for _, o in ipairs(q.objectives) do
-				local what
+				local what, from
 				if o.type == "kill" then what = "Kill " .. npcName(o.id)
-				elseif o.type == "item" then what = "Collect " .. itemName(o.id)
+				elseif o.type == "item" then what, from = "Collect " .. itemName(o.id), dropText(o.id)
 				elseif o.type == "object" then
 					local ob = C.Object and C.Object(o.id)
 					what = "Use " .. (ob and ob.name or "an object")
 				else what = o.text or "Event" end
-				line("- " .. what .. ((o.count or 1) > 1 and colored("textMuted", "  x" .. o.count) or ""), 4)
+				line("- " .. what .. ((o.count or 1) > 1 and colored("textMuted", "  x" .. o.count) or "") .. (from or ""), 4)
 			end
 		elseif q then
 			head("Now: " .. (q.title or "this quest"))
@@ -996,7 +1171,7 @@ function BP.DetailLines(e)
 		local starts = q and q.start and q.start.npc and q.start.npc[1]
 		local ends = q and q["end"] and q["end"].npc and q["end"].npc[1]
 		if starts or ends then
-			line(colored("textMuted", (starts and ("From " .. npcName(starts)) or "") .. ((ends and ends ~= starts) and ("  ·  to " .. npcName(ends)) or "")), 4)
+			line(colored("textMuted", (starts and ("Given by " .. npcName(starts)) or "") .. ((ends and ends ~= starts) and ((starts and "  ·  hand in to " or "Hand in to ") .. npcName(ends)) or "")), 4)
 		end
 	elseif row.type == "drop" then
 		head("Drop")
@@ -1079,17 +1254,7 @@ local function buildFlyout()
 	-- Actions.
 	local bar = CreateFrame("Frame", nil, flyout)
 	bar:SetPoint("TOPLEFT", 12, -74); bar:SetPoint("TOPRIGHT", -12, -74); bar:SetHeight(58)
-	flyout.go = primary(bar, "Take me there", function()
-		local e = flyout.entry
-		local map, x, y, title
-		if e then map, x, y, title = nextPlace(e) end
-		local Nav = Polestar and Polestar.Nav and Polestar.Nav.API
-		if map and Nav and Nav.Navigate and Nav.Navigate(OWNER, map, x, y, title or itemName(e.pick.id)) then
-			BP.Print("Polestar's arrow: " .. tostring(title or "?") .. (zoneName(map) and (", " .. zoneName(map)) or ""))
-		else
-			BP.Print("No place to point to for this one.")
-		end
-	end, 150)
+	flyout.go = primary(bar, "Take me there", function() BP.GoTo(flyout.entry) end, 150)
 	flyout.go:SetHeight(26)
 	flyout.go:SetPoint("TOPLEFT")
 	flyout.guide = pill(bar, "Guide for this item", function()
@@ -1185,14 +1350,14 @@ function showDetails(e)
 		if q and q.objectives and #q.objectives > 0 then
 			head("What the reward quest asks")
 			for _, o in ipairs(q.objectives) do
-				local what
+				local what, from
 				if o.type == "kill" then what = "Kill " .. npcName(o.id)
-				elseif o.type == "item" then what = "Collect " .. itemName(o.id)
+				elseif o.type == "item" then what, from = "Collect " .. itemName(o.id), dropText(o.id)
 				elseif o.type == "object" then
 					local ob = C.Object and C.Object(o.id)
 					what = "Use " .. (ob and ob.name or "an object")
 				else what = o.text or "Event" end
-				add("note", "textDim", "- " .. what .. ((o.count or 1) > 1 and colored("textMuted", "  x" .. o.count) or ""), 8, 1)
+				add("note", "textDim", "- " .. what .. ((o.count or 1) > 1 and colored("textMuted", "  x" .. o.count) or "") .. (from or ""), 8, 1)
 			end
 		end
 		local qs = q and q.start

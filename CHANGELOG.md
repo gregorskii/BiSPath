@@ -6,6 +6,20 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- A Show the way button on each row: one click points Polestar's arrow at the
+  pick's next stop (the quest giver, the vendor, the boss). Alt-click on the
+  row does the same.
+
+### Changed
+- Quest rows say who to see and where: "from Duthorian Rall, Stormwind City",
+  the next giver of a chain, or the hand-in once the quest is in your log. A
+  quest that starts from an item names the item and who drops it.
+- Quest objectives that ask for an item say who drops it and where, and the
+  giver line reads "Given by … · hand in to …".
+- Reputation vendor rows name the quartermaster when Polestar knows them.
+- The row tooltip says plainly what a click opens.
+
 ## [0.2.5-alpha] - 2026-12-07
 
 ### Added

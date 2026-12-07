@@ -1106,7 +1106,7 @@ do
 	-- The source line says the reward is the last of the chain.
 	local K = BP.UIKit
 	local text = K.sourceText({ kind = "quests", chainQuests = 7, row = { type = "quest", label = "The Morrow Stone", zone = "Feralas" } })
-	assert(text:find("The Morrow Stone (last of 7 quests)", 1, true), "the chain's length on the source line")
+	assert(text:find("The Morrow Stone", 1, true) and text:find("(7-quest chain)", 1, true), "the chain's length on the source line")
 	local rough = K.sourceText({ kind = "quests", rough = "A snapshot", row = { type = "quest", label = "X" } })
 	assert(rough:find("rough estimate", 1, true), "a rough estimate says so")
 
@@ -1132,6 +1132,85 @@ do
 	BP.ClearChainCache()
 end
 print("rep gates ok")
+
+-- Quest rows name who to see next, and Alt-click points the arrow there.
+do
+	local L, C = Polestar.Lookup, Polestar.Codex
+	local oldChain, oldEnd, oldQuest, oldOn = L.ChainProgress, L.QuestEnd, C.Quest, Polestar.Compat.IsOnQuest
+	local oldMap, oldAlt = C_Map.GetMapInfo, IsAltKeyDown
+	C.Quest = function(id) return { id = id, title = "Quest " .. id, start = { npc = { 7 } }, ["end"] = { npc = { 8 } } } end
+	L.QuestEnd = function(ends) local id = ends.npc[1]; return { name = id == 7 and "Duthorian Rall" or "Hand-in Harry", spawn = { map = 1453, x = 0.5, y = 0.4 } } end
+	C_Map.GetMapInfo = function() return { name = "Stormwind City" } end
+	Polestar.Compat.IsOnQuest = function() return false end
+	local K = BP.UIKit
+	-- A quest on its own: its giver and where.
+	L.ChainProgress = function() return nil end
+	local row = { type = "quest", label = "The Tome of Divinity", src = { quest = 500 } }
+	local text = K.sourceText({ kind = "quests", row = row })
+	assert(text:find("from ", 1, true) and text:find("Duthorian Rall", 1, true) and text:find("Stormwind City", 1, true), "the giver and the zone: " .. text)
+	-- In your log: the hand-in.
+	Polestar.Compat.IsOnQuest = function() return true end
+	text = K.sourceText({ kind = "quests", row = row })
+	assert(text:find("hand in to ", 1, true) and text:find("Hand-in Harry", 1, true), "the hand-in once taken")
+	Polestar.Compat.IsOnQuest = function() return false end
+	-- A chain partway: the next quest's giver.
+	L.ChainProgress = function() return { quests = { { id = 1, title = "First", state = "done" }, { id = 2, title = "Second", state = "open" }, { id = 500, title = "Reward", state = "later" } }, step = 2, total = 3 } end
+	text = K.sourceText({ kind = "quests", chainQuests = 3, row = row })
+	assert(text:find("next: ", 1, true) and text:find("Duthorian Rall", 1, true), "the chain's next giver")
+	assert(BP.QuestStop(row).title == "Second", "the step's quest")
+	assert(BP.NextPlaceText({ pick = { id = 1 }, src = { row = row } }):find("Duthorian Rall (Second), Stormwind City", 1, true), "Show the way says where")
+	assert(BP.NextPlaceText({ pick = { id = 1 }, src = { row = { type = "drop" } } }) == nil, "nowhere: no button")
+	-- A quest that starts from a dropped item: the item and who drops it.
+	L.ChainProgress = function() return nil end
+	local oldItem, oldCount = C.Item, Polestar.Compat.GetItemCount
+	C.Quest = function(id) return { id = id, title = "The Fall of Ossirian", start = { item = { 21220 } }, ["end"] = { npc = { 8 } } } end
+	C.Item = function() return { sources = { { type = "drop", npc = 15339, chance = 100 } } } end
+	Polestar.Compat.GetItemCount = function() return 0 end
+	L.QuestEnd = function(ends) return ends.npc[1] == 15339 and { name = "Ossirian the Unscarred", spawn = { map = 717, x = 0.5, y = 0.5 } } or nil end
+	text = K.sourceText({ kind = "quests", row = row })
+	assert(text:find("starts from ", 1, true) and text:find("dropped by ", 1, true) and text:find("Ossirian the Unscarred", 1, true), "item start: " .. text)
+	Polestar.Compat.GetItemCount = function() return 1 end
+	text = K.sourceText({ kind = "quests", row = row })
+	assert(text:find("in your bags", 1, true), "the item in your bags: " .. text)
+	assert(BP.NextPlaceText({ pick = { id = 1 }, src = { row = row } }) == nil, "in your bags: nowhere to go")
+	C.Item, Polestar.Compat.GetItemCount = oldItem, oldCount
+	C.Quest = function(id) return { id = id, title = "Quest " .. id, start = { npc = { 7 } }, ["end"] = { npc = { 8 } } } end
+	L.QuestEnd = function(ends) local id = ends.npc[1]; return { name = id == 7 and "Duthorian Rall" or "Hand-in Harry", spawn = { map = 1453, x = 0.5, y = 0.4 } } end
+	L.ChainProgress = function() return { quests = { { id = 1, title = "First", state = "done" }, { id = 2, title = "Second", state = "open" }, { id = 500, title = "Reward", state = "later" } }, step = 2, total = 3 } end
+	-- Alt-click: the arrow to that giver.
+	local went
+	local oldNav = Polestar.Nav.API.Navigate
+	Polestar.Nav.API.Navigate = function(owner, map, x, y, title) went = { map = map, title = title } return true end
+	assert(BP.GoTo({ pick = { id = 1 }, src = { row = row } }), "pointed")
+	assert(went and went.map == 1453 and went.title:find("Duthorian Rall (Second)", 1, true), "to the next giver")
+	Polestar.Nav.API.Navigate = oldNav
+	L.ChainProgress, L.QuestEnd, C.Quest, Polestar.Compat.IsOnQuest = oldChain, oldEnd, oldQuest, oldOn
+	C_Map.GetMapInfo, IsAltKeyDown = oldMap, oldAlt
+end
+print("quest stops ok")
+do
+	local C = Polestar.Codex
+	local oldNpc = C.Npc
+	C.Npc = function(id) return id == 11536 and { name = "Quartermaster Miranda Breechlock" } or nil end
+	local text = BP.UIKit.sourceText({ kind = "vendors", row = { type = "rep", label = "Argent Dawn", standing = 6, zone = "Eastern Plaguelands", src = { npc = 11536 } } })
+	assert(text:find("Honored", 1, true) and text:find("Quartermaster Miranda Breechlock", 1, true) and text:find("Eastern Plaguelands", 1, true), "rep vendor: " .. text)
+	C.Npc = oldNpc
+end
+print("rep vendors ok")
+do
+	local C, L = Polestar.Codex, Polestar.Lookup
+	local oldItem, oldNpc, oldEnd, oldMap = C.Item, C.Npc, L.QuestEnd, C_Map.GetMapInfo
+	C.Item = function() return { sources = { { type = "drop", npc = 7271, chance = 20 }, { type = "drop", npc = 1, chance = 1 } } } end
+	C.Npc = function(id) return { name = id == 7271 and "Nekrum Gutchewer" or "Someone" } end
+	L.QuestEnd = function() return { name = "x", spawn = { map = 1176 } } end
+	C_Map.GetMapInfo = function() return { name = "Zul'Farrak" } end
+	local t = BP.DropText(9240)
+	assert(t:find("from Nekrum Gutchewer, Zul'Farrak", 1, true), "the likeliest dropper: " .. t)
+	C.Item = function() return { sources = { { type = "vendor", npc = 5 } } } end
+	assert(BP.DropText(1) == "", "nothing drops it")
+	C.Item, C.Npc, L.QuestEnd, C_Map.GetMapInfo = oldItem, oldNpc, oldEnd, oldMap
+end
+print("drop text ok")
 -- Auction House: upgrades from what's listed now.
 do
 	local function fire(event, ...)
