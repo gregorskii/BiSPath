@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.4-alpha] - 2026-12-06
+
 ### Changed
 - Reputation is timed per faction, not at one flat 750 an hour: the Argent
   Dawn, Timbermaw Hold, Cenarion Circle, Thorium Brotherhood, Wintersaber
