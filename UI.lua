@@ -27,6 +27,35 @@ local function tex(parent, layer, colorName, alphaMul)
 	return t
 end
 
+-- A thin progress bar: a track and a fill that keeps its share as the track
+-- resizes. bar:Set(fraction, colorName) or bar:Set(nil) to hide.
+local function progressBar(parent, height)
+	local track = parent:CreateTexture(nil, "ARTWORK")
+	local r, g, b = BP.Color("text")
+	track:SetColorTexture(r, g, b, 0.10)
+	track:SetHeight(height or 3)
+	local fill = parent:CreateTexture(nil, "OVERLAY")
+	fill:SetPoint("TOPLEFT", track, "TOPLEFT")
+	fill:SetPoint("BOTTOMLEFT", track, "BOTTOMLEFT")
+	local bar = { track = track, fill = fill, frac = 0 }
+	local function apply()
+		local w = track:GetWidth() or 0
+		fill:SetWidth(math.max(0.01, w * bar.frac))
+		fill:SetShown(bar.frac > 0 and track:IsShown())
+	end
+	function bar:Set(frac, colorName)
+		if not frac then track:Hide(); fill:Hide(); return end
+		bar.frac = math.max(0, math.min(1, frac))
+		local cr, cg, cb = BP.Color(colorName or "success")
+		fill:SetColorTexture(cr, cg, cb, 0.9)
+		track:Show()
+		apply()
+	end
+	if parent.HookScript then parent:HookScript("OnSizeChanged", apply) end
+	bar.apply = apply
+	return bar
+end
+
 local function text(parent, role, colorName, justify)
 	local fs = parent:CreateFontString(nil, "OVERLAY")
 	BP.Font(fs, role or "body")
@@ -308,6 +337,22 @@ local function chainPips(chain)
 end
 BP.ChainPips = chainPips
 
+-- How far along a pick is, for its row's bar: a chain's quests done (green),
+-- else reputation toward the standing it needs (amber). -> fraction, color | nil
+function BP.PickProgress(e)
+	local row = e and e.src and e.src.row
+	if row and row.type == "quest" and row.src then
+		local chain = chainSteps(row.src.quest)
+		if chain and chain.total > 0 then return chain.done / chain.total, "success" end
+	end
+	local need = e and e.src and e.src.repNeeds and e.src.repNeeds[1]
+	if need and need.faction and BP.RepFraction then
+		local frac = BP.RepFraction(need.faction, need.standing)
+		if frac then return frac, "warning" end
+	end
+	return nil
+end
+
 -- A quest source's next stop: the giver of the chain's next quest, or the
 -- hand-in once that quest is in your log.
 -- -> stopFor's table plus title (the step's quest, when not the reward's) | nil
@@ -554,6 +599,10 @@ local function makeRow(parent, i)
 	r.src = text(r, "small", "textDim")
 	r.src:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 10, -1)
 	r.src:SetPoint("RIGHT", -310, 0)
+	-- How far along: a chain's quests done, or reputation toward the standing.
+	r.bar = progressBar(r, 2)
+	r.bar.track:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT", 116, 3)
+	r.bar.track:SetPoint("RIGHT", r, "RIGHT", -310, 0)
 	-- Show the way: one click points Polestar's arrow at the pick's next stop
 	-- (the quest giver, the vendor, the boss's door).
 	r.go = CreateFrame("Button", nil, r)
@@ -728,6 +777,11 @@ local function fillRow(r, e)
 	r.slot:SetText(e.custom and (e.slot.label .. "\n" .. colored("accent", BP.EFFORT_LABEL[e.effort] or "")) or e.slot.label)
 	r.effort:Hide(); r.pct:Hide(); r.flag:SetText(""); r.gain:SetText("")
 	r.go:SetShown(e.pick ~= nil and e.src ~= nil and not e.have and BP.NextPlaceText ~= nil and BP.NextPlaceText(e) ~= nil)
+	r.bar:Set(nil)
+	if e.pick and e.src and not e.have and BP.PickProgress then
+		local frac, color = BP.PickProgress(e)
+		if frac then r.bar:Set(frac, color) end
+	end
 	if not e.pick then
 		r.icon:SetTexture(136813) -- empty slot art
 		r.icon:SetDesaturated(true)
@@ -1646,6 +1700,144 @@ end
 -- by hand. Clicking an effort sets every slot to it. Returns the list's next y.
 local COMPARE_H = 58
 local COMPARE_SLOT_W = 80
+---------------------------------------------------------------------------
+-- Reputation to earn: one line per faction, above the picks it unlocks
+---------------------------------------------------------------------------
+
+-- How far along a standing you are: your reputation from Neutral toward the
+-- standing's bottom (0 below Neutral, 1 when you have it).
+function BP.RepFraction(faction, standing)
+	local G = BP.RepGates
+	local target = G and G.BOTTOM and G.BOTTOM[standing]
+	if not (target and target > 0 and G.Value) then return nil end
+	local v = G.Value(faction) or 0
+	return math.max(0, math.min(1, v / target)), math.max(0, v), target
+end
+
+-- The plan's reputations, one per faction: the highest standing any pick
+-- wants, the picks it unlocks, and the time to earn it once (it's shared).
+-- -> { { faction, name, standing, have, seconds, picks = { entries } } }, most picks first
+function BP.RepSummary(p)
+	local by, out = {}, {}
+	if not (p and p.slots) then return out end
+	for _, e in ipairs(p.slots) do
+		if e.pick and e.src and not e.have and not e.small then
+			for _, need in ipairs(e.src.repNeeds or {}) do
+				local key = need.faction or need.name
+				if key then
+					local f = by[key]
+					if not f then
+						f = { faction = need.faction, name = need.name, standing = need.standing, have = need.have, seconds = need.seconds or 0, picks = {} }
+						by[key] = f
+						out[#out + 1] = f
+					end
+					if (need.standing or 0) > (f.standing or 0) then f.standing, f.seconds = need.standing, need.seconds or f.seconds end
+					local seen = false
+					for _, x in ipairs(f.picks) do if x == e then seen = true; break end end
+					if not seen then f.picks[#f.picks + 1] = e end
+				end
+			end
+		end
+	end
+	-- Live: what's left from where you stand now.
+	local G = BP.RepGates
+	for _, f in ipairs(out) do
+		if G and f.faction and G.Need then
+			local n = G.Need(f.faction, f.standing)
+			f.seconds = n and n.seconds or 0
+			f.have = G.StandingOf and G.StandingOf(f.faction) or f.have
+		end
+	end
+	table.sort(out, function(a, b)
+		if #a.picks ~= #b.picks then return #a.picks > #b.picks end
+		return (a.seconds or 0) > (b.seconds or 0)
+	end)
+	return out
+end
+
+local function commas(n)
+	local s = tostring(math.floor(n or 0))
+	repeat
+		local k
+		s, k = s:gsub("^(%d+)(%d%d%d)", "%1,%2")
+	until k == 0
+	return s
+end
+
+local REP_LINE_H = 30
+local repLines = {}
+function BP.UI_RepLines() return repLines end
+
+local function repStrip(list, y)
+	local reps = BP.RepSummary(plan)
+	if controls.repHead then controls.repHead:Hide() end
+	for _, l in ipairs(repLines) do l:Hide() end
+	if #reps == 0 then return y end
+	if not controls.repHead then
+		controls.repHead = text(list, "caption", "textMuted")
+	end
+	controls.repHead:ClearAllPoints()
+	controls.repHead:SetPoint("TOPLEFT", 10, -(y + 8))
+	controls.repHead:SetText("REPUTATION TO EARN  ·  " .. colored("textMuted", "earned once, shared by every pick it unlocks"))
+	controls.repHead:Show()
+	y = y + 26
+	local STAND = BP.RepGates and BP.RepGates.STANDING_NAME or {}
+	for i, f in ipairs(reps) do
+		local l = repLines[i]
+		if not l then
+			l = CreateFrame("Button", nil, list)
+			l:SetHeight(REP_LINE_H)
+			l.hl = l:CreateTexture(nil, "HIGHLIGHT"); l.hl:SetAllPoints(); l.hl:SetColorTexture(1, 1, 1, 0.05)
+			l.name = text(l, "body", "text")
+			l.name:SetPoint("LEFT", 10, 1)
+			l.name:SetWidth(250)
+			l.info = text(l, "small", "textDim", "RIGHT")
+			l.info:SetPoint("RIGHT", -10, 1)
+			l.bar = progressBar(l, 6)
+			l.bar.track:SetPoint("LEFT", 270, 0)
+			l.bar.track:SetPoint("RIGHT", l.info, "LEFT", -14, 0)
+			l:SetScript("OnClick", function(self)
+				local g = self.rep
+				local gid = g and BP.RepGuide and BP.RepGuide(g.faction, g.name)
+				if gid and BP.OpenPolestarGuide then BP.OpenPolestarGuide(gid)
+				else BP.Print("Polestar has no reputation guide for " .. tostring(g and g.name or "it") .. ".") end
+			end)
+			l:SetScript("OnEnter", function(self)
+				local g = self.rep
+				if not g then return end
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:AddLine(g.name or "?")
+				GameTooltip:AddLine((STAND[g.standing] or "?") .. " unlocks " .. #g.picks .. (#g.picks == 1 and " pick" or " picks") .. ":", 0.8, 0.8, 0.8)
+				for _, e in ipairs(g.picks) do
+					GameTooltip:AddDoubleLine("   " .. itemName(e.pick.id), e.slot and e.slot.label or "", itemColor(e.pick.id))
+				end
+				if g.seconds and g.seconds > 0 and BP.RepGates and BP.RepGates.RateText and g.faction then
+					GameTooltip:AddLine("~" .. BP.EffortText(g.seconds):gsub("^~", "") .. " at " .. BP.RepGates.RateText(g.faction, g.have) .. " (an estimate)", 0.6, 0.6, 0.6, true)
+				end
+				GameTooltip:AddLine("Earned once: each pick's time counts it, but you only grind it one time.", 0.6, 0.6, 0.6, true)
+				GameTooltip:AddLine("Click: Polestar's reputation guide", BP.Color("accent"))
+				GameTooltip:Show()
+			end)
+			l:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			repLines[i] = l
+		end
+		l.rep = f
+		l:ClearAllPoints()
+		l:SetPoint("TOPLEFT", 0, -y); l:SetPoint("TOPRIGHT", 0, -y)
+		local frac, value, target = BP.RepFraction(f.faction, f.standing)
+		local done = f.seconds <= 0
+		l.name:SetText(colored("text", f.name or "?") .. colored("textMuted", "  " .. (STAND[f.have] or "?") .. " to ")
+			.. colored(done and "success" or "warning", STAND[f.standing] or "?"))
+		l.info:SetText((value and target and colored("textMuted", commas(value) .. " / " .. commas(target) .. "  ·  ") or "")
+			.. (done and colored("success", "done") or BP.EffortText(f.seconds))
+			.. colored("textMuted", "  ·  unlocks ") .. #f.picks .. colored("textMuted", #f.picks == 1 and " pick" or " picks"))
+		l.bar:Set(frac or 0, done and "success" or "warning")
+		l:Show()
+		y = y + REP_LINE_H
+	end
+	return y + 6
+end
+
 local function compareStrip(list, y)
 	local totals = BP.TierTotals(plan)
 	local hasTiers = false
@@ -1890,6 +2082,8 @@ function Refresh()
 	local grid = s.compareView and controls.compare and controls.compare:IsShown()
 	for _, h in ipairs(controls.headCaps or {}) do h:SetShown(not grid) end
 	if grid then
+		if controls.repHead then controls.repHead:Hide() end
+		for _, l in ipairs(repLines) do l:Hide() end
 		y = fillCompare(list, y)
 		if controls.leftOut then controls.leftOut:Hide() end
 		list:SetHeight(math.max(1, y))
@@ -1897,6 +2091,7 @@ function Refresh()
 		return
 	end
 	for _, r in ipairs(compareRows) do r:Hide() end
+	y = repStrip(list, y)
 	-- Picks left out (under Upgrade at least, or outdone by gear you equipped)
 	-- fold into one line at the foot of the list.
 	local leftOut = 0

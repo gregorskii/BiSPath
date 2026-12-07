@@ -9,6 +9,11 @@ All notable changes to BiS Path. The format follows
 ### Added
 - A quest-start item's tooltip (the Head of Ossirian, the Eye of C'Thun) says
   which quest it starts and which of your picks it leads to.
+- Reputation to earn, above the plan: one line per faction with a progress
+  bar, the time to earn it and the picks it unlocks. It's earned once, so six
+  Argent Dawn picks no longer read as six grinds. Click for Polestar's guide.
+- A thin bar under each row: a chain's quests done, or reputation toward the
+  standing the pick needs.
 
 ### Changed
 - Quest chains read as steps. The row says how far along you are ("step 4 of
@@ -16,6 +21,13 @@ All notable changes to BiS Path. The format follows
   and how many are left. The details and the tracker list the chain numbered,
   with the next quest marked, the reward on the last, and under each quest
   still to do where it happens and anything it waits on (a level, a standing).
+
+### Fixed
+- A finished quest or chain no longer shows a giver or a Show the way pin.
+- A giver known only on the other faction is marked "(other faction)".
+- The start-item tooltip no longer goes quiet when hovered before Polestar's
+  data has loaded, and it keeps up with your chain progress.
+- Items you already have get no Show the way pin.
 
 ## [0.2.6-alpha] - 2026-12-07
 

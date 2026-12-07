@@ -1294,6 +1294,50 @@ do
 	L.ChainProgress, L.QuestEnd, C.Quest, K.IsQuestCompleted, BP.LastPlan = oldChain, oldEnd, oldQuest, oldDone, oldPlan
 end
 print("bug hunt ok")
+-- Reputation to earn: one line per faction, shared by the picks it unlocks.
+do
+	local G = BP.RepGates
+	local oldValue, oldNeed, oldOf = G.Value, G.Need, G.StandingOf
+	G.Value = function(f) return f == 529 and 2250 or 0 end
+	G.Need = function(f, st) return { faction = f, standing = st, seconds = f == 529 and 12 * 3600 or 55 * 3600 } end
+	G.StandingOf = function() return 4 end
+	local ad = { faction = 529, name = "Argent Dawn", standing = 6, seconds = 1 }
+	local p = { slots = {
+		{ slot = { label = "Head" }, pick = { id = 1 }, src = { repNeeds = { ad } } },
+		{ slot = { label = "Chest" }, pick = { id = 2 }, src = { repNeeds = { ad } } },
+		{ slot = { label = "Feet" }, pick = { id = 3 }, src = { repNeeds = { { faction = 529, name = "Argent Dawn", standing = 5 } } } },
+		{ slot = { label = "Wrist" }, pick = { id = 4 }, src = { repNeeds = { { faction = 609, name = "Cenarion Circle", standing = 7 } } } },
+		{ slot = { label = "Neck" }, pick = { id = 5 }, have = true, src = { repNeeds = { ad } } },
+	} }
+	local reps = BP.RepSummary(p)
+	assert(#reps == 2 and reps[1].name == "Argent Dawn" and #reps[1].picks == 3, "one line per faction, most picks first")
+	assert(reps[1].standing == 6 and reps[1].seconds == 12 * 3600, "the highest standing, its time once")
+	assert(reps[2].name == "Cenarion Circle" and #reps[2].picks == 1, "the other faction")
+	local frac, value, target = BP.RepFraction(529, 6)
+	assert(math.abs(frac - 0.25) < 1e-6 and value == 2250 and target == 9000, "a quarter of the way to Honored")
+	local f2, color = BP.PickProgress(p.slots[1])
+	assert(math.abs(f2 - 0.25) < 1e-6 and color == "warning", "the row's bar: reputation")
+	assert(BP.PickProgress({ pick = { id = 9 }, src = { row = { type = "drop" } } }) == nil, "nothing to show")
+	-- Drawn above the plan's rows.
+	local lp = BP.LastPlan
+	local target
+	for _, e in ipairs(lp and lp.slots or {}) do if e.pick and e.src and not e.have and not e.small then target = e; break end end
+	if target then
+		local saved = target.src.repNeeds
+		target.src.repNeeds = { ad }
+		BP.Toggle("plan")
+		BP.RefreshPlanView()
+		local function adLine()
+			for _, l in ipairs(BP.UI_RepLines()) do if l:IsShown() and l.rep and l.rep.name == "Argent Dawn" then return l end end
+		end
+		assert(adLine(), "the strip is drawn")
+		target.src.repNeeds = saved
+		BP.RefreshPlanView()
+		assert(not adLine(), "gone with the need")
+	end
+	G.Value, G.Need, G.StandingOf = oldValue, oldNeed, oldOf
+end
+print("rep strip ok")
 -- Auction House: upgrades from what's listed now.
 do
 	local function fire(event, ...)
