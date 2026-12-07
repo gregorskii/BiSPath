@@ -6,6 +6,17 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- A quest-start item's tooltip (the Head of Ossirian, the Eye of C'Thun) says
+  which quest it starts and which of your picks it leads to.
+
+### Changed
+- Quest chains read as steps. The row says how far along you are ("step 4 of
+  7") or how long the chain is ("7 steps"). The tooltip shows a mark per quest
+  and how many are left. The details and the tracker list the chain numbered,
+  with the next quest marked, the reward on the last, and under each quest
+  still to do where it happens and anything it waits on (a level, a standing).
+
 ## [0.2.6-alpha] - 2026-12-07
 
 ### Added

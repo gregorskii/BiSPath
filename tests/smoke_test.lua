@@ -1106,7 +1106,7 @@ do
 	-- The source line says the reward is the last of the chain.
 	local K = BP.UIKit
 	local text = K.sourceText({ kind = "quests", chainQuests = 7, row = { type = "quest", label = "The Morrow Stone", zone = "Feralas" } })
-	assert(text:find("The Morrow Stone", 1, true) and text:find("(7-quest chain)", 1, true), "the chain's length on the source line")
+	assert(text:find("The Morrow Stone", 1, true) and text:find("7 steps", 1, true), "the chain's length on the source line: " .. text)
 	local rough = K.sourceText({ kind = "quests", rough = "A snapshot", row = { type = "quest", label = "X" } })
 	assert(rough:find("rough estimate", 1, true), "a rough estimate says so")
 
@@ -1156,7 +1156,7 @@ do
 	-- A chain partway: the next quest's giver.
 	L.ChainProgress = function() return { quests = { { id = 1, title = "First", state = "done" }, { id = 2, title = "Second", state = "open" }, { id = 500, title = "Reward", state = "later" } }, step = 2, total = 3 } end
 	text = K.sourceText({ kind = "quests", chainQuests = 3, row = row })
-	assert(text:find("next: ", 1, true) and text:find("Duthorian Rall", 1, true), "the chain's next giver")
+	assert(text:find("step 2 of 3", 1, true) and text:find("Duthorian Rall", 1, true), "the chain's next giver")
 	assert(BP.QuestStop(row).title == "Second", "the step's quest")
 	assert(BP.NextPlaceText({ pick = { id = 1 }, src = { row = row } }):find("Duthorian Rall (Second), Stormwind City", 1, true), "Show the way says where")
 	assert(BP.NextPlaceText({ pick = { id = 1 }, src = { row = { type = "drop" } } }) == nil, "nowhere: no button")
@@ -1211,6 +1211,56 @@ do
 	C.Item, C.Npc, L.QuestEnd, C_Map.GetMapInfo = oldItem, oldNpc, oldEnd, oldMap
 end
 print("drop text ok")
+-- A chain reads as steps: how far along, how many to go, where each happens.
+do
+	local L, C = Polestar.Lookup, Polestar.Codex
+	local oldChain, oldEnd, oldQuest, oldMap = L.ChainProgress, L.QuestEnd, C.Quest, C_Map.GetMapInfo
+	C.Quest = function(id) return { id = id, title = "Quest " .. id, start = { npc = { id } }, ["end"] = { npc = { id } } } end
+	L.QuestEnd = function(ends) return { name = "Giver " .. ends.npc[1], spawn = { map = 1, x = 0.5, y = 0.5 } } end
+	C_Map.GetMapInfo = function() return { name = "Blasted Lands" } end
+	L.ChainProgress = function() return { quests = {
+		{ id = 1, title = "Witherbark Cages", state = "done" },
+		{ id = 2, title = "The Altar of Zul", state = "done" },
+		{ id = 3, title = "Nekrum's Medallion", state = "open" },
+		{ id = 4, title = "The Divination", state = "later", why = "After an earlier quest" },
+		{ id = 9, title = "Saving Sharpbeak", state = "later", why = "Requires level 50" },
+	}, step = 3, total = 5 } end
+	local chain = BP.ChainSteps(9, true)
+	assert(chain.total == 5 and chain.done == 2 and chain.toGo == 3 and chain.step == 3, "counts")
+	assert(chain.steps[3].next and chain.steps[5].reward, "next and reward marked")
+	assert(chain.steps[4].why == nil and chain.steps[5].why == "Requires level 50", "only reasons beyond the order")
+	assert(chain.steps[1].stop == nil and chain.steps[3].stop.name == "Giver 3", "places only for quests to do")
+	local row = { type = "quest", label = "Saving Sharpbeak", src = { quest = 9 } }
+	local text = BP.UIKit.sourceText({ kind = "quests", row = row })
+	assert(text:find("step 3 of 5", 1, true) and text:find("Giver 3", 1, true), "the row: " .. text)
+	local function joined(lines) local t = {} for _, l in ipairs(lines) do t[#t + 1] = l.text end return table.concat(t, "\n") end
+	local all = joined(BP.ChainLines(chain, 1, "all"))
+	assert(all:find("2 OF 5 DONE", 1, true) and all:find("3 TO GO", 1, true), "header: " .. all)
+	assert(all:find("3. Nekrum's Medallion", 1, true) and all:find("next", 1, true), "numbered, next marked")
+	assert(all:find("from ", 1, true) and all:find("Giver 4", 1, true), "where for later steps")
+	assert(all:find("Requires level 50", 1, true), "the level")
+	local tracker = joined(BP.ChainLines(chain, 1, "next"))
+	assert(tracker:find("Giver 3", 1, true) and not tracker:find("Giver 4", 1, true), "the tracker: only the next step's place")
+	-- Not started: its length.
+	L.ChainProgress = function() return { quests = { { id = 1, title = "A", state = "open" }, { id = 9, title = "B", state = "later", why = "After an earlier quest" } }, step = 1, total = 2 } end
+	text = BP.UIKit.sourceText({ kind = "quests", row = row })
+	assert(text:find("2 steps", 1, true), "not started: " .. text)
+	L.ChainProgress, L.QuestEnd, C.Quest, C_Map.GetMapInfo = oldChain, oldEnd, oldQuest, oldMap
+end
+print("chain steps ok")
+-- A quest-start item's tooltip names the pick it leads to.
+do
+	local L, C = Polestar.Lookup, Polestar.Codex
+	local oldChain, oldQuest, oldPlan = L.ChainProgress, C.Quest, BP.LastPlan
+	L.ChainProgress = function() return nil end
+	C.Quest = function(id) return { id = id, title = "The Fall of Ossirian", start = { item = { 21220 } } } end
+	BP.LastPlan = { slots = { { slot = { label = "Neck" }, pick = { id = 21507 }, src = { row = { type = "quest", src = { quest = 8791 } } } } } }
+	local line = BP.StartItemLine(21220)
+	assert(line and line:find("The Fall of Ossirian", 1, true) and line:find("your Neck pick", 1, true), "start item: " .. tostring(line))
+	assert(BP.StartItemLine(1) == nil, "other items: nothing")
+	L.ChainProgress, C.Quest, BP.LastPlan = oldChain, oldQuest, oldPlan
+end
+print("start items ok")
 -- Auction House: upgrades from what's listed now.
 do
 	local function fire(event, ...)

@@ -209,32 +209,16 @@ local function mapName(map)
 	return info and info.name or nil
 end
 
--- A quest source's next stop: who to see and where. The giver of the chain's
--- next quest, or the hand-in once that quest is in your log. from: the
--- player's point (the nearest of several givers), or nil for any.
--- -> { name, map, x, y, handIn, title (the step's quest, when not the reward's) } | nil
-local function questStop(row, from)
+-- Where quest `id` happens next: its giver (state "log": its hand-in), or,
+-- for a quest that starts from an item (the Head of Ossirian), the item and
+-- who drops it. from: the player's point (the nearest of several givers), or
+-- nil for any.
+-- -> { name, map, x, y, handIn, startItem, inBags } | nil
+local function stopFor(id, state, from)
 	local L, C = Polestar and Polestar.Lookup, Polestar and Polestar.Codex
-	local qid = row and row.type == "quest" and row.src and row.src.quest
-	if not (qid and L and L.QuestEnd and C and C.Quest) then return nil end
-	local id, state, title = qid, nil, nil
-	if L.ChainProgress then
-		local ok, prog = pcall(L.ChainProgress, qid)
-		local step = ok and prog and prog.quests and prog.quests[prog.step]
-		if step and step.state ~= "done" then id, state, title = step.id, step.state, step.title end
-	end
-	if not state then
-		local K = Polestar.Compat
-		if K and K.IsOnQuest then
-			local ok, on = pcall(K.IsOnQuest, qid)
-			if ok and on then state = "log" end
-		end
-	end
+	if not (id and L and L.QuestEnd and C and C.Quest) then return nil end
 	local q = C.Quest(id)
 	if not q then return nil end
-	local stepTitle = id ~= qid and (title or q.title) or nil
-	-- A quest that starts from an item (the Head of Ossirian): no giver, but
-	-- the item and who drops it.
 	local st = q.start or {}
 	local startItem = state ~= "log" and st.item and st.item[1]
 	if startItem and not ((st.npc and st.npc[1]) or (st.object and st.object[1])) then
@@ -247,7 +231,7 @@ local function questStop(row, from)
 		for _, s in ipairs(rec and rec.sources or {}) do
 			if s.type == "drop" and s.npc and (s.chance or 0) > best then dropper, best = s.npc, s.chance or 0 end
 		end
-		local stop = { startItem = name, inBags = okB and (count or 0) > 0, title = stepTitle }
+		local stop = { startItem = name, inBags = okB and (count or 0) > 0 }
 		if dropper then
 			local okD, at = pcall(L.QuestEnd, { npc = { dropper } }, from, nil, true)
 			if okD and at and at.name then
@@ -262,7 +246,90 @@ local function questStop(row, from)
 	local ok, at = pcall(L.QuestEnd, state == "log" and q["end"] or q.start, from, nil, true)
 	if not (ok and at and at.name) then return nil end
 	local s = at.spawn or {}
-	return { name = at.name, map = s.map, x = s.x, y = s.y, handIn = state == "log", title = stepTitle }
+	return { name = at.name, map = s.map, x = s.x, y = s.y, handIn = state == "log" }
+end
+
+-- A stop in words: "from Duthorian Rall, Stormwind City", "hand in to …",
+-- "starts from Head of Ossirian, dropped by …", "use … (in your bags)".
+local function stopText(stop, fallbackZone)
+	if not stop then return nil end
+	if stop.startItem then
+		if stop.inBags then return "use " .. colored("item", stop.startItem) .. colored("success", " (in your bags)") end
+		local zone = mapName(stop.map)
+		local named = stop.name and stop.startItem:find(stop.name, 1, true)
+		return "starts from " .. colored("item", stop.startItem)
+			.. ((stop.name and not named) and (", dropped by " .. colored("npc", stop.name)) or "")
+			.. (zone and colored("textMuted", ", " .. zone) or "")
+	end
+	local zone = mapName(stop.map) or fallbackZone
+	return (stop.handIn and "hand in to " or "from ") .. colored("npc", stop.name) .. (zone and colored("textMuted", ", " .. zone) or "")
+end
+BP.StopText = stopText
+
+-- A quest pick's chain, step by step: nil for a quest on its own.
+-- -> { total, done, toGo, step (index of the next), steps = { { id, title,
+-- state, why, skipped, reward, next, stop (withPlaces, steps not done) } } }
+local function chainSteps(qid, withPlaces)
+	local L = Polestar and Polestar.Lookup
+	if not (qid and L and L.ChainProgress) then return nil end
+	local ok, prog = pcall(L.ChainProgress, qid)
+	if not (ok and prog and prog.quests and #prog.quests > 1) then return nil end
+	local out = { total = prog.total or #prog.quests, done = 0, steps = {} }
+	for i, q in ipairs(prog.quests) do
+		local s = { id = q.id, title = q.title or ("Quest " .. q.id), state = q.state, why = q.why, skipped = q.skipped,
+			reward = q.id == qid, next = (i == prog.step and q.state ~= "done") }
+		if q.state == "done" or q.skipped then out.done = out.done + 1 end
+		-- "After an earlier quest" is what a numbered list already says: only
+		-- other reasons (a level, a standing) are worth a line.
+		if s.state == "later" and s.why and tostring(s.why):find("earlier quest", 1, true) then s.why = nil end
+		if withPlaces and q.state ~= "done" and not q.skipped then s.stop = stopFor(q.id, q.state) end
+		out.steps[i] = s
+	end
+	out.toGo = out.total - out.done
+	out.step = prog.done and out.total or prog.step
+	return out
+end
+BP.ChainSteps = chainSteps
+
+-- The chain as a row of marks: done, next, to come.
+local function chainPips(chain)
+	local t = {}
+	for _, s in ipairs(chain.steps) do
+		if s.state == "done" or s.skipped then t[#t + 1] = inlineIcon("check", 10, "success")
+		elseif s.next then t[#t + 1] = inlineIcon("icon-accept", 10, "accent")
+		else t[#t + 1] = inlineIcon("circle", 7, "textMuted") end
+	end
+	return table.concat(t, "")
+end
+BP.ChainPips = chainPips
+
+-- A quest source's next stop: the giver of the chain's next quest, or the
+-- hand-in once that quest is in your log.
+-- -> stopFor's table plus title (the step's quest, when not the reward's) | nil
+local function questStop(row, from)
+	local qid = row and row.type == "quest" and row.src and row.src.quest
+	if not qid then return nil end
+	local id, state, title = qid, nil, nil
+	local L = Polestar and Polestar.Lookup
+	if L and L.ChainProgress then
+		local ok, prog = pcall(L.ChainProgress, qid)
+		local step = ok and prog and prog.quests and prog.quests[prog.step]
+		if step and step.state ~= "done" then id, state, title = step.id, step.state, step.title end
+	end
+	if not state then
+		local K = Polestar and Polestar.Compat
+		if K and K.IsOnQuest then
+			local ok, on = pcall(K.IsOnQuest, qid)
+			if ok and on then state = "log" end
+		end
+	end
+	local stop = stopFor(id, state, from)
+	if stop and id ~= qid then
+		local C = Polestar.Codex
+		local q = C and C.Quest and C.Quest(id)
+		stop.title = title or (q and q.title)
+	end
+	return stop
 end
 BP.QuestStop = questStop
 
@@ -272,9 +339,14 @@ local function sourceText(src)
 	local color = KIND_COLOR[src.kind] or "text"
 	local parts = { (KIND_ICON[src.kind] and (inlineIcon(KIND_ICON[src.kind], 12, color) .. " ") or "") .. "|c" .. BP.Hex(color) .. (KIND_LABEL[src.kind] or src.kind) .. "|r" }
 	if row.label then
-		-- A chain: the reward comes from its last quest, after all the others.
-		local n = src.chainQuests
-		parts[#parts + 1] = (row.type == "quest" and n and n > 1) and (row.label .. colored("textMuted", " (" .. n .. "-quest chain)")) or row.label
+		-- A chain: how far along you are ("step 4 of 7"), or its length when
+		-- you haven't started it ("7 steps"). The reward comes from its last.
+		local chain = row.type == "quest" and row.src and chainSteps(row.src.quest)
+		local n = chain and chain.total or src.chainQuests
+		local where
+		if chain and chain.done > 0 then where = colored("accent", "step " .. math.min(chain.step, chain.total) .. " of " .. chain.total)
+		elseif n and n > 1 then where = colored("accent", n .. " steps") end
+		parts[#parts + 1] = row.label .. (where and ("  " .. where) or "")
 	end
 	if row.chance and row.chance > 0 and row.type ~= "quest" then parts[#parts + 1] = string.format("%.0f%%", row.chance) end
 	if src.kind == "pvp" then
@@ -298,21 +370,8 @@ local function sourceText(src)
 	-- A quest says who to see next: its giver, the giver of the chain's next
 	-- quest, or the hand-in once it's in your log.
 	local stop = row.type == "quest" and questStop(row) or nil
-	if stop and stop.startItem then
-		-- Starts from an item: say which, and who drops it.
-		local lead = stop.title and "next: " or ""
-		if stop.inBags then
-			parts[#parts + 1] = lead .. "use " .. colored("item", stop.startItem) .. colored("success", " (in your bags)")
-		else
-			local zone = mapName(stop.map)
-			parts[#parts + 1] = lead .. "starts from " .. colored("item", stop.startItem)
-				.. (stop.name and (", dropped by " .. colored("npc", stop.name)) or "")
-				.. (zone and colored("textMuted", ", " .. zone) or "")
-		end
-	elseif stop then
-		local zone = mapName(stop.map) or where
-		local lead = stop.handIn and "hand in to " or (stop.title and "next: " or "from ")
-		parts[#parts + 1] = lead .. colored("npc", stop.name) .. (zone and colored("textMuted", ", " .. zone) or "")
+	if stop then
+		parts[#parts + 1] = stopText(stop, where)
 	elseif row.type == "rep" then
 		-- A reputation vendor: the standing, then who sells it and where.
 		local need = row.standing and BP.STANDING and BP.STANDING[row.standing]
@@ -550,8 +609,17 @@ local function makeRow(parent, i)
 		GameTooltip:AddLine("|c" .. BP.Hex("accent") .. "BiS Path|r")
 		GameTooltip:AddLine(sourceText(e.src), 1, 1, 1, true)
 		local stop = e.src and questStop(e.src.row)
-		if stop and stop.title then
-			GameTooltip:AddLine("Next in the chain: " .. colored("quest", stop.title), 0.7, 0.7, 0.7, true)
+		-- A chain at a glance: a mark per quest, how many are left, the next.
+		local row0 = e.src and e.src.row
+		local chain = row0 and row0.type == "quest" and row0.src and chainSteps(row0.src.quest)
+		if chain then
+			GameTooltip:AddLine(chainPips(chain) .. "  " .. (chain.done > 0
+				and string.format("%d of %d quests done, %d to go", chain.done, chain.total, chain.toGo)
+				or string.format("%d quests: the item is the last one's reward", chain.total)), 0.8, 0.8, 0.8, true)
+			local nxt = chain.steps[chain.step]
+			if nxt and nxt.state ~= "done" then
+				GameTooltip:AddLine("Next: " .. colored("quest", nxt.title) .. (nxt.reward and colored("success", " (the reward quest)") or ""), 0.7, 0.7, 0.7, true)
+			end
 		end
 		if e.src then
 			local secs = BP.PickSeconds(e)
@@ -1115,6 +1183,38 @@ local STATE = {
 	later = { "hourglass", "textMuted", "later" },
 }
 
+-- A chain as lines, one per quest, for the details and the tracker: the
+-- header ("Quest chain · 3 of 7 done · 4 to go" and a mark per quest), then
+-- each quest numbered, the next one marked, the reward's item on the last,
+-- and under each quest still to do where it happens and why it waits.
+-- placesFor: "all" (the details) or "next" (the tracker, which is narrow).
+-- -> { { head = true, text } | { text, indent, small } }
+function BP.ChainLines(chain, itemId, placesFor)
+	local out = {}
+	if not chain then return out end
+	out[#out + 1] = { head = true, text = string.upper("Quest chain") .. "  ·  " .. (chain.done > 0
+		and string.format("%d OF %d DONE  ·  %d TO GO", chain.done, chain.total, chain.toGo)
+		or string.format("%d QUESTS", chain.total)) }
+	out[#out + 1] = { text = chainPips(chain), indent = 4 }
+	for i, q in ipairs(chain.steps) do
+		local st = STATE[q.state] or STATE.later
+		local done = q.state == "done" or q.skipped
+		local name = colored(done and "textMuted" or (q.next and "accent" or "text"), i .. ". " .. q.title .. (q.skipped and " (skipped)" or ""))
+		local tail = ""
+		if q.next then tail = colored("accent", "  next") end
+		if q.reward and itemId then tail = tail .. colored("textMuted", "  ·  reward: ") .. colored("item", itemName(itemId)) end
+		out[#out + 1] = { text = BP.InlineIcon(done and "check" or st[1], 11, done and "success" or st[2]) .. " " .. name .. tail, indent = 4 }
+		if not done and (placesFor == "all" or q.next) then
+			local sub = {}
+			if q.state == "log" then sub[#sub + 1] = colored("npc", "in your log") end
+			if q.stop then sub[#sub + 1] = stopText(q.stop) end
+			if q.state == "later" and q.why then sub[#sub + 1] = colored("warning", tostring(q.why)) end
+			if #sub > 0 then out[#out + 1] = { text = colored("textMuted", table.concat(sub, colored("textMuted", "  ·  "))), indent = 20, small = true } end
+		end
+	end
+	return out
+end
+
 -- What a pick needs, as short lines for the tracker's details: the quest
 -- chain with your progress, what this step asks (live counts from your log),
 -- things to bring, gold, reputation, the drop's odds, the time. Each line:
@@ -1133,11 +1233,8 @@ function BP.DetailLines(e)
 		if L and L.ChainProgress then ok, prog = pcall(L.ChainProgress, qid) end
 		local stage = qid
 		if ok and prog and prog.quests and #prog.quests > 1 then
-			head(string.format("Quest chain  ·  step %d of %d", math.min(prog.step or 1, prog.total or #prog.quests), prog.total or #prog.quests))
-			for i, q in ipairs(prog.quests) do
-				local st = STATE[q.state] or STATE.later
-				local name = colored(q.state == "done" and "textMuted" or (i == prog.step and "accent" or "text"), q.title or ("Quest " .. q.id))
-				line(BP.InlineIcon(st[1], 11, st[2]) .. " " .. name, 4)
+			for _, l in ipairs(BP.ChainLines(chainSteps(qid, true), e.pick and e.pick.id, "next")) do
+				if l.head then out[#out + 1] = l else line(l.text, l.indent) end
 			end
 			local cur = prog.quests[prog.step]
 			if cur then stage = cur.id end
@@ -1326,20 +1423,17 @@ function showDetails(e)
 	head("Where it comes from")
 	add("note", "textDim", sourceText(e.src), 0, 2)
 	local mapId, _, _, placeTitle = nextPlace(e)
-	if mapId then add("note", "textDim", BP.InlineIcon("icon-goto", 12, "place") .. " Next stop: " .. colored("text", tostring(placeTitle or "?")) .. (zoneName(mapId) and colored("textMuted", ", " .. zoneName(mapId)) or ""), 0, 2) end
+	if mapId and row.type ~= "quest" then add("note", "textDim", BP.InlineIcon("icon-goto", 12, "place") .. " Next stop: " .. colored("text", tostring(placeTitle or "?")) .. (zoneName(mapId) and colored("textMuted", ", " .. zoneName(mapId)) or ""), 0, 2) end
 
 	if row.type == "quest" and row.src and row.src.quest then
 		local qid = row.src.quest
 		local ok, prog = false, nil
 		if L and L.ChainProgress then ok, prog = pcall(L.ChainProgress, qid) end
-		if ok and prog and prog.quests then
-			head(string.format("Quest chain  ·  step %d of %d", math.min(prog.step or 1, prog.total or #prog.quests), prog.total or #prog.quests))
-			for i, q in ipairs(prog.quests) do
-				local st = STATE[q.state] or STATE.later
-				local why = (q.state == "later" and q.why) and colored("textMuted", "  (" .. tostring(q.why) .. ")") or ""
-				local mark = (i == prog.step) and colored("accent", "  next") or ""
-				local name = q.skipped and colored("textMuted", (q.title or "?") .. " (skipped)") or colored(q.state == "done" and "textMuted" or "text", q.title or ("Quest " .. q.id))
-				add("note", "textDim", BP.InlineIcon(st[1], 12, st[2]) .. " " .. name .. why .. mark, 4, 1)
+		local chain = ok and prog and prog.quests and chainSteps(qid, true)
+		if chain then
+			for _, l in ipairs(BP.ChainLines(chain, e.pick and e.pick.id, "all")) do
+				if l.head then add("caption", "textMuted", l.text, 0, 12)
+				else add(l.small and "small" or "note", "textDim", l.text, l.indent, 1) end
 			end
 		else
 			head("Quest")
@@ -2516,3 +2610,67 @@ BP.UIKit = {
 	itemName = itemName, itemIcon = itemIcon, itemColor = itemColor, sourceText = sourceText,
 	nextPlace = nextPlace, zoneName = zoneName, npcName = npcName, MEDIA = MEDIA,
 }
+
+---------------------------------------------------------------------------
+-- Quest-start items: the Head of Ossirian's tooltip says it starts a chain
+-- toward one of your picks.
+---------------------------------------------------------------------------
+
+local startIndex, startIndexFor
+
+-- item id -> { e (the pick), step, total, title } for every item that starts
+-- a quest still to do in a plan pick's chain (or the reward quest itself).
+local function buildStartIndex(p)
+	local idx = {}
+	local C = codex()
+	if not (p and p.slots and C and C.Quest) then return idx end
+	for _, e in ipairs(p.slots) do
+		local row = e.pick and e.src and e.src.row
+		local qid = row and row.type == "quest" and row.src and row.src.quest
+		if qid then
+			local chain = chainSteps(qid)
+			local steps = chain and chain.steps or { { id = qid, state = "open" } }
+			for i, s in ipairs(steps) do
+				local q = s.state ~= "done" and not s.skipped and C.Quest(s.id)
+				local item = q and q.start and q.start.item and q.start.item[1]
+				if item and not idx[item] then
+					idx[item] = { e = e, step = i, total = #steps, title = s.title or q.title }
+				end
+			end
+		end
+	end
+	return idx
+end
+
+-- The tooltip line for an item that starts a quest toward your plan, or nil.
+function BP.StartItemLine(itemId)
+	local p = BP.LastPlan
+	if not (p and itemId) then return nil end
+	if startIndexFor ~= p then startIndex, startIndexFor = buildStartIndex(p), p end
+	local hit = startIndex[itemId]
+	if not hit then return nil end
+	local e = hit.e
+	return "Starts " .. colored("quest", hit.title or "a quest")
+		.. (hit.total > 1 and colored("textMuted", string.format(" (step %d of %d)", hit.step, hit.total)) or "")
+		.. ": toward " .. colored("item", itemName(e.pick.id)) .. colored("textMuted", ", your " .. (e.slot and e.slot.label or "") .. " pick")
+end
+
+local function onItemTooltip(tt)
+	if not (tt and tt.GetItem) then return end
+	local ok, _, link = pcall(tt.GetItem, tt)
+	local id = ok and link and tonumber(link:match("item:(%d+)"))
+	local line = id and BP.StartItemLine(id)
+	if line then
+		tt:AddLine("|c" .. BP.Hex("accent") .. "BiS Path|r  " .. line, 1, 1, 1, true)
+		if tt.Show then tt:Show() end
+	end
+end
+
+if TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
+	TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tt) pcall(onItemTooltip, tt) end)
+elseif GameTooltip and GameTooltip.HookScript then
+	pcall(GameTooltip.HookScript, GameTooltip, "OnTooltipSetItem", function(tt) pcall(onItemTooltip, tt) end)
+	if ItemRefTooltip and ItemRefTooltip.HookScript then
+		pcall(ItemRefTooltip.HookScript, ItemRefTooltip, "OnTooltipSetItem", function(tt) pcall(onItemTooltip, tt) end)
+	end
+end
