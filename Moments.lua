@@ -104,7 +104,7 @@ function M.DungeonUpgrades(inst)
 	inst = inst or M.Instance()
 	if not inst then return {} end
 	local s = BP.Settings()
-	local key = tostring(inst.key) .. ":" .. level() .. ":" .. tostring(s.minUpgrade) .. ":" .. tostring(s.specMode)
+	local key = tostring(inst.key) .. ":" .. level() .. ":" .. tostring(s.minUpgrade) .. ":" .. tostring(BP.EffectiveSpecMode())
 	if dcache.key == key then return dcache.list end
 	local picks, out, seen = planPicks(), {}, {}
 	for _, boss in ipairs(inst.bosses or {}) do
@@ -432,7 +432,7 @@ function M.GearScore()
 	local FLB = BP.FLB()
 	if not (FLB and FLB.ScoreItem and GetInventoryItemLink) then return nil end
 	local lines = { false }
-	local mode = BP.Settings().specMode or "main"
+	local mode = BP.EffectiveSpecMode()
 	local one = tonumber(mode:match("^line:(%d+)$"))
 	if one then lines = { one ~= 1 and one or false }
 	elseif mode == "both" then

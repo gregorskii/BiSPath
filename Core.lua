@@ -415,7 +415,52 @@ local CAPITALS = {
 }
 function BP.EnemyCapitals() return CAPITALS[UnitFactionGroup("player") or ""] or {} end
 
--- The character's FLBiS spec lines, for the spec picker: { { index, label } }.
+-- The spec the plan is for now: Settings' Spec, or in Two sets the set on
+-- show (set 1: FLBiS's main line; set 2: s.setB). main | line:N | both | spec:<name>
+function BP.EffectiveSpecMode()
+	local s = BP.Settings()
+	local mode = s.specMode or "main"
+	if mode == "sets" then
+		if (s.activeSet or 1) == 2 then return s.setB or BP.DefaultSetB() or "main" end
+		return "main"
+	end
+	return mode
+end
+
+-- Every spec of your class for the picker: your FLBiS spec lines first
+-- (exact scores), then the class's other specs, scored by FLBiS's weights
+-- alone. -> { { key (a spec mode), label, spec, weightsOnly, compare, weights } }
+function BP.AllSpecs()
+	local out, seen = {}, {}
+	for _, l in ipairs(BP.SpecLines()) do
+		out[#out + 1] = { key = (l.index == 1) and "main" or ("line:" .. l.index), label = l.label, spec = l.spec,
+			compare = l.compare, weights = l.weights, index = l.index }
+		if l.spec then seen[l.spec:lower()] = true end
+	end
+	local FLB = BP.FLB()
+	local _, classFile = UnitClass("player")
+	local ok, specs = false, nil
+	if FLB and FLB.GetSpecs then ok, specs = pcall(FLB.GetSpecs, classFile) end
+	for _, sp in ipairs(ok and type(specs) == "table" and specs or {}) do
+		local name = type(sp) == "table" and (sp.key or sp.spec or sp.name) or sp
+		if type(name) == "string" and not seen[name:lower()] then
+			seen[name:lower()] = true
+			local nice = BP.SPEC_NAMES[name:lower()] or (name:gsub("^%l", string.upper))
+			out[#out + 1] = { key = "spec:" .. name, label = nice, spec = nice, weightsOnly = true }
+		end
+	end
+	return out
+end
+
+-- FLBiS's spec keys whose names need more than a capital letter.
+BP.SPEC_NAMES = { beastmastery = "Beast Mastery", survivalmelee = "Survival (melee)", bear = "Bear" }
+
+-- Two sets' second set: the first spec after your main one.
+function BP.DefaultSetB()
+	local all = BP.AllSpecs()
+	return all[2] and all[2].key or nil
+end
+
 function BP.SpecLines()
 	local FLB = BP.FLB()
 	local out = {}
@@ -423,7 +468,11 @@ function BP.SpecLines()
 	local ok, got = pcall(FLB.GetSpecLines)
 	for i, l in ipairs(ok and type(got) == "table" and got or {}) do
 		if i > 3 then break end
-		out[#out + 1] = { index = i, label = l.spec and (l.spec:gsub("^%l", string.upper)) or ("Spec " .. i) }
+		local spec = l.spec and (l.spec:gsub("^%l", string.upper)) or ("Spec " .. i)
+		-- FLBiS's own line label when it has one ("Shadow (PvP)"), and what the
+		-- line's gains compare with: worn, bags (best you carry), bank, a set.
+		out[#out + 1] = { index = i, label = (type(l.label) == "string" and l.label ~= "") and l.label or spec, spec = spec,
+			compare = l.compare, weights = l.weights }
 	end
 	return out
 end

@@ -22,8 +22,8 @@ local function codex() return Polestar and Polestar.Codex end
 -- The spec lines the plan is for (Settings' Spec): nil is Forever Leveling
 -- BiS's main line.
 local function lineIndexes()
-	local s = BP.Settings()
-	local mode = s.specMode or "main"
+	-- (A spec not set up in FLBiS has no line to ask: the main line stands in.)
+	local mode = BP.EffectiveSpecMode()
 	local one = tonumber(mode:match("^line:(%d+)$"))
 	if one then return { one == 1 and false or one } end
 	if mode == "both" then
@@ -309,7 +309,7 @@ function Z.Upgrades(map)
 	if not map then return {} end
 	-- Asked again when the zone, Upgrade at least or the spec change.
 	local s = BP.Settings()
-	local key = tostring(map) .. ":" .. tostring(s.minUpgrade) .. ":" .. tostring(s.specMode)
+	local key = tostring(map) .. ":" .. tostring(s.minUpgrade) .. ":" .. tostring(BP.EffectiveSpecMode())
 	if cache.key == key and cache.list then return cache.list end
 	if not (codex() and codex().Load and codex().Load()) then return {} end
 	local avail, how = questsIn(map)
@@ -361,7 +361,7 @@ function Z.Soon(map)
 	local level = UnitLevel("player") or 1
 	if not map or level >= 60 or not ensureIndex() then return {} end
 	local s = BP.Settings()
-	local key = "soon:" .. tostring(map) .. ":" .. level .. ":" .. tostring(s.minUpgrade) .. ":" .. tostring(s.specMode)
+	local key = "soon:" .. tostring(map) .. ":" .. level .. ":" .. tostring(s.minUpgrade) .. ":" .. tostring(BP.EffectiveSpecMode())
 	if cache.soonKey == key and cache.soon then return cache.soon end
 	local C, skip, out = codex(), planned(), {}
 	for _, q in ipairs(index.byMap[map] or {}) do

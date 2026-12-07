@@ -389,6 +389,15 @@ local function questStop(row, from)
 end
 BP.QuestStop = questStop
 
+-- Who makes it, for a profession you don't have: "a blacksmith", "an engineer".
+local CRAFTER = { blacksmithing = "a blacksmith", engineering = "an engineer", tailoring = "a tailor",
+	leatherworking = "a leatherworker", alchemy = "an alchemist", enchanting = "an enchanter", cooking = "a cook",
+	jewelcrafting = "a jewelcrafter", inscription = "a scribe", mining = "a miner", first = "a first aider" }
+function BP.CrafterOf(prof)
+	local key = tostring(prof or ""):lower():match("^(%a+)")
+	return CRAFTER[key] or ("someone with " .. tostring(prof))
+end
+
 local function sourceText(src)
 	if not src then return "" end
 	local row = src.row or {}
@@ -418,7 +427,7 @@ local function sourceText(src)
 		-- instead whether you can make it yourself.
 		local prof = row.label and row.label:match("^(%a[%a ]-)%s*%d*$")
 		if prof and not BP.HasProfession(prof) then
-			parts[#parts + 1] = "|c" .. BP.Hex("textMuted") .. "not yours: a " .. prof:lower() .. " or the AH|r"
+			parts[#parts + 1] = "|c" .. BP.Hex("textMuted") .. "not yours: " .. BP.CrafterOf(prof) .. " or the AH|r"
 		end
 		return table.concat(parts, "  ·  ")
 	end
@@ -801,6 +810,8 @@ local function fillRow(r, e)
 	if e.src and (e.src.gold or 0) > 0 then extra = extra .. "  ·  " .. (BP.Money(e.src.gold)) end
 	if e.src and e.src.repNeeds and #e.src.repNeeds > 0 then extra = extra .. "  ·  |c" .. BP.Hex("warning") .. "reputation first|r" end
 	if e.src and e.src.noGuide then extra = extra .. "  ·  |c" .. BP.Hex("warning") .. "basic steps|r" end
+	local otherIds = BP.OtherSetIds and BP.OtherSetIds()
+	if otherIds and otherIds[id] then extra = extra .. "  ·  |c" .. BP.Hex("npc") .. "both sets|r" end
 	if e.bundle then
 		extra = extra .. "  ·  " .. BP.InlineIcon("layers", 12, "npc") .. " |c" .. BP.Hex("npc") .. "with " .. (#e.bundle.members - 1) .. " more|r"
 	end
@@ -1666,30 +1677,96 @@ local function syncControls()
 		if s.order == "fastest" then bits[#bits + 1] = "fastest first" elseif s.order == "impact" then bits[#bits + 1] = "biggest first" end
 		controls.moreSummary:SetText(table.concat(bits, " · "))
 	end
-	-- The spec pills follow the player's FLBiS spec lines.
-	local specLines = BP.SpecLines()
-	if #specLines == 0 then specLines = { { index = 1, label = "Main" } } end
+	-- The spec pills: your FLBiS spec lines (exact), then your class's other
+	-- specs (by FLBiS's weights alone), Hybrid (one set good for every FLBiS
+	-- line) and Two sets (a set for your main spec and one for another).
+	local specs = BP.AllSpecs()
+	if #specs == 0 then specs = { { key = "main", label = "Main" } } end
+	local mode = s.specMode or "main"
+	local flbLines = 0
+	for _, sp in ipairs(specs) do if not sp.weightsOnly then flbLines = flbLines + 1 end end
 	local prevPill = nil
-	for i, line in ipairs(specLines) do
+	for i, sp in ipairs(specs) do
 		local b = controls.specPills[i]
 		if not b then
-			b = pill(controls.specAnchor:GetParent(), line.label, nil, 60)
+			b = pill(controls.specAnchor:GetParent(), sp.label, nil, 60)
 			controls.specPills[i] = b
 		end
-		b.label:SetText(line.label)
+		b.label:SetText(sp.label)
 		b:SetWidth(math.max(50, b.label:GetStringWidth() + 18))
-		b:SetScript("OnClick", function() s.specMode = (line.index == 1) and "main" or ("line:" .. line.index); syncControls() end)
+		b:SetScript("OnClick", function() s.specMode = sp.key; syncControls() end)
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+			GameTooltip:AddLine(sp.spec or sp.label)
+			if sp.weightsOnly then
+				GameTooltip:AddLine("Not set up in Forever Leveling BiS: scored by its " .. tostring(sp.spec) .. " weights alone, and its gains are over what you wear.", 1, 0.82, 0.4, true)
+				GameTooltip:AddLine("Add it as a spec line in Forever Leveling BiS's settings for exact scores and its own comparison.", 0.6, 0.6, 0.6, true)
+			else
+				GameTooltip:AddLine("A spec line in Forever Leveling BiS: exact scores.", 0.7, 0.7, 0.7, true)
+				if sp.weights then GameTooltip:AddDoubleLine("Weights", tostring(sp.weights), 0.7, 0.7, 0.7, 1, 1, 1) end
+				GameTooltip:AddDoubleLine("Gains compare with", BP.CompareText(sp.compare), 0.7, 0.7, 0.7, 1, 1, 1)
+				GameTooltip:AddLine("Spec lines, their weights and what they compare with are set in Forever Leveling BiS.", 0.6, 0.6, 0.6, true)
+			end
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		b:ClearAllPoints()
 		if prevPill then b:SetPoint("LEFT", prevPill, "RIGHT", 6, 0) else b:SetPoint("LEFT", controls.specAnchor, "RIGHT", 10, 0) end
-		local on = (line.index == 1 and (s.specMode == "main" or s.specMode == "line:1" or not s.specMode)) or s.specMode == ("line:" .. line.index)
+		local on = (mode == sp.key) or (sp.key == "main" and (mode == "line:1" or mode == "main"))
 		b:SetOn(on)
+		-- Weights-only specs read quieter until chosen.
+		if sp.weightsOnly and not on then b.label:SetTextColor(BP.Color("textMuted")) end
 		b:Show()
 		prevPill = b
 	end
-	for i = #specLines + 1, #controls.specPills do controls.specPills[i]:Hide() end
+	for i = #specs + 1, #controls.specPills do controls.specPills[i]:Hide() end
+	-- Hybrid only means something with two FLBiS lines to blend.
 	controls.specHybrid:ClearAllPoints()
 	controls.specHybrid:SetPoint("LEFT", prevPill, "RIGHT", 6, 0)
-	controls.specHybrid:SetOn(s.specMode == "both")
+	controls.specHybrid:SetShown(flbLines >= 2)
+	controls.specHybrid:SetOn(mode == "both")
+	if controls.specHybrid:IsShown() then prevPill = controls.specHybrid end
+	controls.specSets:ClearAllPoints()
+	controls.specSets:SetPoint("LEFT", prevPill, "RIGHT", 6, 0)
+	controls.specSets:SetShown(#specs >= 2)
+	controls.specSets:SetOn(mode == "sets")
+	-- Too many to fit (a druid's four specs, a narrow window): one menu instead.
+	local card = controls.card
+	local need = 0
+	for i = 1, #specs do need = need + controls.specPills[i]:GetWidth() + 6 end
+	if controls.specHybrid:IsShown() then need = need + controls.specHybrid:GetWidth() + 6 end
+	if controls.specSets:IsShown() then need = need + controls.specSets:GetWidth() + 6 end
+	local cr, ar = card:GetRight(), controls.specAnchor:GetRight()
+	local fits = not (cr and ar) or (ar + 10 + need <= cr - 12)
+	if not controls.specMenu then
+		controls.specMenu = pill(card, "", function(self)
+			local items = {}
+			for _, sp in ipairs(BP.AllSpecs()) do
+				items[#items + 1] = { text = (sp.spec or sp.label) .. (sp.weightsOnly and "  (weights only)" or ""), func = function() s.specMode = sp.key; syncControls() end }
+			end
+			if #BP.SpecLines() >= 2 then items[#items + 1] = { text = "Hybrid: one set for every spec line", func = function() s.specMode = "both"; syncControls() end } end
+			if #BP.AllSpecs() >= 2 then items[#items + 1] = { text = "Two sets: main and another", func = function()
+				s.specMode = "sets"; s.setB = s.setB or BP.DefaultSetB(); syncControls() end } end
+			showMenu(self, items)
+		end, 120)
+		controls.specMenu:SetPoint("LEFT", controls.specAnchor, "RIGHT", 10, 0)
+	end
+	if fits then
+		controls.specMenu:Hide()
+	else
+		for i = 1, #specs do controls.specPills[i]:Hide() end
+		controls.specHybrid:Hide(); controls.specSets:Hide()
+		local current = (mode == "both" and "Hybrid") or (mode == "sets" and "Two sets") or nil
+		if not current then
+			for _, sp in ipairs(specs) do
+				if sp.key == mode or (sp.key == "main" and mode == "line:1") then current = sp.spec or sp.label end
+			end
+		end
+		controls.specMenu.label:SetText((current or "Main") .. "  v")
+		controls.specMenu:SetWidth(controls.specMenu.label:GetStringWidth() + 22)
+		controls.specMenu:SetOn(true)
+		controls.specMenu:Show()
+	end
 	frame.subtitle:SetText(subtitle())
 	local n = 0
 	for _ in pairs(s.skips) do n = n + 1 end
@@ -1765,6 +1842,203 @@ local function commas(n)
 	return s
 end
 
+---------------------------------------------------------------------------
+-- Two sets: a plan for your main spec and one for another, switched here
+---------------------------------------------------------------------------
+
+local function specLabel(key)
+	for _, sp in ipairs(BP.AllSpecs()) do if sp.key == key then return sp.spec or sp.label end end
+	return key and key:match("^spec:(.+)$") or "?"
+end
+
+-- The two sets' names: { "Shadow", "Holy" }.
+function BP.SetNames()
+	local s = BP.Settings()
+	local all = BP.AllSpecs()
+	return { (all[1] and (all[1].spec or all[1].label)) or "Main", specLabel(s.setB or BP.DefaultSetB()) }
+end
+
+-- Item ids the other set picks (for "both sets" on a row).
+function BP.OtherSetIds()
+	local s = BP.Settings()
+	if s.specMode ~= "sets" or not BP.SetPlans then return nil end
+	local other = BP.SetPlans[(s.activeSet or 1) == 1 and 2 or 1]
+	if not other then return nil end
+	local ids = {}
+	for _, e in ipairs(other.slots or {}) do if e.pick then ids[e.pick.id] = true end end
+	return ids
+end
+
+-- Shows set i: its plan becomes the plan (the tracker and route follow it).
+function BP.ShowSet(i)
+	local s = BP.Settings()
+	s.activeSet = i
+	local p = BP.SetPlans and BP.SetPlans[i]
+	if p then
+		plan = p
+		BP.LastPlan = p
+		pcall(BP.SavePlan, p)
+		-- As after an Optimize: the checklist and guides rebuild for this set,
+		-- and a route already built follows it.
+		if BP.ClearGuideDefs then BP.ClearGuideDefs() end
+		if BP.ClearChecklist then BP.ClearChecklist() end
+		BP.Fire("PLAN")
+		if BP.Settings().route and BP.BuildRoute then
+			local ok, id = pcall(BP.BuildRoute, p)
+			if ok and id then BP.Print("Route rebuilt for your " .. (BP.SetNames()[i] or "") .. " set.") end
+		end
+	end
+	if Refresh then Refresh() end
+end
+
+local setsBar
+local function setsLine(list, y)
+	local s = BP.Settings()
+	if s.specMode ~= "sets" then if setsBar then setsBar:Hide() end return y end
+	if not setsBar then
+		setsBar = CreateFrame("Frame", nil, list)
+		setsBar:SetHeight(32)
+		setsBar.head = text(setsBar, "caption", "textMuted")
+		setsBar.head:SetPoint("LEFT", 10, 0)
+		setsBar.head:SetText("YOUR SETS")
+		setsBar.tabs = {}
+		for i = 1, 2 do
+			local b = pill(setsBar, "", function()
+				if (s.activeSet or 1) == i and i == 2 then
+					-- The second set's spec: any other spec of yours.
+					local items = {}
+					for _, sp in ipairs(BP.AllSpecs()) do
+						if sp.key ~= "main" then
+							items[#items + 1] = { text = (sp.spec or sp.label) .. (sp.weightsOnly and "  (weights only)" or ""), func = function()
+								s.setB = sp.key
+								if BP.SetPlans then BP.SetPlans[2] = nil end
+								BP.Print("Second set: " .. (sp.spec or sp.label) .. ". Optimize to plan it.")
+								syncControls()
+							end }
+						end
+					end
+					showMenu(setsBar.tabs[2], items)
+				else
+					BP.ShowSet(i)
+				end
+			end, 110)
+			b:SetScript("OnEnter", function(self)
+				local nm = BP.SetNames()
+				GameTooltip:SetOwner(self, "ANCHOR_TOP")
+				GameTooltip:AddLine(nm[i] .. " set")
+				if i == 1 then
+					GameTooltip:AddLine("Your main spec in Forever Leveling BiS.", 0.8, 0.8, 0.8, true)
+				else
+					GameTooltip:AddLine("Click while it's shown to pick another spec for this set.", 0.8, 0.8, 0.8, true)
+				end
+				GameTooltip:AddLine("The tracker, checklist and route follow the set on show.", 0.6, 0.6, 0.6, true)
+				GameTooltip:Show()
+			end)
+			b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			setsBar.tabs[i] = b
+		end
+		setsBar.tabs[1]:SetPoint("LEFT", 96, 0)
+		setsBar.tabs[2]:SetPoint("LEFT", setsBar.tabs[1], "RIGHT", 6, 0)
+		setsBar.info = text(setsBar, "small", "textDim")
+		setsBar.info:SetPoint("LEFT", setsBar.tabs[2], "RIGHT", 14, 0)
+	end
+	local names = BP.SetNames()
+	local active = s.activeSet or 1
+	for i = 1, 2 do
+		local b = setsBar.tabs[i]
+		b.label:SetText(names[i] .. " set" .. ((i == 2 and active == 2) and "  v" or ""))
+		b:SetWidth(b.label:GetStringWidth() + 22)
+		b:SetOn(active == i)
+	end
+	local p1, p2 = BP.SetPlans and BP.SetPlans[1], BP.SetPlans and BP.SetPlans[2]
+	if p1 and p2 then
+		local ids, shared, n1, n2 = {}, 0, 0, 0
+		for _, e in ipairs(p1.slots) do if e.pick and not e.have then ids[e.pick.id] = true; n1 = n1 + 1 end end
+		for _, e in ipairs(p2.slots) do if e.pick and not e.have then n2 = n2 + 1; if ids[e.pick.id] then shared = shared + 1 end end end
+		setsBar.info:SetText(string.format("%s: %d picks  ·  %s: %d  ·  %s",
+			names[1], n1, names[2], n2, colored("npc", shared .. " in both")))
+	else
+		setsBar.info:SetText(colored("warning", "Optimize to plan both sets"))
+	end
+	setsBar:ClearAllPoints()
+	setsBar:SetPoint("TOPLEFT", 0, -(y + 2)); setsBar:SetPoint("TOPRIGHT", 0, -(y + 2))
+	setsBar:Show()
+	return y + 38
+end
+
+-- What a spec line's gains compare with, in words (FLBiS's compare setting).
+function BP.CompareText(compare)
+	if compare == "worn" or compare == nil then return "what you wear" end
+	if compare == "bags" then return "the best you carry" end
+	if compare == "bank" then return "the best you carry or bank" end
+	if compare == "set" then return "a gear set" end
+	return tostring(compare)
+end
+
+-- Gains that look like they're measured against another spec's gear: the plan
+-- compares with what you wear, and the middle pick is over 150% better than
+-- it (Shadow gains while you wear your healing set). -> warning text | nil
+BP.WRONG_GEAR_PCT = 150
+function BP.WrongGearWarning(p)
+	if not (p and p.slots) then return nil end
+	local pcts = {}
+	for _, e in ipairs(p.slots) do
+		if e.pick and e.gainPct and not e.have and not e.small then pcts[#pcts + 1] = e.gainPct end
+	end
+	if #pcts < 4 then return nil end
+	table.sort(pcts)
+	local mid = pcts[math.floor((#pcts + 1) / 2)]
+	if mid < BP.WRONG_GEAR_PCT then return nil end
+	-- Only when the plan's line compares with what you wear.
+	local mode = p.specMode or "main"
+	-- A spec scored by weights alone always compares with what you wear.
+	local wspec = mode:match("^spec:(.+)$")
+	if wspec then
+		return string.format("Gains look high (the middle pick is +%d%%): are you wearing another spec's gear? %s compares with what you wear.",
+			math.floor(mid + 0.5), (wspec:gsub("^%l", string.upper))), (wspec:gsub("^%l", string.upper))
+	end
+	local lines = BP.SpecLines()
+	local idx = tonumber(mode:match("^line:(%d+)$")) or 1
+	local line = lines[idx] or lines[1]
+	if line and line.compare and line.compare ~= "worn" then return nil end
+	-- The plain spec name: FLBiS's label can carry an icon, wrong mid-sentence.
+	local name = (line and line.spec) or (p.lines and p.lines[1] and p.lines[1].label) or "this spec"
+	return string.format("Gains look high (the middle pick is +%d%%): are you wearing another spec's gear? %s compares with what you wear.",
+		math.floor(mid + 0.5), name), name
+end
+
+local function wrongGearLine(list, y)
+	local warn, name = BP.WrongGearWarning(plan)
+	if not controls.gearWarn then
+		local b = CreateFrame("Button", nil, list)
+		b:SetHeight(26)
+		b.label = text(b, "small", "warning")
+		b.label:SetPoint("LEFT", 10, 0)
+		b.label:SetPoint("RIGHT", -10, 0)
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+			GameTooltip:AddLine("Gains are measured against the wrong gear")
+			GameTooltip:AddLine("Each pick's gain is how much better it is than what you have. " .. tostring(self.spec)
+				.. " compares with what you're wearing, so in another spec's gear every " .. tostring(self.spec) .. " item looks like a big upgrade.", 1, 1, 1, true)
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("To fix it: put on your " .. tostring(self.spec) .. " gear and Optimize again, or in Forever Leveling BiS save it as a gear set and have "
+				.. tostring(self.spec) .. " compare with that set.", 0.8, 0.8, 0.8, true)
+			GameTooltip:AddLine("The picks themselves are fine: only the gain column is off.", 0.6, 0.6, 0.6, true)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		controls.gearWarn = b
+	end
+	local b = controls.gearWarn
+	if not warn then b:Hide(); return y end
+	b.spec = name
+	b.label:SetText(BP.InlineIcon("info", 12, "warning") .. "  " .. warn)
+	b:ClearAllPoints()
+	b:SetPoint("TOPLEFT", 0, -(y + 4)); b:SetPoint("TOPRIGHT", 0, -(y + 4))
+	b:Show()
+	return y + 30
+end
+
 local REP_LINE_H = 30
 local repLines = {}
 function BP.UI_RepLines() return repLines end
@@ -1833,6 +2107,11 @@ local function repStrip(list, y)
 		l.info:SetText((value and target and colored("textMuted", commas(value) .. " / " .. commas(target) .. "  ·  ") or "")
 			.. (done and colored("success", "done") or BP.EffortText(f.seconds))
 			.. colored("textMuted", "  ·  unlocks ") .. #f.picks .. colored("textMuted", #f.picks == 1 and " pick" or " picks"))
+		-- The bar gives way to the numbers in a narrow window.
+		local lw = l:GetWidth()
+		if lw and lw > 0 then
+			l.bar.track:SetWidth(math.max(40, math.min(180, lw - 270 - 14 - l.info:GetStringWidth() - 16)))
+		end
 		l.bar:Set(frac or 0, done and "success" or "warning")
 		l:Show()
 		y = y + REP_LINE_H
@@ -2084,6 +2363,8 @@ function Refresh()
 	local grid = s.compareView and controls.compare and controls.compare:IsShown()
 	for _, h in ipairs(controls.headCaps or {}) do h:SetShown(not grid) end
 	if grid then
+		if setsBar then setsBar:Hide() end
+		if controls.gearWarn then controls.gearWarn:Hide() end
 		if controls.repHead then controls.repHead:Hide() end
 		for _, l in ipairs(repLines) do l:Hide() end
 		y = fillCompare(list, y)
@@ -2093,6 +2374,8 @@ function Refresh()
 		return
 	end
 	for _, r in ipairs(compareRows) do r:Hide() end
+	y = setsLine(list, y)
+	y = wrongGearLine(list, y)
 	y = repStrip(list, y)
 	-- Picks left out (under Upgrade at least, or outdone by gear you equipped)
 	-- fold into one line at the foot of the list.
@@ -2161,10 +2444,44 @@ function BP.RunOptimize()
 	controls.go:SetBusy(true, "Optimizing…")
 	controls.bar:Show()
 	controls.barFill:SetWidth(1)
-	BP.Optimize(function(f, msg)
-		controls.barFill:SetWidth(math.max(1, (controls.bar:GetWidth()) * f))
-		controls.status:SetText(msg or "")
-	end, function(p, err)
+	local st = BP.Settings()
+	-- Two sets: plan each set in turn (the second's progress after the first's),
+	-- then show the set you were on.
+	local sets = st.specMode == "sets"
+	local keep = st.activeSet or 1
+	local results = {}
+	local setNo = 1
+	if sets then st.setB = st.setB or BP.DefaultSetB(); st.activeSet = 1 end
+	local function progressFn(f, msg)
+		local frac = sets and ((setNo - 1) + f) / 2 or f
+		controls.barFill:SetWidth(math.max(1, (controls.bar:GetWidth()) * frac))
+		local names = sets and BP.SetNames()
+		controls.status:SetText((sets and (names[setNo] .. " set: ") or "") .. (msg or ""))
+	end
+	local finish
+	local function onSetDone(p, err)
+		if sets then
+			if p then results[setNo] = p end
+			if setNo == 1 and p then
+				setNo = 2
+				st.activeSet = 2
+				BP.Optimize(progressFn, onSetDone)
+				return
+			end
+			st.activeSet = keep
+			BP.SetPlans = (results[1] or results[2]) and results or BP.SetPlans
+			pcall(BP.SaveSetPlans, BP.SetPlans)
+			local shown = BP.SetPlans and (BP.SetPlans[keep] or BP.SetPlans[1])
+			if shown then
+				BP.LastPlan = shown
+				pcall(BP.SavePlan, shown)
+				BP.Fire("PLAN")
+				p = shown
+			end
+		end
+		finish(p, err)
+	end
+	finish = function(p, err)
 		controls.go:SetBusy(false)
 		controls.bar:Hide()
 		local l = BP.LastLog
@@ -2185,7 +2502,8 @@ function BP.RunOptimize()
 		end
 		Refresh()
 		if rerun then rerun = false; BP.RunOptimize() end
-	end)
+	end
+	BP.Optimize(progressFn, onSetDone)
 end
 
 ---------------------------------------------------------------------------
@@ -2456,8 +2774,29 @@ local function build()
 	c6:SetPoint("LEFT", controls.prebis, "RIGHT", 18, 0)
 	-- One pill per FLBiS spec line (Holy, Shadow, ...), then Hybrid: built in syncControls.
 	controls.specAnchor = c6
+	controls.card = card
 	controls.specPills = {}
 	controls.specHybrid = pill(card, "Hybrid", function() s.specMode = "both"; syncControls() end, 60)
+	controls.specHybrid:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine("Hybrid: one set")
+		GameTooltip:AddLine("Items good for all your Forever Leveling BiS spec lines at once: a compromise you wear in every role.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	controls.specHybrid:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	controls.specSets = pill(card, "Two sets", function()
+		s.specMode = "sets"
+		s.setB = s.setB or BP.DefaultSetB()
+		syncControls()
+	end, 76)
+	controls.specSets:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine("Two sets")
+		GameTooltip:AddLine("A plan for each of two specs (your main and another), to carry both and swap: each slot's pick for each set, with the items both share marked.", 1, 1, 1, true)
+		GameTooltip:AddLine("Optimize plans both. Switch sets above the picks.", 0.6, 0.6, 0.6, true)
+		GameTooltip:Show()
+	end)
+	controls.specSets:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 	local c2 = caption(card, "Effort")
 	c2:SetPoint("TOPLEFT", LABEL_X, -56)

@@ -879,9 +879,14 @@ local function run(progress)
 		local ok, got = pcall(FLB.GetSpecLines)
 		if ok and type(got) == "table" then specLines = got end
 	end
-	local mode = s.specMode or "main"
+	local mode = BP.EffectiveSpecMode()
 	local one = tonumber(mode:match("^line:(%d+)$"))
-	if mode == "both" and #specLines > 1 then
+	local wspec = mode:match("^spec:(.+)$")
+	if wspec then
+		-- A spec not set up in FLBiS: scored by its weights alone (no FLBiS
+		-- line to score or compare with). Its gains are over what you wear.
+		lines = { { spec = wspec, setup = setup, weightsOnly = true } }
+	elseif mode == "both" and #specLines > 1 then
 		lines = {}
 		for i, l in ipairs(specLines) do
 			if i > 3 then break end
@@ -894,6 +899,7 @@ local function run(progress)
 	for _, l in ipairs(lines) do
 		l.weights = FLB.GetWeights(classFile, l.spec, target, l.setup) or {}
 		l.label = l.spec and (l.spec:gsub("^%l", string.upper)) or "?"
+		l.key = l.weightsOnly and ("w:" .. tostring(l.spec)) or tostring(l.index or 1)
 	end
 
 	-- The scan groups the slots use with this weapon setup, and how many picks each feeds.
@@ -913,7 +919,7 @@ local function run(progress)
 
 	-- 1. Candidates (cached per class, spec lines and target level).
 	local keyParts = { classFile, target }
-	for _, l in ipairs(lines) do keyParts[#keyParts + 1] = tostring(l.spec) .. "/" .. tostring(l.setup) end
+	for _, l in ipairs(lines) do keyParts[#keyParts + 1] = tostring(l.spec) .. "/" .. tostring(l.setup) .. (l.weightsOnly and "/w" or "") end
 	local key = table.concat(keyParts, "|")
 	local scan = cache.scan
 	if not (scan and scan.key == key) then
@@ -992,7 +998,7 @@ local function run(progress)
 	-- 2b. Scores per spec line: FLBiS's own (ScoreItem, per spec line) at the
 	-- character's level, else its weights for the target level.
 	local function scoreOf(e, off, line)
-		if not exact then
+		if not exact or line.weightsOnly then
 			local rec = e.rec or (scan.byId[e.id] and scan.byId[e.id].rec)
 			return rec and rough(rec, line.weights) or false
 		end
@@ -1169,8 +1175,21 @@ local function run(progress)
 		en.gains, en.value = {}, 0
 		local known, up = false, false
 		for li, line in ipairs(lines) do
-			local gk = id .. ":" .. tostring(line.index or 1)
+			local gk = id .. ":" .. line.key
 			local gc = cache.gains[gk]
+			if not gc and line.weightsOnly then
+				-- By its weights: the item over what you wear in the slot.
+				local rec = PS.ItemDB.Get(id)
+				local mine = rec and rough(rec, line.weights)
+				local worn = 0
+				local inv = en.slot and en.slot.inv
+				local link = inv and GetInventoryItemLink and GetInventoryItemLink("player", inv)
+				local wid = link and tonumber(link:match("item:(%d+)"))
+				local wrec = wid and PS.ItemDB.Get(wid)
+				if wrec then worn = rough(wrec, line.weights) end
+				gc = { gn = mine and (mine - worn) or nil, sc = mine }
+				cache.gains[gk] = gc
+			end
 			if not gc then
 				local gn = FLB.GetGain(id, line.index)
 				if gn == nil then gn = FLB.GetGain(id, line.index, { later = true }) end
@@ -1198,9 +1217,9 @@ local function run(progress)
 		local sum, n, empty = 0, 0, false
 		for li, line in ipairs(lines) do
 			local gn = en.gains[li]
-			local gc = cache.gains[id .. ":" .. tostring(line.index or 1)]
+			local gc = cache.gains[id .. ":" .. line.key]
 			local sc = gc and gc.sc
-			if not gc and gn and gn > 0 and FLB.ScoreItem then
+			if not gc and gn and gn > 0 and FLB.ScoreItem and not line.weightsOnly then
 				local okS, v = pcall(FLB.ScoreItem, id, nil, line.index)
 				if okS and type(v) == "number" then sc = v end
 			end
@@ -1571,8 +1590,8 @@ end
 local PLAN_FIELDS = { "target", "effort", "spec", "setup", "classFile", "exact", "specMode", "session", "sessionSeconds", "sessionValue",
 	"sessionCount", "goldBudget", "goldSpent", "noGold", "limited", "goldAll", "seconds", "alone", "order", "minUpgrade" }
 
-function BP.SavePlan(plan)
-	if not plan then BP.Settings().plan = nil return end
+-- A plan as saved data (BP.SavePlan, and each of Two sets' plans).
+local function planData(plan)
 	local out = { at = time and time() or nil, slots = {}, lines = {}, bundles = {} }
 	for _, k in ipairs(PLAN_FIELDS) do out[k] = plan[k] end
 	for _, l in ipairs(plan.lines or {}) do out.lines[#out.lines + 1] = { index = l.index, spec = l.spec, setup = l.setup, label = l.label } end
@@ -1596,11 +1615,35 @@ function BP.SavePlan(plan)
 			runs = b.runs, runsAlone = b.runsAlone, members = members }
 	end
 	out.conflicts = BP.DataCopy(plan.conflicts)
-	BP.Settings().plan = out
+	return out
 end
 
-function BP.RestorePlan()
-	local saved = BP.Settings().plan
+function BP.SavePlan(plan)
+	if not plan then BP.Settings().plan = nil return end
+	BP.Settings().plan = planData(plan)
+end
+
+-- Two sets: both sets' plans, kept so switching between them needs no Optimize.
+function BP.SaveSetPlans(plans)
+	local s = BP.Settings()
+	if not plans then s.setPlans = nil return end
+	s.setPlans = {}
+	for i = 1, 2 do if plans[i] then s.setPlans[i] = planData(plans[i]) end end
+end
+
+function BP.RestoreSetPlans()
+	local saved = BP.Settings().setPlans
+	if type(saved) ~= "table" then return nil end
+	local out = {}
+	for i = 1, 2 do
+		local ok, p = pcall(BP.RestorePlan, saved[i])
+		if ok and p then out[i] = p end
+	end
+	return (out[1] or out[2]) and out or nil
+end
+
+function BP.RestorePlan(saved)
+	saved = saved or BP.Settings().plan
 	if type(saved) ~= "table" or type(saved.slots) ~= "table" then return nil end
 	local slotByKey = {}
 	for _, sl in ipairs(BP.SLOTS) do slotByKey[sl.key] = sl end
@@ -1639,6 +1682,10 @@ end
 BP.On("LOADED", function()
 	local ok, plan = pcall(BP.RestorePlan)
 	if ok and plan then BP.LastPlan = plan end
+	if BP.Settings().specMode == "sets" then
+		local okS, plans = pcall(BP.RestoreSetPlans)
+		if okS and plans then BP.SetPlans = plans end
+	end
 end)
 
 local worker
@@ -1774,8 +1821,11 @@ function BP.LastsTo(id)
 	-- them, where the item must stay good for every one).
 	local mainSpec, mainSetup = FLB.GetSpec()
 	local specs = { { spec = mainSpec, setup = mainSetup } }
-	local mode = BP.Settings().specMode or "main"
-	if mode ~= "main" and FLB.GetSpecLines then
+	local mode = BP.EffectiveSpecMode()
+	local wspec = mode:match("^spec:(.+)$")
+	if wspec then
+		specs = { { spec = wspec, setup = mainSetup } }
+	elseif mode ~= "main" and FLB.GetSpecLines then
 		local ok, got = pcall(FLB.GetSpecLines)
 		if ok and type(got) == "table" and #got > 0 then
 			local one = tonumber(mode:match("^line:(%d+)$"))

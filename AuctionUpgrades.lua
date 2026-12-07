@@ -151,6 +151,25 @@ local function listingName(l)
 	return nil
 end
 
+-- What a vendor pays for an item (copper), or nil while its data loads.
+local function sellPrice(id)
+	local info = C_Item and C_Item.GetItemInfo or GetItemInfo
+	if not (info and id) then return nil end
+	local ok, name, _, _, _, _, _, _, _, _, _, sell = pcall(info, id)
+	if ok and name and type(sell) == "number" then return sell end
+	return nil
+end
+AH.SellPrice = sellPrice
+
+-- The leveling cost: the price less what a vendor pays you once you outgrow
+-- it (worn gear is soulbound, so the Auction House won't take it back, but a
+-- vendor will). nil while the vendor price loads.
+function AH.LevelingCost(price, id)
+	local sell = sellPrice(id)
+	if not (price and sell) then return nil, sell end
+	return math.max(0, price - sell), sell
+end
+
 -- The slot filters: a kind (armor, weapons, jewelry), or one slot.
 AH.KINDS = {
 	{ nil, "All" },
@@ -260,8 +279,10 @@ function AH.Rebuild()
 			and matches(r, state.query) and hasStat(r.src, state.stat) then
 			counts[r.group] = (counts[r.group] or 0) + 1
 			if kindHas(state.kind, r.group) and (not state.slot or r.group == state.slot) then
-				-- Upgrade per gold: the percent (an empty slot counts as 100) for each gold.
-				r.value = (r.pct or 100) / math.max(r.price / 10000, 0.01)
+				-- Upgrade per gold: the percent (an empty slot counts as 100) for each
+				-- gold of its leveling cost (the price less what a vendor pays back).
+				r.net, r.sell = AH.LevelingCost(r.price, r.id)
+				r.value = (r.pct or 100) / math.max((r.net or r.price) / 10000, 0.01)
 				out[#out + 1] = r
 			end
 		end
@@ -636,6 +657,33 @@ local function build()
 	frame.body = scroll.child
 	frame.body:SetWidth(WIDTH)
 	frame.rows = {}
+	-- Column heads: what each number is (the leveling cost explained on hover).
+	local head = CreateFrame("Frame", nil, frame.body)
+	head:SetHeight(18)
+	head:SetPoint("TOPLEFT"); head:SetPoint("TOPRIGHT")
+	local function cap(textStr, right)
+		local fs = K.text(head, "caption", "textMuted", "RIGHT")
+		fs:SetPoint("RIGHT", right, 0)
+		fs:SetText(textStr)
+		return fs
+	end
+	cap("UPGRADE", -184); cap("PRICE", -96)
+	local lv = CreateFrame("Button", nil, head)
+	lv:SetSize(92, 18)
+	lv:SetPoint("RIGHT", -6, 0)
+	lv.label = K.text(lv, "caption", "success", "RIGHT")
+	lv.label:SetPoint("RIGHT", -4, 0)
+	lv.label:SetText("LEVELING COST")
+	lv:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine("Leveling cost")
+		GameTooltip:AddLine("The price less what a vendor pays you when you outgrow the item and sell it.", 1, 1, 1, true)
+		GameTooltip:AddLine("Once you wear it, it's soulbound: the Auction House won't take it back, but any vendor will. So a 1g item a vendor buys for 98s costs you 2s for the levels you wear it.", 0.8, 0.8, 0.8, true)
+		GameTooltip:AddLine("Per gold sorts by it. Price filters use the full price: that's what you need on hand.", 0.6, 0.6, 0.6, true)
+		GameTooltip:Show()
+	end)
+	lv:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	frame.colHead = head
 
 	state.sort = db().sort or state.sort
 	frame:SetScript("OnShow", function() place(); AH.Refresh() end)
@@ -756,19 +804,26 @@ local function row(i)
 	r.icon:SetPoint("LEFT", 10, 0)
 	r.name = K.text(r, "small", "text")
 	r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
-	r.name:SetPoint("RIGHT", -170, 0)
+	r.name:SetPoint("RIGHT", -236, 0)
 	r.name:SetJustifyH("LEFT")
 	r.gain = K.text(r, "small", "success", "RIGHT")
-	r.gain:SetPoint("RIGHT", -112, 0)
+	r.gain:SetPoint("RIGHT", -184, 0)
 	r.price = K.text(r, "small", "text", "RIGHT")
-	r.price:SetPoint("RIGHT", -10, 0)
+	r.price:SetPoint("RIGHT", -96, 0)
+	r.net = K.text(r, "small", "success", "RIGHT")
+	r.net:SetPoint("RIGHT", -10, 0)
 	r:SetScript("OnEnter", function(self)
 		if not self.listing then return end
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
 		pcall(GameTooltip.SetHyperlink, GameTooltip, self.listing.link)
 		local l = self.listing
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddDoubleLine("Cheapest", money(l.price), 0.7, 0.7, 0.7, 1, 1, 1)
+		GameTooltip:AddDoubleLine("Price (cheapest)", money(l.price), 0.7, 0.7, 0.7, 1, 1, 1)
+		if l.sell then
+			GameTooltip:AddDoubleLine("A vendor pays back", money(l.sell), 0.7, 0.7, 0.7, 1, 1, 1)
+			GameTooltip:AddDoubleLine("Leveling cost", l.net > 0 and money(l.net) or "nothing", 0.7, 0.7, 0.7, 0.4, 1, 0.5)
+			GameTooltip:AddLine("What it really costs you: the price less what a vendor pays when you outgrow it and sell it. Once you wear it it's soulbound, so the Auction House won't take it back, but any vendor will.", 0.6, 0.6, 0.6, true)
+		end
 		GameTooltip:AddDoubleLine("Listed", l.listings .. (l.listings == 1 and " auction" or " auctions"), 0.7, 0.7, 0.7, 1, 1, 1)
 		local have = myMoney()
 		if have and l.price > have then GameTooltip:AddLine("More than you have (" .. money(have) .. ")", 1, 0.4, 0.4) end
@@ -821,6 +876,8 @@ function AH.Refresh()
 	frame.status:SetText(status)
 	frame.clear:SetShown(AH.FilterText() ~= nil)
 	local y = 0
+	frame.colHead:SetShown(#state.results > 0)
+	if #state.results > 0 then y = 18 end
 	for i, l in ipairs(state.results) do
 		local r = row(i)
 		r.listing = l
@@ -834,6 +891,7 @@ function AH.Refresh()
 		r.price:SetText(money(l.price))
 		local have = myMoney()
 		if have and l.price > have then r.price:SetTextColor(1, 0.4, 0.4) else r.price:SetTextColor(1, 1, 1) end
+		r.net:SetText(l.net == nil and "|c" .. BP.Hex("textMuted") .. "..|r" or (l.net > 0 and money(l.net) or "free"))
 		r:Show()
 		y = y + ROW_H
 	end

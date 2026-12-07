@@ -1338,6 +1338,78 @@ do
 	G.Value, G.Need, G.StandingOf = oldValue, oldNeed, oldOf
 end
 print("rep strip ok")
+-- Gains measured against another spec's gear say so.
+do
+	local oldLines = BP.SpecLines
+	BP.SpecLines = function() return { { index = 1, label = "|Ticon:12|t Shadow", spec = "Shadow", compare = "worn" }, { index = 2, label = "Holy", spec = "Holy", compare = "bags" } } end
+	local function planWith(pcts, mode)
+		local p = { specMode = mode, slots = {} }
+		for i, v in ipairs(pcts) do p.slots[i] = { pick = { id = i }, gainPct = v } end
+		return p
+	end
+	local warn, name = BP.WrongGearWarning(planWith({ 253, 144, 190, 33, 231, 176, 214, 229, 327 }))
+	assert(warn and name == "Shadow" and warn:find("+214%", 1, true), "high gains, compared with what you wear: " .. tostring(warn))
+	assert(BP.WrongGearWarning(planWith({ 60, 40, 92, 33, 51 })) == nil, "ordinary gains: nothing")
+	assert(BP.WrongGearWarning(planWith({ 253, 300, 190, 231, 214 }, "line:2")) == nil, "Holy compares with your bags: nothing")
+	assert(BP.WrongGearWarning(planWith({ 253, 300 })) == nil, "too few picks to judge")
+	assert(BP.CompareText("bags") == "the best you carry" and BP.CompareText(nil) == "what you wear", "compare in words")
+	BP.SpecLines = oldLines
+end
+print("wrong gear ok")
+-- Every spec of your class: FLBiS lines exact, the rest by weights alone;
+-- Two sets plans both and switches between them.
+do
+	local FLB = ForeverLevelingBiS_API
+	local S = BP.Settings()
+	local oldSpecs, oldMode, oldB, oldActive, oldPlan = FLB.GetSpecs, S.specMode, S.setB, S.activeSet, BP.LastPlan
+	FLB.GetSpecs = function() return { "holy", "shadow", "discipline" } end
+	local all = BP.AllSpecs()
+	assert(#all == 3 and all[1].key == "main" and all[2].key == "line:2" and all[3].key == "spec:discipline" and all[3].weightsOnly, "lines, then the rest")
+	assert(BP.DefaultSetB() == "line:2", "the second set: the first spec after the main")
+	-- A spec not set up in FLBiS plans by its weights.
+	S.specMode = "spec:discipline"
+	local p = ENV.drive(BP)
+	assert(p and p.specMode == "spec:discipline" and p.lines[1].weightsOnly, "weights-only plan")
+	local picks = 0
+	for _, e in ipairs(p.slots) do if e.pick then picks = picks + 1 end end
+	assert(picks > 0, "it picks gear")
+	-- Two sets: holy (main) and discipline.
+	S.specMode, S.setB, S.activeSet = "sets", "spec:discipline", 1
+	assert(BP.EffectiveSpecMode() == "main", "set 1: the main line")
+	S.activeSet = 2
+	assert(BP.EffectiveSpecMode() == "spec:discipline", "set 2: its spec")
+	S.activeSet = 1
+	ENV.drive(BP)
+	assert(BP.SetPlans and BP.SetPlans[1] and BP.SetPlans[2], "both sets planned")
+	assert(BP.SetPlans[1].specMode == "main" and BP.SetPlans[2].specMode == "spec:discipline", "each with its spec")
+	assert(BP.LastPlan == BP.SetPlans[1] and S.activeSet == 1, "back on the set you were on")
+	local names = BP.SetNames()
+	assert(names[1] == "Holy" and names[2] == "Discipline", "set names: " .. tostring(names[1]) .. ", " .. tostring(names[2]))
+	assert(BP.OtherSetIds(), "the other set's picks, for 'both sets'")
+	BP.ShowSet(2)
+	assert(BP.LastPlan == BP.SetPlans[2] and S.activeSet == 2, "switched to the second set")
+	-- Kept through a reload.
+	local again = BP.RestoreSetPlans()
+	assert(again and again[1] and again[2], "both sets saved")
+	FLB.GetSpecs = oldSpecs
+	S.specMode, S.setB, S.activeSet = oldMode, oldB, oldActive
+	BP.SetPlans = nil; S.setPlans = nil
+	BP.LastPlan = oldPlan
+end
+print("specs and sets ok")
+-- The Auction House's leveling cost: the price less what a vendor pays back.
+do
+	local AHm = BP.AH
+	local oldInfo, oldGlobal = C_Item.GetItemInfo, GetItemInfo
+	local fake = function(id) if id == 7 then return "Pants", nil, 2, 30, 25, "Armor", "Cloth", 1, "INVTYPE_LEGS", 1, 9800 end end
+	C_Item.GetItemInfo, GetItemInfo = fake, fake
+	local net, sell = AHm.LevelingCost(10000, 7)
+	assert(net == 200 and sell == 9800, "1g less 98s: 2s")
+	assert(AHm.LevelingCost(5000, 7) == 0, "a vendor pays more than the price: free")
+	assert(AHm.LevelingCost(10000, 8) == nil, "unknown vendor price: nil until it loads")
+	C_Item.GetItemInfo, GetItemInfo = oldInfo, oldGlobal
+end
+print("leveling cost ok")
 -- Auction House: upgrades from what's listed now.
 do
 	local function fire(event, ...)

@@ -6,6 +6,35 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.8-alpha] - 2026-12-07
+
+### Added
+- Plan for any spec of your class. Your Forever Leveling BiS spec lines score
+  exactly; your class's other specs (Holy or Discipline when only Shadow is set
+  up) are scored by FLBiS's weights for them, and each spec's tooltip says
+  which.
+- Two sets: a plan for your main spec and one for another, to carry both and
+  swap. Optimize plans both; switch between them above the picks, with the
+  items both sets share marked. The tracker, checklist and route follow the set
+  on show.
+- A warning when gains look measured against another spec's gear (Shadow gains
+  while you wear your healing set), with how to fix it in Forever Leveling BiS.
+- The Auction House shows each upgrade's leveling cost: the price less what a
+  vendor pays you when you outgrow it. Per gold ranks by it.
+
+### Changed
+- The spec buttons' tooltips say what each spec's gains compare with (what you
+  wear, the best you carry, a gear set) and its weights. Hybrid shows only with
+  two or more FLBiS spec lines to blend.
+
+### Fixed
+- The reputation strip keeps its bars short with the numbers beside them, and a
+  row's progress bar shows only once there's progress.
+- The spec buttons fold into one menu when they don't fit (a druid's four specs,
+  a narrow window), and the reputation bar gives way to its numbers.
+- Craft rows for a profession you don't have read "not yours: a blacksmith or
+  the AH" instead of "a blacksmithing".
+
 ## [0.2.7-alpha] - 2026-12-07
 
 ### Added
