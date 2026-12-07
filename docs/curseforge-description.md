@@ -14,14 +14,19 @@ Polestar route to collect them, and a shopping list for the trip.
 
 - **Optimize for how you play:** target level (or Pre-BiS 60), Low / Medium / High effort, and the
   content you want: quests, dungeons, raids, farming, crafting, vendors, PvP, the Darkmoon Faire.
-- **Your spec, or Hybrid:** plan for Holy, Shadow or any spec line you set up in Forever Leveling
-  BiS, or Hybrid for the piece that is best across all of them.
+- **Any spec, or two sets:** plan for any spec of your class. Spec lines you set up in Forever
+  Leveling BiS score exactly; your other specs use its weights. **Hybrid** finds one set good for
+  every spec line; **Two sets** plans your main spec and another side by side (Shadow and Holy,
+  say), marks what both share, and switches between them. A warning tells you when gains are
+  measured against the other spec's gear.
 - **Honest times:** the whole quest chain with the travel between each step, items at their real
   drop chance, the reputation still to earn, finding a group for elites, and getting there. Times
   learn your pace as you finish picks; a guess says *rough estimate*.
-- **Reputation handled:** a chain that needs a standing counts the climb and gets a reputation
-  step. Gates the data misses are covered too (Forever's Blackmaw of Ursolan want Neutral with
-  Timbermaw Hold), and a quest NPC you find hostile takes its chain out of the plan.
+- **Reputation handled:** one line per faction above the plan, with a progress bar, the time to
+  earn it and the picks it unlocks (earned once, however many picks share it). A chain that needs
+  a standing counts the climb and gets a reputation step. Gates the data misses are covered too
+  (Forever's Blackmaw of Ursolan want Neutral with Timbermaw Hold), and a quest NPC you find
+  hostile takes its chain out of the plan.
 - **Gold you choose to spend:** prices on every pick; plan with no gold at all, or a budget.
 - **Only upgrades worth it:** gains as Polestar shows them ("+23%"); leave out ones under +5%,
   +10% or +20%.
@@ -29,6 +34,19 @@ Polestar route to collect them, and a shopping list for the trip.
   first, or biggest gain first.
 - **Bundled runs:** items from one dungeon or mob share their runs.
 - **One Polestar route** in its own tab, without repeated quests.
+
+## Find it
+
+- **Who to see and where:** quest rows name the giver and zone ("from Duthorian Rall, Stormwind
+  City"), the next giver in a chain, or the hand-in once it's in your log. A quest that starts
+  from a dropped item names the item and who drops it.
+- **Chains as steps:** "step 4 of 7" on the row, a mark per quest in the tooltip, and a numbered
+  checklist with the next quest, the reward and where each remaining quest happens. A quest-start
+  item's tooltip says which of your picks it leads to.
+- **Show the way:** one click on a row's pin points Polestar's arrow at the next stop: the quest
+  giver, the vendor, the boss.
+- **Progress at a glance:** a thin bar under each row for the chain's quests done or the
+  reputation earned.
 
 ## Play
 
@@ -38,9 +56,11 @@ Polestar route to collect them, and a shopping list for the trip.
 - **Upgrades where you are:** quests in your zone whose reward is an upgrade, what a dungeon drops
   for you boss by boss, and what your next level opens. **Full** detail or **hints** only.
 - **Auction House upgrades:** a window beside the Auction House (the game's or DaylightUI's) that
-  searches what's listed now, scores every listing for your spec (random suffixes too), and sorts
-  by upgrade, price or upgrade per gold, with armor / weapons / jewelry, slot and price filters.
-  A click searches it in the Auction House, to buy there.
+  searches what's listed now, scores every listing for your spec (random suffixes too), one row
+  per item at its cheapest, cheapest first. Each shows its **leveling cost**: the price less what
+  a vendor pays when you outgrow it, since worn gear is soulbound but vendors still buy it. Sort by
+  price, upgrade or upgrade per gold; filter by name, armor / weapons / jewelry, slot, stat, price
+  ("what I can afford") and least upgrade. A click searches it in the Auction House, to buy there.
 - **In the moment:** a line on loot rolls for picks and upgrades; "grey at 53" on quests about to
   go grey; don't-sell warnings for your picks and their reagents, with the buyback; picks you
   outdo leave the plan; your gear's progress at each new level.

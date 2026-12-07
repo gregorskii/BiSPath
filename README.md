@@ -30,12 +30,16 @@ slot, a Polestar route to collect them and a shopping list for the trip.
 - **Optimize for your play style.** A target level (now, or *Pre-BiS 60* while you level), an
   effort level (Low, Medium, High; each also picks a sensible order and least upgrade) and the content you want: quests, dungeons, raids, farming,
   crafting, vendors, PvP, and the Darkmoon Faire when it is in town.
-- **Pick your spec, or both.** One button per spec you set up in Forever Leveling BiS (say Holy or
-  Shadow), or **Hybrid** for the piece that is best across all of them.
+- **Any spec, or two sets.** A button for every spec of your class: the spec lines you set up in
+  Forever Leveling BiS score exactly, your other specs by its weights (each button's tooltip says
+  which, and what its gains compare with). **Hybrid** finds one set good for every spec line;
+  **Two sets** plans your main spec and another side by side, marks the picks both share
+  ("both sets") and switches between them, the tracker and route following. A warning says when
+  gains look measured against the other spec's gear.
 - **Honest times.** A pick's time counts getting there, the whole quest chain with the travel
   between each giver, objective and turn-in, items at their real drop chance, the reputation still
   to earn, and finding a group for elite quests. A reward's source says where it sits in its chain
-  ("last of 7 quests"), and a time with a guess in it says *rough estimate*.
+  ("step 4 of 7", or "7 steps" before you start), and a time with a guess in it says *rough estimate*.
 - **Times that learn your pace.** As you finish picks, BiS Path times them and scales later
   estimates to how fast you play.
 - **Gain per hour and "Tonight".** Picks are ranked by gain per hour; give it 1, 2 or 4 hours and it
@@ -53,9 +57,18 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   guide; picks that need opposed factions are not planned together. NPCs the data doesn't gate
   are covered too: Forever's Blackmaw furbolgs of Ursolan want Neutral with Timbermaw Hold, and a
   pick's quest NPC you find hostile takes its chain out of the plan until that changes.
-- **Details and directions.** Click a pick for its quest chain with your progress, the next quest
-  giver and where they stand, drop chances and runs, vendor and reputation, and **Guide me** for
-  Polestar's guide.
+- **Who to see and where.** Quest rows name the giver and zone ("from Duthorian Rall, Stormwind
+  City"), the next giver of a chain, or the hand-in once it's in your log; a quest that starts from
+  a dropped item names the item and who drops it. A row's pin, **Show the way**, points Polestar's
+  arrow there in one click, and a thin bar under the row shows the chain or reputation progress.
+- **Reputation to earn.** One line per faction above the plan: a progress bar, the time to earn
+  it and the picks it unlocks, earned once however many picks share it. Click for Polestar's
+  reputation guide.
+- **Details and directions.** Click a pick for its quest chain as a numbered checklist (the next
+  quest marked, the reward on the last, where each remaining quest happens and anything it waits
+  on), what this step asks (with who drops the items it wants), drop chances and runs, vendor and
+  reputation, and **Guide me** for Polestar's guide. A quest-start item's tooltip says which of
+  your picks it leads to.
 - **Tracker.** A small window on screen, like Polestar's: the gear you're after now, what to do next
   ("Reach Friendly with the Magram", "Take Brutal Politics from Captain Pentigast", "Run Stratholme"),
   following the pick Polestar's current step is for while you follow the BiS Path tab. **Guide me**
@@ -78,9 +91,12 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   they'd help: mail them over.
 - **Auction House upgrades.** A window beside the Auction House (the game's or DaylightUI's):
   *Find upgrades* searches what's listed now, for your level and the next five, scores every
-  listing for your spec (random suffixes too), and lists the upgrades by upgrade, price or upgrade
-  per gold, filtered by armor, weapons, jewelry, slot and price. A click searches it in the Auction
-  House window, to buy there.
+  listing for your spec (random suffixes too), and lists each upgrade once at its cheapest,
+  cheapest first. Each shows its **leveling cost**: the price less what a vendor pays when you
+  outgrow it (worn gear is soulbound, but vendors still buy it), and *Per gold* ranks by it. Sort
+  by price, upgrade or upgrade per gold; filter by name, armor, weapons, jewelry, slot, stat, price
+  ("what I can afford") and least upgrade. A click searches it in the Auction House window, to buy
+  there.
 - **Shopping list.** What to buy at the Auction House, from vendors, and what drops along the way,
   ticked off by itself as your bags, bank and mail fill, priced by Polestar.
 - **Your faction only.** Sources for the other faction, by flag or by place, never show.
