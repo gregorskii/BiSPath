@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.6-alpha] - 2026-12-07
+
 ### Added
 - A Show the way button on each row: one click points Polestar's arrow at the
   pick's next stop (the quest giver, the vendor, the boss). Alt-click on the
