@@ -1171,7 +1171,7 @@ do
 	assert(text:find("starts from ", 1, true) and text:find("dropped by ", 1, true) and text:find("Ossirian the Unscarred", 1, true), "item start: " .. text)
 	Polestar.Compat.GetItemCount = function() return 1 end
 	text = K.sourceText({ kind = "quests", row = row })
-	assert(text:find("in your bags", 1, true), "the item in your bags: " .. text)
+	assert(text:find("you have it", 1, true), "the item in your bags: " .. text)
 	assert(BP.NextPlaceText({ pick = { id = 1 }, src = { row = row } }) == nil, "in your bags: nowhere to go")
 	C.Item, Polestar.Compat.GetItemCount = oldItem, oldCount
 	C.Quest = function(id) return { id = id, title = "Quest " .. id, start = { npc = { 7 } }, ["end"] = { npc = { 8 } } } end
@@ -1261,6 +1261,39 @@ do
 	L.ChainProgress, C.Quest, BP.LastPlan = oldChain, oldQuest, oldPlan
 end
 print("start items ok")
+-- Bug hunt: a finished quest has no next stop, an other-faction giver says
+-- so, and the start-item index waits for the Codex.
+do
+	local L, C, K = Polestar.Lookup, Polestar.Codex, Polestar.Compat
+	local oldChain, oldEnd, oldQuest, oldDone, oldPlan = L.ChainProgress, L.QuestEnd, C.Quest, K.IsQuestCompleted, BP.LastPlan
+	C.Quest = function(id) return { id = id, title = "Q" .. id, start = { npc = { 7 } }, ["end"] = { npc = { 7 } } } end
+	L.QuestEnd = function() return { name = "Gruk", hostile = true, faction = "H", spawn = { map = 1, x = 0.1, y = 0.1 } } end
+	L.ChainProgress = function() return nil end
+	K.IsQuestCompleted = function() return false end
+	local row = { type = "quest", label = "Q5", src = { quest = 5 } }
+	local text = BP.UIKit.sourceText({ kind = "quests", row = row })
+	assert(text:find("Gruk", 1, true) and text:find("other faction", 1, true), "other faction: " .. text)
+	K.IsQuestCompleted = function() return true end
+	assert(BP.QuestStop(row) == nil, "done: nowhere to go")
+	K.IsQuestCompleted = function() return false end
+	L.ChainProgress = function() return { quests = { { id = 1, title = "A", state = "done" }, { id = 5, title = "B", state = "done" } }, step = 2, total = 2, done = true } end
+	assert(BP.QuestStop(row) == nil, "chain done: nowhere to go")
+	text = BP.UIKit.sourceText({ kind = "quests", row = row })
+	assert(text:find("all 2 done", 1, true), "chain done: " .. text)
+	-- Places for the tracker: only the next quest's.
+	L.ChainProgress = function() return { quests = { { id = 1, title = "A", state = "open" }, { id = 5, title = "B", state = "later" } }, step = 1, total = 2 } end
+	local chain = BP.ChainSteps(5, "next")
+	assert(chain.steps[1].stop and not chain.steps[2].stop, "only the next")
+	-- No Codex yet: no line, and nothing cached.
+	C.Quest = nil
+	BP.LastPlan = { slots = { { slot = { label = "Neck" }, pick = { id = 21507 }, src = { row = { type = "quest", src = { quest = 8791 } } } } } }
+	assert(BP.StartItemLine(21220) == nil, "no Codex: nothing")
+	L.ChainProgress = function() return nil end
+	C.Quest = function(id) return { id = id, title = "The Fall of Ossirian", start = { item = { 21220 } } } end
+	assert(BP.StartItemLine(21220), "the Codex loaded: found on the next hover")
+	L.ChainProgress, L.QuestEnd, C.Quest, K.IsQuestCompleted, BP.LastPlan = oldChain, oldEnd, oldQuest, oldDone, oldPlan
+end
+print("bug hunt ok")
 -- Auction House: upgrades from what's listed now.
 do
 	local function fire(event, ...)

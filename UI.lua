@@ -246,7 +246,7 @@ local function stopFor(id, state, from)
 	local ok, at = pcall(L.QuestEnd, state == "log" and q["end"] or q.start, from, nil, true)
 	if not (ok and at and at.name) then return nil end
 	local s = at.spawn or {}
-	return { name = at.name, map = s.map, x = s.x, y = s.y, handIn = state == "log" }
+	return { name = at.name, map = s.map, x = s.x, y = s.y, handIn = state == "log", hostile = at.hostile }
 end
 
 -- A stop in words: "from Duthorian Rall, Stormwind City", "hand in to …",
@@ -254,7 +254,7 @@ end
 local function stopText(stop, fallbackZone)
 	if not stop then return nil end
 	if stop.startItem then
-		if stop.inBags then return "use " .. colored("item", stop.startItem) .. colored("success", " (in your bags)") end
+		if stop.inBags then return "use " .. colored("item", stop.startItem) .. colored("success", " (you have it)") end
 		local zone = mapName(stop.map)
 		local named = stop.name and stop.startItem:find(stop.name, 1, true)
 		return "starts from " .. colored("item", stop.startItem)
@@ -262,13 +262,15 @@ local function stopText(stop, fallbackZone)
 			.. (zone and colored("textMuted", ", " .. zone) or "")
 	end
 	local zone = mapName(stop.map) or fallbackZone
-	return (stop.handIn and "hand in to " or "from ") .. colored("npc", stop.name) .. (zone and colored("textMuted", ", " .. zone) or "")
+	return (stop.handIn and "hand in to " or "from ") .. colored(stop.hostile and "danger" or "npc", stop.name)
+		.. (stop.hostile and colored("danger", " (other faction)") or "") .. (zone and colored("textMuted", ", " .. zone) or "")
 end
 BP.StopText = stopText
 
 -- A quest pick's chain, step by step: nil for a quest on its own.
--- -> { total, done, toGo, step (index of the next), steps = { { id, title,
--- state, why, skipped, reward, next, stop (withPlaces, steps not done) } } }
+-- withPlaces: true (every quest still to do) or "next" (only the next one).
+-- -> { total, done, toGo, finished, step (index of the next), steps = { { id,
+-- title, state, why, skipped, reward, next, stop } } }
 local function chainSteps(qid, withPlaces)
 	local L = Polestar and Polestar.Lookup
 	if not (qid and L and L.ChainProgress) then return nil end
@@ -282,10 +284,13 @@ local function chainSteps(qid, withPlaces)
 		-- "After an earlier quest" is what a numbered list already says: only
 		-- other reasons (a level, a standing) are worth a line.
 		if s.state == "later" and s.why and tostring(s.why):find("earlier quest", 1, true) then s.why = nil end
-		if withPlaces and q.state ~= "done" and not q.skipped then s.stop = stopFor(q.id, q.state) end
+		if (withPlaces == true or (withPlaces == "next" and s.next)) and q.state ~= "done" and not q.skipped then
+			s.stop = stopFor(q.id, q.state)
+		end
 		out.steps[i] = s
 	end
 	out.toGo = out.total - out.done
+	out.finished = prog.done or out.toGo <= 0
 	out.step = prog.done and out.total or prog.step
 	return out
 end
@@ -311,13 +316,19 @@ local function questStop(row, from)
 	if not qid then return nil end
 	local id, state, title = qid, nil, nil
 	local L = Polestar and Polestar.Lookup
+	local K = Polestar and Polestar.Compat
+	-- Done (the reward quest handed in): nowhere left to go.
+	if K and K.IsQuestCompleted then
+		local okD, done = pcall(K.IsQuestCompleted, qid)
+		if okD and done then return nil end
+	end
 	if L and L.ChainProgress then
 		local ok, prog = pcall(L.ChainProgress, qid)
+		if ok and prog and prog.done then return nil end
 		local step = ok and prog and prog.quests and prog.quests[prog.step]
 		if step and step.state ~= "done" then id, state, title = step.id, step.state, step.title end
 	end
 	if not state then
-		local K = Polestar and Polestar.Compat
 		if K and K.IsOnQuest then
 			local ok, on = pcall(K.IsOnQuest, qid)
 			if ok and on then state = "log" end
@@ -344,7 +355,8 @@ local function sourceText(src)
 		local chain = row.type == "quest" and row.src and chainSteps(row.src.quest)
 		local n = chain and chain.total or src.chainQuests
 		local where
-		if chain and chain.done > 0 then where = colored("accent", "step " .. math.min(chain.step, chain.total) .. " of " .. chain.total)
+		if chain and chain.finished then where = colored("success", "all " .. chain.total .. " done")
+		elseif chain and chain.done > 0 then where = colored("accent", "step " .. math.min(chain.step, chain.total) .. " of " .. chain.total)
 		elseif n and n > 1 then where = colored("accent", n .. " steps") end
 		parts[#parts + 1] = row.label .. (where and ("  " .. where) or "")
 	end
@@ -715,7 +727,7 @@ local function fillRow(r, e)
 	-- A slot whose effort was set by hand says so under its name.
 	r.slot:SetText(e.custom and (e.slot.label .. "\n" .. colored("accent", BP.EFFORT_LABEL[e.effort] or "")) or e.slot.label)
 	r.effort:Hide(); r.pct:Hide(); r.flag:SetText(""); r.gain:SetText("")
-	r.go:SetShown(e.pick ~= nil and e.src ~= nil and BP.NextPlaceText ~= nil and BP.NextPlaceText(e) ~= nil)
+	r.go:SetShown(e.pick ~= nil and e.src ~= nil and not e.have and BP.NextPlaceText ~= nil and BP.NextPlaceText(e) ~= nil)
 	if not e.pick then
 		r.icon:SetTexture(136813) -- empty slot art
 		r.icon:SetDesaturated(true)
@@ -1233,7 +1245,7 @@ function BP.DetailLines(e)
 		if L and L.ChainProgress then ok, prog = pcall(L.ChainProgress, qid) end
 		local stage = qid
 		if ok and prog and prog.quests and #prog.quests > 1 then
-			for _, l in ipairs(BP.ChainLines(chainSteps(qid, true), e.pick and e.pick.id, "next")) do
+			for _, l in ipairs(BP.ChainLines(chainSteps(qid, "next"), e.pick and e.pick.id, "next")) do
 				if l.head then out[#out + 1] = l else line(l.text, l.indent) end
 			end
 			local cur = prog.quests[prog.step]
@@ -2616,7 +2628,8 @@ BP.UIKit = {
 -- toward one of your picks.
 ---------------------------------------------------------------------------
 
-local startIndex, startIndexFor
+local startIndex, startIndexFor, startIndexAt
+local START_INDEX_TTL = 30 -- seconds: chain progress moves on
 
 -- item id -> { e (the pick), step, total, title } for every item that starts
 -- a quest still to do in a plan pick's chain (or the reward quest itself).
@@ -2646,7 +2659,12 @@ end
 function BP.StartItemLine(itemId)
 	local p = BP.LastPlan
 	if not (p and itemId) then return nil end
-	if startIndexFor ~= p then startIndex, startIndexFor = buildStartIndex(p), p end
+	local now = GetTime and GetTime() or 0
+	if startIndexFor ~= p or not startIndexAt or now - startIndexAt > START_INDEX_TTL then
+		local C = codex()
+		if not (C and C.Quest) then return nil end -- the Codex isn't loaded yet: try next hover
+		startIndex, startIndexFor, startIndexAt = buildStartIndex(p), p, now
+	end
 	local hit = startIndex[itemId]
 	if not hit then return nil end
 	local e = hit.e
