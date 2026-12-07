@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.7-alpha] - 2026-12-07
+
 ### Added
 - A quest-start item's tooltip (the Head of Ossirian, the Eye of C'Thun) says
   which quest it starts and which of your picks it leads to.
