@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.5-alpha] - 2026-12-07
+
 ### Added
 - More Auction House filters: a search box for names and slots, a stat
   (Stamina, Intellect, Spirit, Agility, Strength, spell power or healing),
