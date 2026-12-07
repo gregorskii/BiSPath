@@ -19,7 +19,7 @@ read_globals = {
 	"C_AddOns", "C_Calendar", "C_QuestLog", "C_DateAndTime", "C_Item", "C_Map", "C_Timer", "Item",
 	"ChatEdit_InsertLink", "CreateColor", "CreateFrame", "date", "debugprofilestop", "DEFAULT_CHAT_FRAME",
 	"GameTooltip", "GetAddOnMetadata", "IsEquippedItem", "GetCoinTextureString", "GetCursorPosition", "geterrorhandler",
-	"GetFactionInfoByID", "GetItemCount", "GetItemIcon", "GetItemInfo", "GetMoneyString", "GetNumSkillLines",
+	"GetFactionInfoByID", "GetItemCount", "GetItemIcon", "GetItemInfo", "GetItemStats", "GameFontHighlightSmall", "GetMoneyString", "GetNumSkillLines",
 	"GetPVPRankInfo", "GetPVPRankProgress", "GetSkillLineInfo", "GetTime", "InCombatLockdown", "IsModifiedClick",
 	"ITEM_QUALITY_COLORS", "LOCALIZED_CLASS_NAMES_MALE", "STANDARD_TEXT_FONT", "time", "tinsert", "UIParent",
 	"UISpecialFrames", "UnitClass", "UnitFactionGroup", "UnitGUID", "UnitIsAFK", "UnitIsPlayer", "UnitLevel", "UnitReaction", "strsplit", "UnitPVPRank", "wipe",

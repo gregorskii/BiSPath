@@ -1183,7 +1183,9 @@ do
 	local ids = {}
 	for i, l in ipairs(r) do ids[i] = l.id end
 	assert(#r == 4, "four upgrades (not the worse ring, not leather): " .. table.concat(ids, ","))
-	assert(r[1].id == 1006, "by upgrade: the staff first")
+	assert(r[1].id == 1013, "the cheapest first, by default")
+	AH.state.sort = "pct"; AH.Rebuild()
+	assert(AH.state.results[1].id == 1006, "by upgrade: the staff first")
 	AH.state.sort = "price"; AH.Rebuild()
 	assert(AH.state.results[1].id == 1013, "by price: the cheapest first")
 	AH.state.sort = "value"; AH.Rebuild()
@@ -1212,6 +1214,89 @@ do
 	BiSPathAuction.menu.items[2]._scripts.OnClick(BiSPathAuction.menu.items[2])
 	assert(AH.state.slot and #AH.state.results == 1, "one slot from the menu")
 	AH.state.slot = nil; AH.Rebuild()
+	-- More filters: words, a stat, the least upgrade, what you can afford.
+	-- Upgrades here: 1001 +50% at 5g, 1004 +20% at 2g, 1006 +100% at 40g, 1013 +10% at 50s.
+	local oldStats, oldMoney = GetItemStats, GetMoney
+	GetItemStats = function(link) return idOf(link) == 1004 and { ITEM_MOD_INTELLECT_SHORT = 5 } or { ITEM_MOD_STAMINA_SHORT = 3 } end
+	GetMoney = function() return 30000 end
+	AH.state.query = "item1004"; AH.Rebuild()
+	assert(#AH.state.results == 1 and AH.state.results[1].id == 1004, "searched by name")
+	AH.state.query = BP.GROUP_LABEL.w2h:lower(); AH.Rebuild()
+	assert(#AH.state.results == 1 and AH.state.results[1].id == 1006, "searched by slot")
+	AH.state.query = nil
+	AH.state.stat = "INTELLECT"; AH.Rebuild()
+	assert(#AH.state.results == 1 and AH.state.results[1].id == 1004, "with Intellect")
+	AH.state.stat = nil
+	AH.state.minPct = 20; AH.Rebuild()
+	assert(#AH.state.results == 3, "+20% or more")
+	AH.state.minPct = nil
+	AH.state.maxPrice = "afford"; AH.Rebuild()
+	assert(#AH.state.results == 2, "what you can afford")
+	AH.state.stat, AH.state.minPct = "SPIRIT", 5
+	assert(AH.FilterText():find("afford", 1, true) and AH.FilterText():find("Spirit", 1, true), "in words")
+	AH.PriceMenu()
+	assert(BiSPathAuction.menu:IsShown() and BiSPathAuction.menu.items[2].label:GetText():find("afford", 1, true), "the price menu")
+	BiSPathAuction.menu.items[1]._scripts.OnClick(BiSPathAuction.menu.items[1])
+	assert(AH.state.maxPrice == nil, "any price from the menu")
+	AH.UpgradeMenu(); BiSPathAuction.menu.items[3]._scripts.OnClick(BiSPathAuction.menu.items[3])
+	assert(AH.state.minPct == AH.UPGRADES[2], "the least upgrade from the menu")
+	AH.StatMenu(); BiSPathAuction.menu.items[3]._scripts.OnClick(BiSPathAuction.menu.items[3])
+	assert(AH.state.stat == "INTELLECT", "a stat from the menu")
+	AH.ClearFilters()
+	assert(AH.FilterText() == nil and #AH.state.results == 4, "all cleared")
+	GetItemStats, GetMoney = oldStats, oldMoney
+	-- No answer: the search moves on and finishes, saying so.
+	AH.Scan()
+	assert(AH.state.phase == 1, "searching your level")
+	AH.Tick(11)
+	assert(AH.state.phase == 2 and AH.state.missed == "your level", "no answer: on to the next levels")
+	AH.Tick(11)
+	assert(not AH.state.scanning and BiSPathAuction.status:GetText():find("no answer", 1, true), "done, and says so")
+	-- A send held for the throttle goes out once the server is ready, without its event.
+	ready = false; AH.Scan(); ready = true; local before = #sent
+	AH.Tick(0.1)
+	assert(#sent == before + 1, "sent once ready")
+	fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	assert(not AH.state.scanning, "finished")
+	-- One row a name: variants whose names haven't loaded fold under the item, at the cheapest.
+	local oldInfo0 = GetItemInfo
+	GetItemInfo = function() return nil end
+	browse = { listing(1006, 70000, 5), listing(1006, 60000, 6), listing(1006, 65000, 6) }
+	AH.Scan(); fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); browse = {}; fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	assert(#AH.state.results == 1 and AH.state.results[1].listings == 2 and AH.state.results[1].price == 60000, "one row, at its cheapest")
+	GetItemInfo = oldInfo0
+	-- Searches again with the first listings, for what follows.
+	browse = { listing(1001, 50000), listing(1004, 20000), listing(1006, 400000), listing(1005, 1000), listing(1003, 100), listing(1013, 5000, 0) }
+	AH.Scan(); fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); browse = {}; fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	-- Nothing found: says so, and what might find some.
+	AH.ClearFilters()
+	local savedFound = AH.state.found
+	AH.state.found = {}; AH.Rebuild()
+	assert(BiSPathAuction.status:GetText():find("No gear you can use is listed", 1, true), "nothing listed")
+	AH.state.found = savedFound; AH.state.maxPrice = 1; AH.Rebuild()
+	assert(BiSPathAuction.status:GetText():find("No upgrades match these filters", 1, true), "filtered out")
+	AH.ClearFilters()
+	-- Now only, and back to the next five levels: each searches again.
+	sent = {}
+	AH.ToggleAhead()
+	assert(BP.Account().ahPanel.ahead == false and BiSPathAuction.ahead.label:GetText() == "Now only", "now only")
+	assert(AH.state.scanning and #sent == 1, "searched again")
+	fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	assert(not AH.state.scanning and #sent == 1, "now only: one query")
+	AH.ToggleAhead()
+	assert(BP.Account().ahPanel.ahead == nil and BiSPathAuction.ahead.label:GetText():find("next 5", 1, true), "back to the next five levels")
+	fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	assert(#sent == 3 and sent[3].minLevel == 51, "the next levels searched again")
+	-- Flipped mid-search: the search finishes, then runs once more.
+	AH.ToggleAhead()
+	assert(AH.state.rescan, "queued")
+	fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	assert(AH.state.scanning and not AH.state.rescan and #sent == 4 and sent[4].maxLevel == 50, "the queued search starts, now only")
+	fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	assert(not AH.state.scanning and #sent == 4, "now only, done")
+	AH.ToggleAhead()
+	fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+	assert(not AH.state.scanning and BP.Account().ahPanel.ahead == nil, "back on, settled")
 	-- One row an item and suffix: the same Eagle listed three times is one row at its cheapest.
 	AH.state.found = {}
 	browse = { listing(1006, 52998, 5), listing(1006, 52098, 6), listing(1006, 55000, 7), listing(1006, 9000, 8) }

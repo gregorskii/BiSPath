@@ -2334,6 +2334,7 @@ SlashCmdList.BISPATH = function(msg)
 	elseif msg == "zone" then if BP.Zone then BP.Zone.Explain() end
 	elseif msg == "progress" then if BP.Moments then BP.Moments.PrintProgress() end
 	elseif msg == "ah" then if BP.AH then BP.AH.Show() end
+	elseif msg == "ahlog" then if BP.AH then BP.AH.PrintLog() end
 	elseif msg == "alts" then if BP.Alts then BP.Alts.Record(false); BP.Alts.Clear(); BP.Alts.Announce() end
 	elseif msg == "tracker" then if BP.Tracker then BP.Tracker.Toggle() end
 	elseif msg == "help" then

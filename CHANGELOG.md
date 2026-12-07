@@ -6,6 +6,32 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- More Auction House filters: a search box for names and slots, a stat
+  (Stamina, Intellect, Spirit, Agility, Strength, spell power or healing),
+  the least upgrade (+2% to +50%), and price as a menu with "What I can
+  afford". Prices over what you have show in red.
+
+### Changed
+- Auction House upgrades list the cheapest first (Upgrade and Per gold are a
+  click away, and your choice is kept), and each item is one row at its
+  cheapest: random-suffix listings whose names haven't loaded no longer show
+  as several rows of the same item.
+- The Auction House panel shows what it has found while it searches, and
+  which range it is on ("Searching levels 51–55 (2 of 2)"). When it finds
+  nothing it says why: no gear you can use is listed, nothing beats what you
+  wear, or your filters hide it, with "try + next 5 levels" when that's off.
+  `/bpath ahlog` prints what the last searches sent and got back.
+
+### Fixed
+- An Auction House search no longer stalls: a query that gets no answer (when
+  the Auction House window's own search takes its place) moves on after 10
+  seconds and says so, and a search held by the server's throttle goes out as
+  soon as the server is ready.
+- The Auction House panel's "Now only" switch can be turned back to "+ next 5
+  levels", and flipping it searches again for the new range (after the
+  search under way, if there is one).
+
 ## [0.2.4-alpha] - 2026-12-06
 
 ### Changed
