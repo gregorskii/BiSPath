@@ -600,12 +600,42 @@ end
 -- Hold the tracker by its top-left corner where it stands now, and keep that.
 function T.PinTop()
 	if not frame then return end
-	local left, top = frame:GetLeft(), frame:GetTop()
+	local held = frame.bar or frame -- the bar is what you placed; the body opens off it
+	local left, top = held:GetLeft(), held:GetTop()
 	if not (left and top) then return end
-	frame:ClearAllPoints()
-	frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
 	local t = save()
 	t.point, t.rel, t.x, t.y = "TOPLEFT", "BOTTOMLEFT", left, top
+	T.Place(frame.shownH or 0)
+end
+
+-- Opens down from the bar when the body fits below it; near the bottom of the
+-- screen, with more room above, it opens up instead (the bar stays put, the
+-- body sits over it). T.OpensUp says which way it went.
+function T.Place(shown)
+	if not frame then return end
+	local t = save()
+	if t.point ~= "TOPLEFT" or not (t.x and t.y) then return end
+	local below = t.y - 28
+	local above = ((UIParent.GetHeight and UIParent:GetHeight()) or 0) - t.y
+	local up = shown > 0 and below < shown and above > below
+	T.OpensUp = up
+	frame:ClearAllPoints()
+	if up then frame:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", t.x, t.y - 28)
+	else frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", t.x, t.y) end
+	if frame.bar and frame.flipped ~= up then
+		frame.flipped = up
+		local bar, scroll = frame.bar, frame.scroll
+		bar:ClearAllPoints(); scroll:ClearAllPoints()
+		if up then
+			bar:SetPoint("BOTTOMLEFT"); bar:SetPoint("BOTTOMRIGHT")
+			scroll:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+			scroll:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, 0)
+		else
+			bar:SetPoint("TOPLEFT"); bar:SetPoint("TOPRIGHT")
+			scroll:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, 0)
+			scroll:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+		end
+	end
 end
 
 -- Back to where it starts (the menu's Reset window position).
@@ -895,6 +925,8 @@ local function fit(bodyH)
 	frame.body:SetHeight(math.max(1, bodyH))
 	local shown = math.min(bodyH, T.MaxBody())
 	frame:SetHeight(28 + shown)
+	frame.shownH = shown
+	T.Place(shown)
 	local over = math.max(0, bodyH - shown)
 	if frame.scroll:GetVerticalScroll() > over then frame.scroll:SetVerticalScroll(over) end
 	frame.scroll:UpdateThumb()
@@ -907,21 +939,66 @@ function T.GuideCurrent()
 	if e then T.GuideMe(e) else BP.Print("No pick to guide to: Optimize first.") end
 end
 
--- In combat or inside a raid: the tracker as Settings says (show, fade, hide).
+-- Fading, as Settings says: out of combat (show, or fade until you point at
+-- it), in combat, and inside a raid (each show, fade, or hide). Faded, pointing at
+-- the tracker brings it back; the change eases over FADE_TIME seconds.
+T.FADE_TIME = 0.25
+T.FADE_ALPHA = 0.3
+local fader = CreateFrame("Frame")
+local target, since = 1, 0
+
+-- The faded look this moment calls for: "show", "fade" or "hide". Fighting,
+-- the combat choice; inside a raid between fights, the raid one; else the
+-- out-of-combat one.
+function T.FadeMode()
+	local s = BP.Settings()
+	local fighting = (UnitAffectingCombat and UnitAffectingCombat("player")) or T._inCombat
+	if fighting then return s.trackerCombat or "show" end
+	if IsInInstance then
+		local _, kind = IsInInstance()
+		if kind == "raid" then return s.trackerRaid or "show" end
+	end
+	return s.trackerIdle or "show"
+end
+
+local function hovered()
+	return frame and frame:IsShown() and frame.IsMouseOver and frame:IsMouseOver() or false
+end
+
+local function step(_, dt)
+	if not frame then fader:SetScript("OnUpdate", nil) return end
+	local fading = T.FadeMode() == "fade"
+	if fading then
+		since = since + dt
+		if since >= 0.15 then
+			since = 0
+			target = hovered() and 1 or (BP.Settings().trackerFadeAlpha or T.FADE_ALPHA)
+		end
+	end
+	local a = frame:GetAlpha()
+	if a ~= target then
+		local d = (T.FADE_TIME > 0) and dt / T.FADE_TIME or 1
+		a = (a < target) and math.min(target, a + d) or math.max(target, a - d)
+		frame:SetAlpha(a)
+	elseif not fading then
+		fader:SetScript("OnUpdate", nil) -- settled, and nothing to watch
+	end
+end
+
 function T.ApplyCombat()
 	if not frame then return end
-	local mode = BP.Settings().trackerCombat or "show"
-	local fighting = (UnitAffectingCombat and UnitAffectingCombat("player")) or T._inCombat
-	local raid = false
-	if IsInInstance then local _, kind = IsInInstance(); raid = kind == "raid" end
-	local quiet = (fighting or raid) and mode ~= "show"
-	frame:SetAlpha((quiet and mode == "fade") and 0.3 or 1)
-	if quiet and mode == "hide" then
+	local mode = T.FadeMode()
+	if mode == "hide" then
 		if frame:IsShown() then combatHidden = true; frame:Hide() end
 	elseif combatHidden then
 		combatHidden = false
 		if not save().hidden then frame:Show(); T.Refresh() end
 	end
+	target = (mode == "fade" and not hovered()) and (BP.Settings().trackerFadeAlpha or T.FADE_ALPHA) or 1
+	since = 0
+	if T.FADE_TIME <= 0 then frame:SetAlpha(target) end
+	if frame:GetAlpha() ~= target or mode == "fade" then fader:SetScript("OnUpdate", step)
+	else fader:SetScript("OnUpdate", nil) end
 end
 
 function T.Refresh()
@@ -952,6 +1029,8 @@ function T.Refresh()
 	if collapsed then
 		frame.scroll:Hide()
 		frame:SetHeight(28)
+		frame.shownH = 0
+		T.Place(0)
 		return
 	end
 	frame.scroll:Show()
@@ -1053,6 +1132,7 @@ function T.Show()
 	save().hidden = nil
 	frame:Show()
 	T.Refresh()
+	if T.FadeMode() ~= "hide" then T.ApplyCombat() end -- shown by you: fade, but don't hide again
 end
 function T.Hide()
 	save().hidden = true
@@ -1119,7 +1199,7 @@ for _, e in ipairs({ "ZONE_CHANGED_NEW_AREA", "BAG_UPDATE_DELAYED", "PLAYER_EQUI
 end
 ev:SetScript("OnEvent", later)
 
--- Combat and raids: fade or hide as Settings says, back after.
+-- Into and out of combat and raids: fade or hide as Settings says, back after.
 local cev = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do pcall(cev.RegisterEvent, cev, e) end
 cev:SetScript("OnEvent", function(_, event)

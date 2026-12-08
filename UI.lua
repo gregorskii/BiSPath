@@ -2655,35 +2655,49 @@ local function onOff(key)
 		function(v) if v then BP.Settings()[key] = nil else BP.Settings()[key] = false end end
 end
 
+local FADE_TIP = "Faded, the tracker comes back while the mouse is over it."
 local SETTINGS = {
-	{ head = "Tracker" },
+	{ head = "Tracker", sub = "The small window that walks you to your next pick." },
 	{ label = "Upgrades where you are", desc = "The tracker's \"In <zone>\" list: quests here whose reward is an upgrade; inside a dungeon, what drops there.",
 		choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("zoneUpgrades") } },
 	{ label = "Your other characters", desc = "Unbound upgrades your other characters (same realm and faction) hold for this one: mail them over.",
 		choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("altItems") }, after = function() if BP.Alts then BP.Alts.Clear() end end },
-	{ label = "In combat and raids", desc = "The tracker while you fight, and inside a raid.",
+	{ head = "Tracker fading", sub = "How the tracker gets out of your way. " .. FADE_TIP },
+	{ label = "Out of combat", desc = "Fade: faint until you point at it.",
+		choices = { { "show", "Show" }, { "fade", "Fade" } },
+		bind = { function() return BP.Settings().trackerIdle or "show" end, function(v) BP.Settings().trackerIdle = (v ~= "show") and v or nil end },
+		after = function() if BP.Tracker and BP.Tracker.ApplyCombat then BP.Tracker.ApplyCombat() end end },
+	{ label = "In combat", desc = "While you fight, anywhere. Hide: gone until the fight ends; your time still counts.",
 		choices = { { "show", "Show" }, { "fade", "Fade" }, { "hide", "Hide" } },
 		bind = { function() return BP.Settings().trackerCombat or "show" end, function(v) BP.Settings().trackerCombat = (v ~= "show") and v or nil end },
 		after = function() if BP.Tracker and BP.Tracker.ApplyCombat then BP.Tracker.ApplyCombat() end end },
-	{ head = "Discovery" },
+	{ label = "In raids", desc = "Inside a raid between pulls, where the tracker lists what drops there. In a fight, In combat decides.",
+		choices = { { "show", "Show" }, { "fade", "Fade" }, { "hide", "Hide" } },
+		bind = { function() return BP.Settings().trackerRaid or "show" end, function(v) BP.Settings().trackerRaid = (v ~= "show") and v or nil end },
+		after = function() if BP.Tracker and BP.Tracker.ApplyCombat then BP.Tracker.ApplyCombat() end end },
+	{ label = "Faded to", desc = "How much of the tracker shows while faded.",
+		choices = { { 0.15, "15%" }, { 0.3, "30%" }, { 0.5, "50%" } }, default = 0.3,
+		bind = { function() return BP.Settings().trackerFadeAlpha or 0.3 end, function(v) BP.Settings().trackerFadeAlpha = (v ~= 0.3) and v or nil end },
+		after = function() if BP.Tracker and BP.Tracker.ApplyCombat then BP.Tracker.ApplyCombat() end end },
+	{ head = "Discovery", sub = "How much the plan gives away before you find it." },
 	{ label = "How much to show", desc = "Full: the item, the quest, the boss. Hints: only that an upgrade waits, and for which slot; you find it. On the tracker and in chat.",
 		choices = { { "full", "Full" }, { "hints", "Hints" } },
 		bind = { function() return BP.Settings().discoverHints == "hints" and "hints" or "full" end, function(v) BP.Settings().discoverHints = v end } },
-	{ head = "Tooltips and rolls" },
+	{ head = "Tooltips and rolls", sub = "Notes BiS Path adds to the game's own windows." },
 	{ label = "Quest givers", desc = "A quest giver's tooltip names the upgrade it starts.", choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("giverTips") } },
 	{ label = "Loot rolls", desc = "A line over a Need/Greed roll: one of your picks, or how much of an upgrade it is.", choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("rollTips") } },
 	{ label = "Don't sell", desc = "Picks and their reagents say so on their tooltips; a vendor names any you carry, and selling one offers the buyback.",
 		choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("keepWarn") } },
 	{ label = "Auction House", desc = "A window beside the Auction House: Find upgrades lists what's for sale now that is an upgrade for you, by upgrade, price or upgrade per gold.",
 		choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("ahPanel") } },
-	{ head = "Chat" },
+	{ head = "Chat", sub = "What BiS Path says in your chat window." },
 	{ label = "Notes in chat", desc = "All: zones, dungeons, new levels, picks you got, your other characters. Important: only a changed plan, a last chance, reagents ready and don't sell. Off: only what you ask for.",
 		choices = { { "all", "All" }, { "important", "Important" }, { "off", "Off" } },
 		bind = { function() return BP.ChatLevel() end, function(v) local st = BP.Settings(); st.chatLevel = (v ~= "all") and v or nil; st.discoverChat = nil end } },
-	{ head = "Your pace" },
+	{ head = "Your pace", sub = "Time estimates learn from how long your picks take." },
 	{ label = "Timed picks", desc = "Estimates follow how long your picks really took. Forget them to go back to Polestar's.",
 		button = { "Forget my pace", function() BP.ForgetPace() end } },
-	{ head = "Window and data" },
+	{ head = "Window and data", sub = "Positions, caches and starting over." },
 	{ label = "Key bindings", desc = "Open BiS Path, show the tracker, Guide me: Game Menu, Key Bindings, BiS Path." },
 	{ label = "Window", desc = "Put the window and the tracker back where they start.", button = { "Reset position", function() BP.ResetUI() end } },
 	{ label = "Caches", desc = "Read the items, quests and sources again on the next Optimize.", button = { "Clear caches", function() BP.ClearCache(); BP.Print("Caches cleared.") end } },
@@ -2691,43 +2705,56 @@ local SETTINGS = {
 }
 BP.SETTINGS = SETTINGS -- for tests
 
+-- Each section is a card: a title and a line saying what it covers, then its
+-- rows, split by hairlines. A row: the setting and what it does on the left,
+-- its choice (joined pills) or button on the right. Built once; laid out again
+-- whenever the page's width changes, since wrapped text sets every height.
+local CARD_PAD, ROW_PAD, CARD_GAP = 16, 12, 12
+
 function buildSettings(page)
 	page.scroll = scrollArea(page)
 	page.scroll:SetPoint("TOPLEFT", PAD, -PAD)
 	page.scroll:SetPoint("BOTTOMRIGHT", -PAD, PAD)
 	local body = page.scroll.child
-	local syncs = {}
-	local y = 0
+	local syncs, cards = {}, {}
+	local card
+
 	for _, def in ipairs(SETTINGS) do
 		if def.head then
-			if y > 0 then y = y + 14 end
-			local h = caption(body, def.head)
-			h:SetPoint("TOPLEFT", 4, -y)
-			local line = tex(body, "ARTWORK", "text", 0.08)
-			line:SetHeight(1)
-			line:SetPoint("TOPLEFT", 4, -y - 16); line:SetPoint("RIGHT", body, "RIGHT", -4, 0)
-			y = y + 24
-		else
-			local label = text(body, "label", "text")
-			label:SetPoint("TOPLEFT", 4, -y)
-			label:SetText(def.label)
-			local desc = text(body, "small", "textMuted")
-			desc:SetWordWrap(true)
-			desc:SetPoint("TOPLEFT", 4, -y - 18)
-			desc:SetPoint("RIGHT", body, "RIGHT", -250, 0)
-			desc:SetText(def.desc or "")
-			local prev
+			card = CreateFrame("Frame", nil, body)
+			card.rows = {}
+			local bg = tex(card, "BACKGROUND", "panel")
+			bg:SetAllPoints()
+			BP.Border(card, 1, 1, 1, 0.08)
+			card.stripe = tex(card, "ARTWORK", "accent", 0.9)
+			card.stripe:SetSize(3, 14)
+			card.stripe:SetPoint("TOPLEFT", CARD_PAD - 8, -CARD_PAD)
+			card.head = text(card, "heading", "text")
+			card.head:SetPoint("TOPLEFT", CARD_PAD, -CARD_PAD)
+			card.head:SetText(def.head)
+			if def.sub then
+				card.sub = text(card, "small", "textMuted")
+				card.sub:SetWordWrap(true)
+				card.sub:SetText(def.sub)
+			end
+			cards[#cards + 1] = card
+		elseif card then
+			local row = { ctrlW = 0 }
+			if #card.rows > 0 then row.line = tex(card, "ARTWORK", "text", 0.07); row.line:SetHeight(1) end
 			if def.choices then
-				local pills = {}
+				local pills, prev = {}, nil
 				for i = #def.choices, 1, -1 do
 					local c = def.choices[i]
-					local b = pill(body, c[2], function()
+					local b = pill(card, c[2], function()
 						def.bind[2](c[1])
 						if def.after then def.after() end
 						if BP.Tracker and BP.Tracker.Refresh then pcall(BP.Tracker.Refresh) end
 						for _, f in ipairs(syncs) do f() end
 					end)
-					if prev then b:SetPoint("RIGHT", prev, "LEFT", -6, 0) else b:SetPoint("TOPRIGHT", body, "TOPRIGHT", -8, -y) end
+					b:SetWidth(math.max(52, b:GetWidth()))
+					-- Joined: each pill overlaps its neighbour's hairline.
+					if prev then b:SetPoint("RIGHT", prev, "LEFT", 1, 0) else row.ctrl = b end
+					row.ctrlW = row.ctrlW + b:GetWidth() - 1
 					pills[c[1]] = b
 					prev = b
 				end
@@ -2736,15 +2763,65 @@ function buildSettings(page)
 					for val, b in pairs(pills) do b:SetOn(val == v) end
 				end
 			elseif def.button then
-				local b = pill(body, def.button[1], def.button[2])
-				b:SetPoint("TOPRIGHT", body, "TOPRIGHT", -8, -y)
-				if def.danger then b.label:SetTextColor(BP.Color("danger")) end
+				row.ctrl = pill(card, def.button[1], def.button[2])
+				if def.danger then row.ctrl.label:SetTextColor(BP.Color("danger")) end
+				row.ctrlW = row.ctrl:GetWidth()
 			end
-			y = y + 18 + math.max(14, desc:GetStringHeight()) + 14
+			row.label = text(card, "label", "text")
+			row.label:SetText(def.label)
+			row.desc = text(card, "small", "textMuted")
+			row.desc:SetWordWrap(true)
+			row.desc:SetText(def.desc or "")
+			card.rows[#card.rows + 1] = row
 		end
 	end
-	body:SetHeight(y)
-	page.sync = function() for _, f in ipairs(syncs) do f() end; page.scroll:UpdateThumb() end
+
+	local lastW
+	local function layout()
+		local w = math.floor(body:GetWidth() or 0)
+		if w < 100 or w == lastW then return end
+		lastW = w
+		local cardW = w - 10 -- room for the scroll thumb
+		local inner = cardW - 2 * CARD_PAD
+		local y = 0
+		for _, c in ipairs(cards) do
+			c:ClearAllPoints()
+			c:SetPoint("TOPLEFT", body, "TOPLEFT", 0, -y)
+			c:SetWidth(cardW)
+			local cy = CARD_PAD + 18
+			if c.sub then
+				c.sub:ClearAllPoints()
+				c.sub:SetPoint("TOPLEFT", CARD_PAD, -cy)
+				c.sub:SetWidth(inner)
+				cy = cy + math.max(14, c.sub:GetStringHeight())
+			end
+			cy = cy + ROW_PAD + 4
+			for i, r in ipairs(c.rows) do
+				if r.line then
+					r.line:ClearAllPoints()
+					r.line:SetPoint("TOPLEFT", CARD_PAD, -cy)
+					r.line:SetWidth(inner)
+					cy = cy + ROW_PAD
+				end
+				if r.ctrl then r.ctrl:ClearAllPoints(); r.ctrl:SetPoint("TOPRIGHT", c, "TOPRIGHT", -CARD_PAD, -cy) end
+				r.label:ClearAllPoints()
+				r.label:SetPoint("TOPLEFT", CARD_PAD, -cy)
+				r.desc:ClearAllPoints()
+				r.desc:SetPoint("TOPLEFT", CARD_PAD, -cy - 18)
+				r.desc:SetWidth(math.max(120, inner - r.ctrlW - 24))
+				cy = cy + math.max(24, 18 + math.max(14, r.desc:GetStringHeight()))
+				if i < #c.rows then cy = cy + ROW_PAD end
+			end
+			cy = cy + CARD_PAD
+			c:SetHeight(cy)
+			y = y + cy + CARD_GAP
+		end
+		body:SetHeight(math.max(1, y - CARD_GAP))
+		page.scroll:UpdateThumb()
+	end
+	if body.HookScript then body:HookScript("OnSizeChanged", function() layout() end) end
+	page.layout = function() lastW = nil; layout() end
+	page.sync = function() for _, f in ipairs(syncs) do f() end; page.layout() end
 	page.sync()
 end
 

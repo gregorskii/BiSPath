@@ -958,10 +958,11 @@ do
 				def.bind[2](c[1])
 				assert(def.bind[1]() == c[1], def.label .. ": " .. tostring(c[1]))
 			end
-			def.bind[2](def.choices[1][1]) -- back to the first (the default)
+			def.bind[2](def.default or def.choices[1][1]) -- back to the default
 		end
 	end
 	assert(S.zoneUpgrades == nil and S.chatLevel == nil and S.trackerCombat == nil, "defaults are stored as nothing")
+	assert(S.trackerIdle == nil and S.trackerRaid == nil and S.trackerFadeAlpha == nil, "fade defaults are stored as nothing")
 	BP.Toggle("plan")
 end
 print("settings ok")
@@ -1011,6 +1012,7 @@ print("tracker fold ok")
 
 -- In combat: fade or hide as Settings says, back after; time still counts.
 do
+	BP.Tracker.FADE_TIME = 0 -- no easing: the alpha lands at once
 	BP.Tracker.Show()
 	S.trackerCombat = "fade"; BP.Tracker._inCombat = true; BP.Tracker.ApplyCombat()
 	assert(BiSPathTracker:GetAlpha() < 1 and BiSPathTracker:IsShown(), "faded")
@@ -1019,8 +1021,55 @@ do
 	BP.Tracker._inCombat = false; BP.Tracker.ApplyCombat()
 	assert(BiSPathTracker:IsShown() and BiSPathTracker:GetAlpha() == 1, "back after the fight")
 	S.trackerCombat = nil
+
+	-- Out of combat: faded until the mouse is over it, to the chosen strength.
+	S.trackerIdle = "fade"; S.trackerFadeAlpha = 0.15; BP.Tracker.ApplyCombat()
+	assert(BiSPathTracker:GetAlpha() == 0.15, "faded out of combat: " .. BiSPathTracker:GetAlpha())
+	BiSPathTracker.IsMouseOver = function() return true end
+	BP.Tracker.ApplyCombat()
+	assert(BiSPathTracker:GetAlpha() == 1, "pointing at it brings it back")
+	BiSPathTracker.IsMouseOver = nil
+	-- In combat the combat choice rules: Show there means shown.
+	BP.Tracker._inCombat = true; BP.Tracker.ApplyCombat()
+	assert(BiSPathTracker:GetAlpha() == 1, "combat Show overrides the idle fade")
+	BP.Tracker._inCombat = false
+	-- Inside a raid: the raid choice between pulls, the combat one in a fight.
+	local oldInst = IsInInstance
+	IsInInstance = function() return true, "raid" end
+	S.trackerRaid = "show"; S.trackerCombat = "hide"; BP.Tracker.ApplyCombat()
+	assert(BiSPathTracker:IsShown() and BiSPathTracker:GetAlpha() == 1, "raid Show between pulls, though combat hides")
+	BP.Tracker._inCombat = true; BP.Tracker.ApplyCombat()
+	assert(not BiSPathTracker:IsShown(), "a fight in the raid: combat's Hide")
+	BP.Tracker._inCombat = false; S.trackerRaid = "fade"; BP.Tracker.ApplyCombat()
+	assert(BiSPathTracker:IsShown() and BiSPathTracker:GetAlpha() == 0.15, "raid Fade between pulls")
+	IsInInstance = oldInst; S.trackerRaid = nil; S.trackerCombat = nil
+	-- Easing: the alpha moves over time, then the fader stops when nothing needs watching.
+	BP.Tracker.FADE_TIME = 0.25
+	S.trackerIdle = nil; S.trackerFadeAlpha = nil
+	BiSPathTracker:SetAlpha(0.3); BP.Tracker.ApplyCombat()
+	assert(BiSPathTracker:GetAlpha() == 0.3, "eases, not a jump")
+	ENV.drive(BP)
+	assert(BiSPathTracker:GetAlpha() == 1, "eased back to full")
+	BP.Tracker.FADE_TIME = 0.25
 end
 print("combat ok")
+
+-- Near the bottom of the screen the tracker opens up; with room below, down.
+do
+	BP.Tracker.Show()
+	local t, oldH = BP.Account().tracker, UIParent.GetHeight
+	UIParent.GetHeight = function() return 1000 end
+	t.point, t.rel, t.x, t.y = "TOPLEFT", "BOTTOMLEFT", 100, 150
+	BP.Tracker.Place(300)
+	assert(BP.Tracker.OpensUp, "no room below: opens up")
+	t.y = 900; BP.Tracker.Place(300)
+	assert(not BP.Tracker.OpensUp, "room below: opens down")
+	t.y = 150; BP.Tracker.Place(0)
+	assert(not BP.Tracker.OpensUp, "folded: nothing to open")
+	UIParent.GetHeight = oldH
+	BP.Tracker.PinTop()
+end
+print("open up ok")
 
 -- First run: no plan, the tracker offers Optimize.
 do
