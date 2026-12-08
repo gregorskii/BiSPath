@@ -770,7 +770,7 @@ do
 	S.minUpgrade = 0
 	local oldInst, oldEach, oldCompat, oldPlan = P.Codex.Instance, P.Codex.Each, P.Compat, BP.LastPlan
 	local strat = { key = "strat", kind = "dungeon", name = "Stratholme", map = 329,
-		bosses = { { name = "Baron Rivendare", npc = 901, items = { 1004, 1009, 1003 } } } }
+		bosses = { { name = "Baron Rivendare", npc = 901, items = { 1004, 1009, 1003, 1005 } } } }
 	P.Codex.Instance = function(k) if k == "strat" then return strat end return oldInst(k) end
 	P.Codex.Each = function(kind, fn) if kind == "instance" then fn("mc"); fn("strat") return end return oldEach(kind, fn) end
 	P.Compat = setmetatable({ GetInstanceMapID = function() return 329 end }, { __index = oldCompat })
@@ -785,7 +785,28 @@ do
 	local said = catchChat(M.OnEnter)
 	assert(said:find("Stratholme: 2 upgrades drop here, 1 on your plan", 1, true), "a line on the way in: " .. said)
 	BP.Tracker.Show(); BP.Tracker.Refresh()
-	assert(BiSPathTracker.zoneHead:GetText():find("In Stratholme", 1, true), "the tracker's section is the dungeon's")
+	assert(BP.Tracker.Tab() == "here", "going in opens the Here tab")
+	assert(BiSPathTracker.tabButtons.here.label:GetText() == "Here: Stratholme", "the Here tab is the dungeon's")
+	-- Every drop for your spec, boss by boss: upgrades first, then the rest.
+	local loot = M.DungeonLoot()
+	assert(#loot == 1 and loot[1].name == "Baron Rivendare", "one boss")
+	local ids = {}
+	for _, it in ipairs(loot[1].items) do ids[#ids + 1] = it.item .. (it.up and "+" or "") end
+	assert(table.concat(ids, " ") == "1009+ 1004+ 1005", "plan pick, upgrade, then the ring that isn't one; no leather: " .. table.concat(ids, " "))
+	local notUp
+	for _, r in ipairs(BiSPathTracker.zrows) do if r:IsShown() and r.up and r.up.notUp then notUp = r end end
+	assert(notUp and notUp.up.item == 1005 and notUp.gain:GetText() == "no gain", "listed, marked no gain")
+	assert(BiSPathTracker.bossHeads[1].label:GetText() == "Baron Rivendare", "under its boss")
+	assert(BiSPathTracker.bossHeads[1].count:GetText() == "2 upgrades", "its upgrades counted")
+	M.MarkKilled("Baron Rivendare")
+	assert(M.DungeonLoot()[1].killed and BiSPathTracker.bossHeads[1].count:GetText() == "down", "a boss down says so")
+	-- Out again: back to Plan (it was opened for you); kills kept for the run back.
+	P.Compat = setmetatable({ GetInstanceMapID = function() return nil end }, { __index = oldCompat })
+	M.OnEnter()
+	assert(BP.Tracker.Tab() == "plan", "out again: the Plan tab")
+	assert(M.Killed("Baron Rivendare"), "a death's run back keeps the kills")
+	BP.Tracker.SetTab("here"); BP.Tracker.SetTab("plan")
+	M.ForgetKills()
 	P.Codex.Instance, P.Codex.Each, P.Compat, BP.LastPlan = oldInst, oldEach, oldCompat, oldPlan
 	M.ClearDungeon()
 end
@@ -988,7 +1009,7 @@ do
 	S.minUpgrade = 0
 	local keepPlan = BP.LastPlan
 	BP.LastPlan = nil -- the zone list shows with no plan too (and none of its items is a pick)
-	BP.Zone.Clear(); BP.Tracker.Refresh()
+	BP.Zone.Clear(); BP.Tracker.SetTab("here")
 	local zr = BiSPathTracker.zrows and BiSPathTracker.zrows[1]
 	assert(zr and zr:IsShown(), "the zone's upgrade row")
 	zr._scripts.OnClick(zr)
@@ -996,16 +1017,15 @@ do
 	assert(BP.Tracker.ZoneGuide(zr.up), "Guide in new tab: Polestar's guide for the item, in a tab of its own")
 	zr._scripts.OnClick(zr)
 	assert(t.zopen == nil, "clicked again: closed")
-	t.fold = { zone = true }; BP.Tracker.Refresh()
-	assert(not (zr and zr:IsShown()), "the zone folded: no rows")
-	t.fold = nil
+	BP.Tracker.SetTab("plan")
+	assert(not zr:IsShown(), "Plan tab: no zone rows")
 	P.Codex.Quest, P.Codex.Npc, P.QuestDB, C_Map.GetBestMapForUnit = oldQ, oldN, oldDB, oldMap
 	BP.LastPlan = keepPlan
 	BP.Zone.Clear()
 	-- Every pick listed: taller than it may grow, so it scrolls.
 	t.allNext = true; BP.Tracker.ListMax = 1
 	BP.Tracker.Refresh()
-	assert(BiSPathTracker._h <= 28 + BP.Tracker.MaxBody(), "no taller than its limit: " .. tostring(BiSPathTracker._h))
+	assert(BiSPathTracker._h <= 28 + BP.Tracker.TabsHeight() + BP.Tracker.MaxBody(), "no taller than its limit: " .. tostring(BiSPathTracker._h))
 	t.allNext = nil; BP.Tracker.ListMax = nil
 end
 print("tracker fold ok")
@@ -1070,6 +1090,25 @@ do
 	BP.Tracker.PinTop()
 end
 print("open up ok")
+
+-- Secret values (the client hides some answers from add-ons): never tested.
+do
+	local SECRET = setmetatable({}, { __name = "secret" })
+	local oldIs, oldAfk, oldCombat = issecretvalue, UnitIsAFK, UnitAffectingCombat
+	issecretvalue = function(v) return v == SECRET end
+	UnitIsAFK = function() return SECRET end
+	UnitAffectingCombat = function() return SECRET end
+	assert(BP.Known(SECRET) == nil and BP.Known(5) == 5 and BP.Known(false) == false, "Known passes plain values only")
+	local e = BP.Tracker.Current()
+	if e then
+		local before = BP.PaceSpent(e.pick.id)
+		BP.PaceTick(e, 5)
+		assert(BP.PaceSpent(e.pick.id) == before + 5, "a secret AFK flag reads as not AFK")
+	end
+	assert(BP.Tracker.FadeMode() == (S.trackerIdle or "show"), "a secret combat flag reads as not fighting")
+	issecretvalue, UnitIsAFK, UnitAffectingCombat = oldIs, oldAfk, oldCombat
+end
+print("secrets ok")
 
 -- First run: no plan, the tracker offers Optimize.
 do

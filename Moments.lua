@@ -142,15 +142,98 @@ function M.DungeonUpgrades(inst)
 	dcache.key, dcache.list = key, out
 	return out
 end
-function M.ClearDungeon() dcache = {} end
+function M.ClearDungeon() dcache = {}; M.lootCache = nil end
+
+-- Every drop in inst for your spec, boss by boss: { { name, npc, killed,
+-- items = { { item, slot, chance, atLevel, up } } } }. An item is for you
+-- when your class can wear it and Forever Leveling BiS gives it a score for
+-- your spec; `up` is its upgrade (M.Judge's answer, as DungeonUpgrades has
+-- it, planned or not) or nil: not an upgrade. Upgrades first in each boss,
+-- then the rest by score. A pick the Codex places here without a boss: under
+-- "Elsewhere in here".
+function M.DungeonLoot(inst)
+	inst = inst or M.Instance()
+	if not inst then return {} end
+	local IDB = Polestar and Polestar.ItemDB
+	local _, classFile = UnitClass("player")
+	local lv = level()
+	local ups = {}
+	for _, r in ipairs(M.DungeonUpgrades(inst)) do ups[r.item] = r end
+	local key = tostring(inst.key) .. ":" .. lv .. ":" .. tostring(dcache.key)
+	if M.lootCache and M.lootCache.key == key then
+		for _, b in ipairs(M.lootCache.list) do b.killed = M.Killed(b.name) end
+		return M.lootCache.list
+	end
+	local out, seen = {}, {}
+	local function entry(id, chance)
+		local it = IDB and IDB.Get and IDB.Get(id)
+		local group = it and BP.INV_GROUP[it.inv]
+		if not group then return nil end
+		local req = it.req or 0
+		if not BP.Usable(it, classFile, math.max(lv, req)) then return nil end
+		local score = ups[id] and 1e9 or BP.SpecScore(id)
+		if not score then return nil end
+		return { item = id, slot = LABEL[group] or group, chance = chance, atLevel = req > lv and req or nil, up = ups[id], score = score }
+	end
+	local function sorted(items)
+		table.sort(items, function(a, b)
+			if (a.up ~= nil) ~= (b.up ~= nil) then return a.up ~= nil end
+			if a.up and b.up then
+				if (a.up.planned or false) ~= (b.up.planned or false) then return a.up.planned or false end
+				return (a.up.pct or 1e9) > (b.up.pct or 1e9)
+			end
+			if a.score ~= b.score then return a.score > b.score end
+			return a.item < b.item
+		end)
+		return items
+	end
+	for _, boss in ipairs(inst.bosses or {}) do
+		local items = {}
+		for _, id in ipairs(boss.items or {}) do
+			if not seen[id] then
+				seen[id] = true
+				local e = entry(id, chanceOf(id, boss.npc))
+				if e then items[#items + 1] = e end
+			end
+		end
+		out[#out + 1] = { name = boss.name, npc = boss.npc, items = sorted(items), killed = M.Killed(boss.name) }
+	end
+	local rest = {}
+	for id, r in pairs(ups) do
+		if not seen[id] then rest[#rest + 1] = { item = id, slot = r.slot, chance = r.chance, up = r, score = 1e9 } end
+	end
+	if #rest > 0 then out[#out + 1] = { name = "Elsewhere in here", items = sorted(rest) } end
+	M.lootCache = { key = key, list = out }
+	return out
+end
+
+-- Bosses killed in this visit, by name (the game's encounter events). Kept
+-- through a death's run back; another dungeon starts over.
+local killed = {}
+function M.Killed(name)
+	return name and killed[string.lower(name)] or false
+end
+function M.MarkKilled(name)
+	name = BP.Known(name)
+	if type(name) ~= "string" then return end
+	killed[string.lower(name)] = true
+	if BP.Tracker and BP.Tracker.Refresh then BP.Tracker.Refresh() end
+end
+function M.ForgetKills() killed = {} end
 
 -- On the way in: one line in chat.
 local lastInstance
 local function onEnter()
 	local inst = M.Instance()
-	if not inst then lastInstance = nil; return end
+	if not inst then
+		lastInstance = nil -- kills stay: a death's run back comes in again
+		if BP.Tracker and BP.Tracker.LeftInstance then BP.Tracker.LeftInstance() end
+		return
+	end
 	if inst.key == lastInstance then return end
 	lastInstance = inst.key
+	if M.killsIn ~= inst.key then M.ForgetKills(); M.killsIn = inst.key end
+	if BP.Tracker and BP.Tracker.EnteredInstance then BP.Tracker.EnteredInstance() end
 	if BP.Tracker and BP.Tracker.Refresh then BP.Tracker.Refresh() end
 	if BP.ChatLevel() ~= "all" then return end
 	local ups = M.DungeonUpgrades(inst)
@@ -575,3 +658,12 @@ BP.On("LOADED", function()
 		add(tooltip, "|cffe6ba66BiS Path|r " .. left, right, 1, 1, 1, r, g, b)
 	end)
 end)
+
+-- A boss down: ENCOUNTER_END (success) or BOSS_KILL name it.
+do
+	local kev = CreateFrame("Frame")
+	for _, e in ipairs({ "ENCOUNTER_END", "BOSS_KILL" }) do pcall(kev.RegisterEvent, kev, e) end
+	kev:SetScript("OnEvent", function(_, event, _, name, _, _, success)
+		if event == "BOSS_KILL" or BP.Known(success) == 1 then M.MarkKilled(name) end
+	end)
+end

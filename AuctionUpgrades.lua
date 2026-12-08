@@ -22,7 +22,8 @@ BP.AH = AH
 local K
 local frame
 local LEVELS_AHEAD = 5
-local ROW_H, ROWS, WIDTH = 22, 14, 500
+local ROW_H, ROWS, WIDTH = 40, 9, 560
+local TOP = 222 -- the results start under the search bar, the filter card and the status
 local NO_ANSWER = 10 -- seconds without an answer before a search moves on
 
 local state = {
@@ -530,10 +531,69 @@ local function place()
 	frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -40, -120)
 end
 
+-- Polestar's controls, drawn here: a filter segment (Small label; the chosen
+-- one on the control ground in text), a dropdown (the control ground, the
+-- value in Label, a chevron at the right), the hover wash.
+local function wash(t, name)
+	local Th = Polestar and Polestar.Theme
+	if Th and Th.Wash then
+		local ok, r, g, b, a = pcall(Th.Wash, name)
+		if ok and r then t:SetColorTexture(r, g, b, a or 1) return t end
+	end
+	t:SetColorTexture(1, 1, 1, name == "hover" and 0.07 or 0.1)
+	return t
+end
+local function segment(parent, label, onClick)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetHeight(24)
+	b.bg = K.tex(b, "BACKGROUND", "panelAlt")
+	b.bg:SetAllPoints()
+	b.hl = wash(b:CreateTexture(nil, "HIGHLIGHT"), "hover")
+	b.hl:SetAllPoints()
+	b.label = K.text(b, "small", "textMuted", "CENTER")
+	b.label:SetPoint("CENTER")
+	b.label:SetText(label)
+	b:SetWidth(b.label:GetStringWidth() + 20)
+	function b:SetOn(on)
+		self.on = on
+		self.bg:SetShown(on and true or false)
+		self.label:SetTextColor(BP.Color(on and "text" or "textMuted"))
+	end
+	b:SetScript("OnClick", onClick)
+	b:SetScript("OnEnter", function(self)
+		if not self.tooltip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP"); self.tooltip(GameTooltip); GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	b:SetOn(false)
+	return b
+end
+local function dropdown(parent, width, onClick)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(width, 26)
+	local bg = K.tex(b, "BACKGROUND", "panelAlt")
+	bg:SetAllPoints()
+	BP.Border(b, 1, 1, 1, 0.1)
+	b.hl = wash(b:CreateTexture(nil, "HIGHLIGHT"), "hover")
+	b.hl:SetAllPoints()
+	b.label = K.text(b, "label", "text")
+	b.label:SetPoint("LEFT", 10, 0)
+	b.label:SetPoint("RIGHT", -24, 0)
+	b.chev = b:CreateTexture(nil, "ARTWORK")
+	b.chev:SetSize(12, 12)
+	b.chev:SetPoint("RIGHT", -8, 0)
+	b.chev:SetTexture(K.MEDIA .. "chevron-down")
+	b.chev:SetVertexColor(BP.Color("textDim"))
+	-- On: a filter is set (the value in text); off: "Any ..." in textDim.
+	function b:SetOn(on) self.on = on; self.label:SetTextColor(BP.Color(on and "text" or "textDim")) end
+	b:SetScript("OnClick", onClick)
+	return b
+end
+
 local function build()
 	K = BP.UIKit
 	frame = CreateFrame("Frame", "BiSPathAuction", UIParent)
-	frame:SetSize(WIDTH, 144 + ROWS * ROW_H)
+	frame:SetSize(WIDTH, TOP + 20 + ROWS * ROW_H + 8)
 	frame:SetFrameStrata("HIGH")
 	frame:SetClampedToScreen(true)
 	frame:SetMovable(true)
@@ -544,9 +604,18 @@ local function build()
 	BP.Border(frame, 1, 1, 1, 0.12)
 
 	local bar = CreateFrame("Button", nil, frame)
-	bar:SetPoint("TOPLEFT"); bar:SetPoint("TOPRIGHT"); bar:SetHeight(28)
-	local barBg = K.tex(bar, "BACKGROUND", "sidebar")
-	barBg:SetAllPoints()
+	bar:SetPoint("TOPLEFT"); bar:SetPoint("TOPRIGHT"); bar:SetHeight(34)
+	-- The starlit band behind the title (Polestar's, else a plain ground).
+	local Th = Polestar and Polestar.Theme
+	local okB, sky = false, nil
+	if Th and Th.Band then okB, sky = pcall(Th.Band, frame, "BACKGROUND", 1) end
+	if okB and sky then
+		sky:SetPoint("TOPLEFT"); sky:SetPoint("TOPRIGHT"); sky:SetHeight(74)
+		if Th.BandCoords then pcall(function() sky:SetTexCoord(Th.BandCoords(WIDTH, 74)) end) end
+	else
+		local barBg = K.tex(bar, "BACKGROUND", "sidebar")
+		barBg:SetAllPoints()
+	end
 	bar:RegisterForDrag("LeftButton")
 	bar:SetScript("OnDragStart", function() frame:StartMoving() end)
 	bar:SetScript("OnDragStop", function()
@@ -556,17 +625,29 @@ local function build()
 		s.point, s.rel, s.x, s.y = p, rel, x, y
 	end)
 	local title = K.text(bar, "label", "text")
-	title:SetPoint("LEFT", 10, 0)
-	title:SetText("BiS Path: upgrades on the Auction House")
-	local close = K.pill(bar, "×", function() frame:Hide() end, 22)
-	close:SetHeight(20)
-	close:SetPoint("RIGHT", -4, 0)
+	BP.Font(title, "title")
+	title:SetPoint("LEFT", 16, 0)
+	title:SetText("Auction House upgrades")
+	local sub = K.text(bar, "small", "textMuted")
+	sub:SetPoint("LEFT", title, "RIGHT", 8, 0)
+	sub:SetText("BiS Path")
+	local close = CreateFrame("Button", nil, bar)
+	close:SetSize(24, 24)
+	close:SetPoint("RIGHT", -8, 0)
+	close.icon = close:CreateTexture(nil, "ARTWORK")
+	close.icon:SetSize(12, 12); close.icon:SetPoint("CENTER")
+	close.icon:SetTexture(K.MEDIA .. "close")
+	close.icon:SetVertexColor(BP.Color("textDim"))
+	close:SetScript("OnEnter", function(self) self.icon:SetVertexColor(BP.Color("text")) end)
+	close:SetScript("OnLeave", function(self) self.icon:SetVertexColor(BP.Color("textDim")) end)
+	close:SetScript("OnClick", function() frame:Hide() end)
 
-	frame.scan = K.primary(frame, "Find upgrades", function() AH.Scan() end, 120)
-	frame.scan:SetHeight(22)
-	frame.scan:SetPoint("TOPLEFT", 10, -36)
-	frame.ahead = K.pill(frame, "", function() AH.ToggleAhead() end, 130)
-	frame.ahead:SetHeight(22)
+	frame.scan = K.primary(frame, "Find upgrades", function() AH.Scan() end, 124)
+	frame.scan:SetHeight(28)
+	frame.scan:SetPoint("TOPLEFT", 16, -42)
+	frame.ahead = segment(frame, "", function() AH.ToggleAhead() end)
+	frame.ahead:SetHeight(28)
+	BP.Border(frame.ahead, 1, 1, 1, 0.1)
 	frame.ahead:SetPoint("LEFT", frame.scan, "RIGHT", 6, 0)
 	frame.ahead.tooltip = function(tt)
 		tt:AddLine("Next levels")
@@ -575,18 +656,24 @@ local function build()
 
 	-- Words in the name or slot.
 	local box = CreateFrame("EditBox", nil, frame)
-	box:SetHeight(22)
+	box:SetHeight(28)
 	box:SetPoint("LEFT", frame.ahead, "RIGHT", 8, 0)
-	box:SetPoint("RIGHT", frame, "RIGHT", -10, 0)
+	box:SetPoint("RIGHT", frame, "RIGHT", -16, 0)
 	box:SetAutoFocus(false)
 	box:SetFontObject(GameFontHighlightSmall)
-	box:SetTextInsets(8, 8, 0, 0)
+	box:SetTextInsets(28, 8, 0, 0)
 	box:SetMaxLetters(40)
-	local boxBg = K.tex(box, "BACKGROUND", "panel")
+	-- A search well: shade at 35%, a hairline, the search glyph.
+	local boxBg = box:CreateTexture(nil, "BACKGROUND")
+	boxBg:SetColorTexture(0, 0, 0.02, 0.35)
 	boxBg:SetAllPoints()
-	BP.Border(box, 1, 1, 1, 0.18)
-	box.hint = K.text(box, "small", "textMuted")
-	box.hint:SetPoint("LEFT", 8, 0)
+	BP.Border(box, 1, 1, 1, 0.1)
+	box.glyph = box:CreateTexture(nil, "ARTWORK")
+	box.glyph:SetSize(13, 13); box.glyph:SetPoint("LEFT", 9, 0)
+	box.glyph:SetTexture(K.MEDIA .. "search")
+	box.glyph:SetVertexColor(BP.Color("textMuted"))
+	box.hint = K.text(box, "label", "textMuted")
+	box.hint:SetPoint("LEFT", 28, 0)
 	box.hint:SetText("Search names or slots")
 	box:SetScript("OnTextChanged", function(self)
 		local t = (self:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -598,60 +685,88 @@ local function build()
 	box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
 	frame.search = box
 
-	-- What kind of gear (Armor, Weapons, Jewelry), one slot, a stat.
-	frame.kinds = {}
-	local x = 10
-	for i, k in ipairs(AH.KINDS) do
-		local b = K.pill(frame, k[2], function()
-			state.kind, state.slot = k[1], nil
-			if frame.menu then frame.menu:Hide() end
-			AH.Rebuild()
-		end, 64)
-		b:SetHeight(20)
-		b:SetPoint("TOPLEFT", x, -64)
-		b.key = k[1]
-		frame.kinds[i] = b
-		x = x + 68
+	-- The filters, in a card of labelled rows: what to show, what it must
+	-- have, the order. Choices of one are joined; menus have a chevron.
+	local card = CreateFrame("Frame", nil, frame)
+	card:SetPoint("TOPLEFT", 16, -82)
+	card:SetPoint("RIGHT", frame, "RIGHT", -16, 0)
+	card:SetHeight(108)
+	local cardBg = K.tex(card, "BACKGROUND", "panel")
+	cardBg:SetAllPoints()
+	BP.Border(card, 1, 1, 1, 0.08)
+	frame.card = card
+	-- Rows of 36px split by hairlines: the label (Body, textDim) at 16,
+	-- the controls on one column after it.
+	local LABEL_W, ROW1, ROW2, ROW3 = 76, -5, -41, -77
+	local function label(textStr, y)
+		local fs = K.text(card, "body", "textDim")
+		fs:SetPoint("LEFT", card, "TOPLEFT", 16, y - 13)
+		fs:SetText(textStr)
 	end
-	frame.slotPill = K.pill(frame, "Slot", function() AH.SlotMenu() end, 100)
-	frame.slotPill:SetHeight(20)
-	frame.slotPill:SetPoint("TOPLEFT", x, -64)
-	frame.statPill = K.pill(frame, "Any stat", function() AH.StatMenu() end, 104)
-	frame.statPill:SetHeight(20)
-	frame.statPill:SetPoint("TOPLEFT", x + 104, -64)
+	for _, ly in ipairs({ -36, -72 }) do
+		local line = wash(card:CreateTexture(nil, "ARTWORK"), "divider")
+		line:SetHeight(1)
+		line:SetPoint("TOPLEFT", 1, ly); line:SetPoint("TOPRIGHT", -1, ly)
+	end
+	-- Joined choices: each pill overlaps its neighbour's hairline.
+	local function segments(list, y, onPick)
+		local out, x = {}, LABEL_W
+		for i, it in ipairs(list) do
+			local b = segment(card, it[2], function() onPick(it[1]) end)
+			b:SetPoint("TOPLEFT", x, y - 1)
+			b.key = it[1]
+			out[i] = b
+			x = x + b:GetWidth() + 2
+		end
+		return out, x
+	end
+	local function menuPill(width) return dropdown(card, width) end
 
-	-- Order, a price cap, the least upgrade.
-	frame.sorts = {}
-	x = 10
-	for i, so in ipairs(SORTS) do
-		local b = K.pill(frame, so[2], function()
-			state.sort = so[1]; db().sort = so[1]
-			sortResults(); AH.Refresh()
-		end, 66)
-		b:SetHeight(20)
-		b:SetPoint("TOPLEFT", x, -90)
-		b.key = so[1]
-		frame.sorts[i] = b
-		x = x + 70
-	end
-	frame.pricePill = K.pill(frame, "Any price", function() AH.PriceMenu() end, 128)
-	frame.pricePill:SetHeight(20)
-	frame.pricePill:SetPoint("TOPLEFT", x + 4, -90)
-	frame.upgradePill = K.pill(frame, "Any upgrade", function() AH.UpgradeMenu() end, 128)
-	frame.upgradePill:SetHeight(20)
-	frame.upgradePill:SetPoint("TOPLEFT", x + 136, -90)
+	label("Show", ROW1)
+	local kx
+	frame.kinds, kx = segments(AH.KINDS, ROW1, function(key)
+		state.kind, state.slot = key, nil
+		if frame.menu then frame.menu:Hide() end
+		AH.Rebuild()
+	end)
+	frame.slotPill = menuPill(130)
+	frame.slotPill:SetScript("OnClick", function() AH.SlotMenu() end)
+	frame.slotPill:SetPoint("TOPLEFT", kx + 10, ROW1)
+
+	label("Filter", ROW2)
+	frame.statPill = menuPill(128)
+	frame.statPill:SetScript("OnClick", function() AH.StatMenu() end)
+	frame.statPill:SetPoint("TOPLEFT", LABEL_W, ROW2)
+	frame.pricePill = menuPill(128)
+	frame.pricePill:SetScript("OnClick", function() AH.PriceMenu() end)
+	frame.pricePill:SetPoint("LEFT", frame.statPill, "RIGHT", 6, 0)
+	frame.upgradePill = menuPill(128)
+	frame.upgradePill:SetScript("OnClick", function() AH.UpgradeMenu() end)
+	frame.upgradePill:SetPoint("LEFT", frame.pricePill, "RIGHT", 6, 0)
+
+	label("Sort", ROW3)
+	frame.sorts = segments(SORTS, ROW3, function(key)
+		state.sort = key; db().sort = key
+		sortResults(); AH.Refresh()
+	end)
 
 	frame.status = K.text(frame, "small", "textMuted")
-	frame.status:SetPoint("TOPLEFT", 10, -118)
-	frame.status:SetPoint("RIGHT", -64, 0)
+	frame.status:SetPoint("TOPLEFT", 16, -200)
+	frame.status:SetPoint("RIGHT", -100, 0)
 	frame.status:SetJustifyH("LEFT")
-	-- Every filter off at once.
-	frame.clear = K.pill(frame, "Clear", function() AH.ClearFilters() end, 50)
-	frame.clear:SetHeight(18)
-	frame.clear:SetPoint("TOPRIGHT", -10, -115)
+	-- Every filter off at once: a quiet link, not another button.
+	frame.clear = CreateFrame("Button", nil, frame)
+	frame.clear:SetSize(90, 16)
+	frame.clear:SetPoint("TOPRIGHT", -16, -199)
+	frame.clear.label = K.text(frame.clear, "small", "accent", "RIGHT")
+	frame.clear.label:SetPoint("RIGHT", 0, 0)
+	frame.clear.label:SetText("Clear filters")
+	frame.clear:SetScript("OnClick", function() AH.ClearFilters() end)
+	frame.clear:SetScript("OnEnter", function(self) self.label:SetTextColor(BP.Color("text")) end)
+	frame.clear:SetScript("OnLeave", function(self) self.label:SetTextColor(BP.Color("accent")) end)
 
 	local scroll = K.scrollArea(frame)
-	scroll:SetPoint("TOPLEFT", 0, -138)
+	scroll:SetPoint("TOPLEFT", 0, -TOP)
 	scroll:SetPoint("BOTTOMRIGHT", 0, 6)
 	frame.scroll = scroll
 	frame.body = scroll.child
@@ -659,21 +774,27 @@ local function build()
 	frame.rows = {}
 	-- Column heads: what each number is (the leveling cost explained on hover).
 	local head = CreateFrame("Frame", nil, frame.body)
-	head:SetHeight(18)
+	head:SetHeight(20)
 	head:SetPoint("TOPLEFT"); head:SetPoint("TOPRIGHT")
+	local headRule = wash(head:CreateTexture(nil, "ARTWORK"), "divider")
+	headRule:SetHeight(1)
+	headRule:SetPoint("BOTTOMLEFT", 16, 0); headRule:SetPoint("BOTTOMRIGHT", -16, 0)
+	local itemCap = K.text(head, "label", "textMuted")
+	itemCap:SetPoint("LEFT", 16, 0)
+	itemCap:SetText("Item")
 	local function cap(textStr, right)
-		local fs = K.text(head, "caption", "textMuted", "RIGHT")
+		local fs = K.text(head, "label", "textMuted", "RIGHT")
 		fs:SetPoint("RIGHT", right, 0)
 		fs:SetText(textStr)
 		return fs
 	end
-	cap("UPGRADE", -184); cap("PRICE", -96)
+	cap("Upgrade", -200); cap("Price", -108)
 	local lv = CreateFrame("Button", nil, head)
 	lv:SetSize(92, 18)
-	lv:SetPoint("RIGHT", -6, 0)
-	lv.label = K.text(lv, "caption", "success", "RIGHT")
+	lv:SetPoint("RIGHT", -12, 0)
+	lv.label = K.text(lv, "label", "textMuted", "RIGHT")
 	lv.label:SetPoint("RIGHT", -4, 0)
-	lv.label:SetText("LEVELING COST")
+	lv.label:SetText("Leveling cost")
 	lv:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:AddLine("Leveling cost")
@@ -799,19 +920,30 @@ local function row(i)
 	if r then return r end
 	r = CreateFrame("Button", nil, frame.body)
 	r:SetHeight(ROW_H)
+	r.hl = wash(r:CreateTexture(nil, "HIGHLIGHT"), "hover")
+	r.hl:SetAllPoints()
+	r.line = wash(r:CreateTexture(nil, "ARTWORK"), "divider")
+	r.line:SetAlpha(0.5)
+	r.line:SetHeight(1)
+	r.line:SetPoint("BOTTOMLEFT", 16, 0); r.line:SetPoint("BOTTOMRIGHT", -16, 0)
 	r.icon = r:CreateTexture(nil, "ARTWORK")
-	r.icon:SetSize(16, 16)
-	r.icon:SetPoint("LEFT", 10, 0)
-	r.name = K.text(r, "small", "text")
-	r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
-	r.name:SetPoint("RIGHT", -236, 0)
+	r.icon:SetSize(24, 24)
+	r.icon:SetPoint("LEFT", 16, 0)
+	r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	r.name = K.text(r, "label", "text")
+	r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 10, 1)
+	r.name:SetPoint("RIGHT", -250, 0)
 	r.name:SetJustifyH("LEFT")
-	r.gain = K.text(r, "small", "success", "RIGHT")
-	r.gain:SetPoint("RIGHT", -184, 0)
-	r.price = K.text(r, "small", "text", "RIGHT")
-	r.price:SetPoint("RIGHT", -96, 0)
-	r.net = K.text(r, "small", "success", "RIGHT")
-	r.net:SetPoint("RIGHT", -10, 0)
+	r.sub = K.text(r, "small", "textMuted")
+	r.sub:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 10, -1)
+	r.sub:SetPoint("RIGHT", -250, 0)
+	r.sub:SetJustifyH("LEFT")
+	r.gain = K.text(r, "number", "success", "RIGHT")
+	r.gain:SetPoint("RIGHT", -200, 0)
+	r.price = K.text(r, "number", "text", "RIGHT")
+	r.price:SetPoint("RIGHT", -108, 0)
+	r.net = K.text(r, "number", "textDim", "RIGHT")
+	r.net:SetPoint("RIGHT", -16, 0)
 	r:SetScript("OnEnter", function(self)
 		if not self.listing then return end
 		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
@@ -846,10 +978,12 @@ function AH.Refresh()
 	frame.pricePill:SetOn(state.maxPrice ~= nil)
 	frame.upgradePill:SetOn(state.minPct ~= nil)
 	frame.ahead.label:SetText(db().ahead == false and "Now only" or ("+ next " .. LEVELS_AHEAD .. " levels"))
-	frame.slotPill.label:SetText((state.slot and groupLabel(state.slot) or "Slot") .. "  v")
-	frame.statPill.label:SetText(statLabel(state.stat) .. "  v")
-	frame.pricePill.label:SetText(priceLabel(state.maxPrice) .. "  v")
-	frame.upgradePill.label:SetText(upgradeLabel(state.minPct) .. "  v")
+	frame.ahead:SetWidth(frame.ahead.label:GetStringWidth() + 28)
+	local chev = "" -- the dropdowns draw their own chevron
+	frame.slotPill.label:SetText((state.slot and groupLabel(state.slot) or "Any slot") .. chev)
+	frame.statPill.label:SetText(statLabel(state.stat) .. chev)
+	frame.pricePill.label:SetText(priceLabel(state.maxPrice) .. chev)
+	frame.upgradePill.label:SetText(upgradeLabel(state.minPct) .. chev)
 	local status = state.status
 	if not status then
 		local n = #state.results
@@ -877,16 +1011,16 @@ function AH.Refresh()
 	frame.clear:SetShown(AH.FilterText() ~= nil)
 	local y = 0
 	frame.colHead:SetShown(#state.results > 0)
-	if #state.results > 0 then y = 18 end
+	if #state.results > 0 then y = 24 end
 	for i, l in ipairs(state.results) do
 		local r = row(i)
 		r.listing = l
 		r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", frame.body, "RIGHT", 0, 0)
 		r.icon:SetTexture(K.itemIcon(l.id))
-		local name = shownName(l)
-		r.name:SetText(name .. "  |c" .. BP.Hex("textMuted") .. l.slot .. (l.atLevel and (" · at " .. l.atLevel) or "")
-			.. (l.listings > 1 and (" · " .. l.listings .. " up") or "") .. "|r")
+		r.name:SetText(shownName(l))
 		r.name:SetTextColor(K.itemColor(l.id))
+		r.sub:SetText(l.slot .. (l.atLevel and ("  ·  wear at " .. l.atLevel) or "")
+			.. (l.listings > 1 and ("  ·  " .. l.listings .. " listed") or ""))
 		r.gain:SetText(BP.GainText({ gainPct = l.pct, newSlot = l.pct == nil, value = l.points }))
 		r.price:SetText(money(l.price))
 		local have = myMoney()

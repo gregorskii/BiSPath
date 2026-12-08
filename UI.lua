@@ -716,6 +716,8 @@ local function makeRow(parent, i)
 		if e.src and e.src.goldNote then GameTooltip:AddLine(e.src.goldNote, 0.7, 0.7, 0.7) end
 		if e.gain ~= nil and not e.have then
 			GameTooltip:AddDoubleLine("Upgrade", BP.GainText(e) .. (e.gainPct and string.format("  (+%.1f points)", e.value or 0) or ""), 0.7, 0.7, 0.7, 1, 1, 1)
+			local note = BP.GainNote(e)
+			if note then GameTooltip:AddLine(note, 0.6, 0.6, 0.6, true) end
 		end
 		if e.small and e.passedBy then GameTooltip:AddLine("Outdone by " .. itemName(e.passedBy) .. ", which you equipped: left out of the plan.", BP.Color("warning"))
 		elseif e.small then GameTooltip:AddLine("Under your Upgrade at least setting: left out of the route.", BP.Color("warning")) end

@@ -6,6 +6,37 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- The tracker has two tabs: Plan (your current pick and the ones after it,
+  then your other characters' upgrades) and Here (where you are). Here opens
+  by itself when you go into a dungeon or raid, and goes back to Plan when you
+  come out, unless you picked a tab yourself.
+- In a dungeon or raid, Here lists everything that drops for your spec, boss by
+  boss: upgrades first (your plan's picks first of all) with their gain, then
+  the rest, marked "no gain". A boss you kill gets a check, kept through a
+  death's run back. Out in the world, Here lists every quest in the zone whose
+  reward is an upgrade, not just the top three.
+- Gain tooltips say what the percent means: over the item you wear in that
+  slot, by Forever Leveling BiS's score for your spec.
+
+### Changed
+- The tracker follows Polestar's guide window: the starlit band behind its
+  bar and tabs; one grid (icons in a gutter, text on one edge, 24px rows);
+  the current pick as its focus, marked by an accent bar, its name in its
+  quality's colour over a line of slot and time, then what to do now as a
+  goal line; lists under quiet headers with their count and a chevron
+  ("Next picks", each boss, "Soon"); the Full / Hints switch in the tab strip.
+- The Auction House window follows Polestar's controls: a title over the
+  starlit band, a search well, the filters in rows (Show, Filter, Sort) with
+  filter segments and dropdowns, "Clear filters" as a link, and each result
+  as its name over its slot, the level you wear it at and how many are listed.
+
+### Fixed
+- "Attempt to perform boolean test on a secret boolean value": the client
+  hides some answers from add-ons (your AFK flag, combat, other units in
+  instances). BiS Path no longer tests them, so it stops erroring and leaves
+  nothing tainted.
+
 ## [0.2.12-alpha] - 2026-12-07
 
 ### Added

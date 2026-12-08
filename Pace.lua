@@ -101,7 +101,7 @@ end
 -- Count time on the current pick (called every few seconds).
 function BP.PaceTick(e, dt)
 	if not (e and e.pick and e.src) then return end
-	if UnitIsAFK and UnitIsAFK("player") then return end
+	if UnitIsAFK and BP.Known(UnitIsAFK("player")) then return end
 	local t = store().timing
 	local rec = t[e.pick.id]
 	if not rec then

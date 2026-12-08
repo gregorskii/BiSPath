@@ -34,6 +34,19 @@ local function lineIndexes()
 	return { false }
 end
 
+-- How much an item is worth to your spec, as Forever Leveling BiS scores it
+-- (the best of your spec's lines), or nil: nothing for you.
+function BP.SpecScore(id)
+	local FLB = BP.FLB()
+	if not (FLB and FLB.ScoreItem) then return nil end
+	local best
+	for _, idx in ipairs(lineIndexes()) do
+		local ok, sc = pcall(FLB.ScoreItem, id, nil, idx or nil)
+		if ok and type(sc) == "number" and sc > 0 and (not best or sc > best) then best = sc end
+	end
+	return best
+end
+
 -- How much an item would improve on what you wear: points, percent (nil for
 -- an empty slot), or nil when it is no upgrade. As the plan counts it.
 function BP.UpgradeOf(id, later)

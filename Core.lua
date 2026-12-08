@@ -54,6 +54,14 @@ function BP.Settings()
 	return BiSPathChar
 end
 
+-- A value the client lets add-on code read, or nil. Some of the client's
+-- answers (a unit's AFK flag, combat, GUIDs in instances) can come back
+-- "secret": testing or comparing one raises an error and taints BiS Path.
+function BP.Known(v)
+	if issecretvalue and issecretvalue(v) then return nil end
+	return v
+end
+
 function BP.Account()
 	BiSPathDB = BiSPathDB or {}
 	BiSPathDB.window = BiSPathDB.window or {}
@@ -332,6 +340,14 @@ function BP.GainText(e)
 	return string.format("+%.1f", e.value or 0)
 end
 
+-- What the gain means, for tooltips: our percent is over the item you wear
+-- in that slot (other add-ons may count it against your whole gear).
+function BP.GainNote(e)
+	if e.gainPct then return "Gain: +" .. math.floor(e.gainPct + 0.5) .. "% over the item you wear in that slot, by Forever Leveling BiS's score for your spec." end
+	if e.newSlot then return "Gain: new, nothing worn in that slot." end
+	return nil
+end
+
 -- What a pick's time is made of, as short lines (for tooltips and details).
 function BP.TimeParts(e)
 	local out, src = {}, e and e.src
@@ -451,7 +467,7 @@ end
 function BP.Font(fs, role)
 	local T = Polestar and Polestar.Theme
 	if T and T.Font and pcall(T.Font, fs, role) then return fs end
-	local sizes = { title = 15, heading = 13, body = 13, label = 12, note = 12, small = 11, caption = 11, display = 18, number = 12 }
+	local sizes = { title = 15, name = 15, goal = 14, heading = 13, body = 13, label = 12, note = 12, small = 11, caption = 11, display = 18, number = 12 }
 	fs:SetFont(STANDARD_TEXT_FONT, sizes[role] or 12, "")
 	return fs
 end

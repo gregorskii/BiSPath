@@ -295,7 +295,7 @@ end
 G.Watch = {}
 
 local function npcIdOf(unit)
-	local guid = UnitGUID and UnitGUID(unit)
+	local guid = UnitGUID and BP.Known(UnitGUID(unit))
 	if type(guid) ~= "string" then return nil end
 	local kind, _, _, _, _, id = strsplit("-", guid)
 	if kind ~= "Creature" then return nil end
@@ -311,11 +311,11 @@ end
 function G.Check(unit)
 	local id = npcIdOf(unit)
 	if not id or not G.Watch[id] or G.NPCS[id] then return end
-	if UnitIsPlayer and UnitIsPlayer(unit) then return end
-	local reaction = UnitReaction and UnitReaction("player", unit)
-	if not reaction then return end
+	if UnitIsPlayer and BP.Known(UnitIsPlayer(unit)) then return end
+	local reaction = UnitReaction and BP.Known(UnitReaction("player", unit))
+	if type(reaction) ~= "number" then return end
 	local seen = learned()
-	local name = UnitName and UnitName(unit) or ("NPC " .. id)
+	local name = UnitName and BP.Known(UnitName(unit)) or ("NPC " .. id)
 	if reaction <= 3 and not seen[id] then
 		seen[id] = { name = name, at = time and time() or nil }
 		BP.Note(name .. " won't deal with you (hostile): picks whose quests need " .. name
