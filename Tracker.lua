@@ -826,6 +826,7 @@ function T.Place(shown)
 	else frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", t.x, t.y) end
 	if frame.bar and frame.flipped ~= up then
 		frame.flipped = up
+		placeBand()
 		local bar, scroll, tabs = frame.bar, frame.scroll, frame.tabs
 		bar:ClearAllPoints(); scroll:ClearAllPoints(); tabs:ClearAllPoints()
 		if up then
@@ -1196,6 +1197,7 @@ local function fit(bodyH)
 	frame.body:SetHeight(math.max(1, bodyH))
 	local shown = math.min(bodyH, T.MaxBody())
 	frame:SetHeight(28 + T.TabsHeight() + shown)
+	placeBand()
 	frame.shownH = shown
 	T.Place(shown)
 	local over = math.max(0, bodyH - shown)
@@ -1304,6 +1306,7 @@ function T.Refresh()
 		frame.scroll:Hide()
 		frame.tabs:Hide()
 		frame:SetHeight(28)
+		placeBand()
 		frame.shownH = 0
 		T.Place(0)
 		return
