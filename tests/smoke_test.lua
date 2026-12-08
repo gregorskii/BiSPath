@@ -50,6 +50,7 @@ print("money vendor/ah/unpriced", cl.money.vendor, cl.money.ah, cl.money.unprice
 for _, e in ipairs(plan.slots) do
 	assert(not (e.pick and e.pick.id == 1008 and e.pick.src), "Horde vendor item was offered")
 	assert(not (e.pick and e.pick.id == 1011), "PvP rank gear from an Orgrimmar vendor was offered")
+	assert(not (e.pick and e.pick.id == 1021), "honor gear from a PvP vendor was planned with PvP off")
 	assert(not (e.pick and e.pick.id == 1013 and e.pick.src), "a Darkmoon Faire vendor's item was planned")
 	assert(not (e.pick and (e.pick.id == 1014 or e.pick.id == 1015 or e.pick.id == 1016)), "a lucky roll (chest or world drop under 1%) was planned")
 end
@@ -70,6 +71,10 @@ local got = {}
 for _, e in ipairs(BP.LastPlan.slots) do if e.pick then got[e.pick.id] = e end end
 assert(got[1012] and got[1012].src.kind == "pvp", "Alliance PvP item not offered with PvP on")
 assert(not got[1011], "Horde PvP item offered")
+-- Honor gear (a PvP vendor's, no rank): PvP, never a plain vendor buy.
+assert(BP.IsPvpItem(1021) == "honor" and BP.IsPvpItem(1012) == "rank" and BP.IsPvpItem(1008) == false, "PvP item kinds")
+assert(got[1021] and got[1021].src.kind == "pvp" and got[1021].src.honor, "honor staff not offered as PvP with PvP on")
+assert(BP.UIKit.sourceText(got[1021].src):find("honor and battleground marks", 1, true), "honor gear row text")
 print("pvp: shoulder 1012 offered,", BP.EffortText(got[1012].src.seconds), "rank", got[1012].src.rank, BP.PvPPace(got[1012].src.seconds))
 -- On Medium, rank 13 from unranked is far over the cap.
 BP.Settings().effort = "medium"

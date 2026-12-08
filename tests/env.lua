@@ -84,6 +84,7 @@ local items = {
 	[1009] = { inv = 9, req = 50, class = 4, subclass = 1, stats = { int = 20, sp = 20 } },          -- wrist, Strat drop 12% (too slow alone)
 	[1010] = { inv = 10, req = 50, class = 4, subclass = 1, stats = { int = 10, sp = 10 } },         -- hands, Strat quest
 	[1007] = { inv = 26, req = 49, class = 2, subclass = 19, stats = { sp = 5, dps = 40 } },          -- wand, farming
+	[1021] = { inv = 17, req = 58, class = 2, subclass = 10, stats = { int = 90, sp = 120, dps = 45 } }, -- staff, honor gear (no rank)
 }
 local codexItems = {
 	[1001] = { sources = { { type = "quest", quest = 501 } } },
@@ -106,9 +107,10 @@ local codexItems = {
 	[1016] = { sources = { { type = "drop", npc = 902, chance = 0.3 } } },          -- a world-drop BoE
 	[1009] = { sources = { { type = "drop", npc = 904, instance = "strat", chance = 12 } } },
 	[1010] = { sources = { { type = "quest", quest = 504 } } },
+	[1021] = { sources = { { type = "vendor", npc = 12782 } } },                    -- Captain O'Neal: honor and marks, no price
 }
 local instances = { mc = { key = "mc", kind = "raid", name = "Molten Core" }, strat = { key = "strat", kind = "dungeon", name = "Stratholme" } }
-local npcs = { [900] = { instance = "mc" }, [901] = { instance = "strat" }, [902] = { level = 52, elite = true }, [903] = { faction = "H" }, [904] = { instance = "strat" }, [905] = { faction = "AH", spawns = { { map = 1454, x = 56, y = 37 } } }, [906] = { faction = "AH", spawns = { { map = 1453, x = 75, y = 66 } } }, [907] = { subName = "Darkmoon Faire Exotic Goods", spawns = { { map = 1429, x = 41, y = 70 } } } }
+local npcs = { [900] = { instance = "mc" }, [901] = { instance = "strat" }, [902] = { level = 52, elite = true }, [903] = { faction = "H" }, [904] = { instance = "strat" }, [905] = { faction = "AH", spawns = { { map = 1454, x = 56, y = 37 } } }, [906] = { faction = "AH", spawns = { { map = 1453, x = 75, y = 66 } } }, [907] = { subName = "Darkmoon Faire Exotic Goods", spawns = { { map = 1429, x = 41, y = 70 } } }, [12782] = { faction = "A", spawns = { { map = 1453, x = 74, y = 67 } } } }
 local quests = {
 	[505] = { id = 505, title = "Magram reward", objectives = {} },
 	[506] = { id = 506, title = "Brutal Politics", repFaction = 93, repStanding = 5, objectives = {} },

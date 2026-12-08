@@ -359,16 +359,34 @@ local function npcSideOK(npcId, p)
 	return code:find(p.code, 1, true) ~= nil
 end
 
--- PvP rank gear: an item the Codex lists with a PvP rank source. Its vendor
--- sells it only at that rank, so none of its sources count.
+-- The PvP vendors (the rank quartermasters in Stormwind and Orgrimmar, and
+-- the battleground mark vendors). Forever's honor gear ("Premier Grand
+-- Marshal's ...": honor and battleground marks, no rank) is in the Codex as a
+-- plain vendor row with no price, so the vendor is what gives it away.
+local PVP_VENDORS = {
+	[12777] = true, [12781] = true, [12782] = true, [12783] = true, [12784] = true, [12785] = true, [12805] = true, -- Alliance
+	[12792] = true, [12793] = true, [12794] = true, [12795] = true, [12796] = true, [12799] = true, [14581] = true, -- Horde
+	[15350] = true, [15351] = true, -- battleground marks
+}
+BP.PVP_VENDORS = PVP_VENDORS
+-- Honor gear's time, rough: its honor and marks are hours of battlegrounds.
+local HONOR_GEAR_SECONDS = 10 * 3600
+BP.HONOR_GEAR_SECONDS = HONOR_GEAR_SECONDS
+
+-- PvP gear: "rank" for an item the Codex lists with a PvP rank source (its
+-- vendor sells it only at that rank, so none of its other sources count),
+-- "honor" for one a PvP vendor sells for honor without a rank, or false.
 local function isPvpItem(itemId)
 	local C = codex()
 	local rec = itemId and C and C.Item(itemId)
+	local honor = false
 	for _, src in ipairs(rec and rec.sources or {}) do
-		if src.type == "pvp" then return true end
+		if src.type == "pvp" then return "rank" end
+		if src.type == "vendor" and PVP_VENDORS[src.npc] then honor = "honor" end
 	end
-	return false
+	return honor
 end
+BP.IsPvpItem = isPvpItem
 
 -- NPCs who are only there during an event: the Darkmoon Faire (its vendors
 -- stand on the Faire grounds of Elwynn Forest and Mulgore in its week only)
@@ -426,6 +444,11 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	-- PvP rank gear comes only through its rank (the "pvp" source), and only
 	-- with PvP switched on; its vendor's own row is not a way to get it.
 	local pvpItem = isPvpItem(itemId)
+	-- Honor gear: PvP, bought with honor and marks, never a plain vendor buy.
+	if pvpItem == "honor" and row.type == "vendor" and row.src and PVP_VENDORS[row.src.npc] then
+		if not rowFitsCharacter(row, p) then return nil end
+		return { kind = "pvp", seconds = HONOR_GEAR_SECONDS, honor = true, row = row }
+	end
 	if pvpItem and row.type ~= "pvp" then return nil end
 	if row.type == "pvp" then
 		if row.available == false and BLOCKS[row.why] then return nil end
@@ -1574,7 +1597,7 @@ end
 
 local function srcData(j)
 	if not j then return nil end
-	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, noGuide = j.noGuide,
+	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, honor = j.honor, noGuide = j.noGuide,
 		groupSeconds = j.groupSeconds, pace = j.pace, paceN = j.paceN,
 		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds),
 		unverified = j.unverified, rough = j.rough, chainQuests = j.chainQuests, weeks = j.weeks }

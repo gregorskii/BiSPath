@@ -415,6 +415,11 @@ local function sourceText(src)
 		parts[#parts + 1] = row.label .. (where and ("  " .. where) or "")
 	end
 	if row.chance and row.chance > 0 and row.type ~= "quest" then parts[#parts + 1] = string.format("%.0f%%", row.chance) end
+	if src.kind == "pvp" and src.honor then
+		parts[#parts + 1] = colored("warning", "honor and battleground marks")
+		if row.label then parts[#parts + 1] = row.label end
+		return table.concat(parts, "  ·  ")
+	end
 	if src.kind == "pvp" then
 		local need, mine = src.rank or 0, BP.PvPRank()
 		parts[#parts + 1] = (mine >= need) and colored("success", "rank " .. need .. ": you have it")
