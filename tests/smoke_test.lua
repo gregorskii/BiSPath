@@ -841,6 +841,15 @@ do
 	assert(J.state.sel == "strat", "the first place chosen")
 	J.state.query = "rivendare"; J.Render()
 	J.state.query = nil
+	-- A drop opens in place, with Guide me, as the tracker's rows do; again, it closes.
+	J.Render()
+	local row = J.ui.drops.items[1]
+	assert(row and row:IsShown() and row.d, "a drop row")
+	row._scripts.OnClick(row)
+	assert(J.state.open and J.ui.detail and J.ui.detail:IsShown() and J.ui.detail.guide, "opened: its lines, Guide me and Link in chat")
+	row = J.ui.drops.items[1]
+	row._scripts.OnClick(row)
+	assert(J.state.open == nil and not J.ui.detail:IsShown(), "clicked again: closed")
 	-- Trash: the place's other mobs' drops (from the items' sources), after its bosses.
 	local oldNpc, oldItem = P.Codex.Npc, P.Codex.Item
 	P.Codex.Npc = function(id)

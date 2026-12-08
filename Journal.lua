@@ -20,7 +20,7 @@ local state = { kind = "dungeon", sel = nil, query = nil, all = false }
 J.state = state -- for tests
 
 local LIST_W, HEAD_H, INSET, GUTTER, TEXT_X = 232, 30, 16, 16, 44
-local DROP_H, COL_FIT, COL_CHANCE = 42, 120, 90 -- a drop's row; its two columns' widths
+local DROP_H, COL_FIT, COL_CHANCE, CHEV_W = 42, 120, 90, 20 -- a drop's row; its columns' widths
 local MAX_HITS = 200 -- search rows shown at most
 
 local function codex() return Polestar and Polestar.Codex end
@@ -330,7 +330,7 @@ local function makePlace(parent)
 	r.range = K.text(r, "number", "textMuted", "RIGHT")
 	r.range:SetPoint("RIGHT", -INSET, 0)
 	r:SetScript("OnClick", function(self)
-		state.sel = self.key
+		state.sel, state.open = self.key, nil
 		J.Render()
 	end)
 	return r
@@ -371,14 +371,19 @@ local function makeDrop(parent)
 	r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	r.name = K.text(r, "body", "text")
 	r.name:SetPoint("TOPLEFT", r.frame, "TOPRIGHT", 12, 0)
-	r.name:SetPoint("RIGHT", -(COL_CHANCE + COL_FIT + 24), 0)
+	r.name:SetPoint("RIGHT", -(COL_CHANCE + COL_FIT + 24 + CHEV_W), 0)
 	r.sub = K.text(r, "small", "textMuted")
 	r.sub:SetPoint("BOTTOMLEFT", r.frame, "BOTTOMRIGHT", 12, 0)
-	r.sub:SetPoint("RIGHT", -(COL_CHANCE + COL_FIT + 24), 0)
+	r.sub:SetPoint("RIGHT", -(COL_CHANCE + COL_FIT + 24 + CHEV_W), 0)
 	r.fit = K.text(r, "number", "success", "RIGHT")
-	r.fit:SetPoint("RIGHT", -(INSET + COL_CHANCE), 0)
+	r.fit:SetPoint("RIGHT", -(INSET + CHEV_W + COL_CHANCE), 0)
 	r.chance = K.text(r, "number", "textMuted", "RIGHT")
-	r.chance:SetPoint("RIGHT", -INSET, 0)
+	r.chance:SetPoint("RIGHT", -(INSET + CHEV_W), 0)
+	-- It opens in place, as the tracker's rows do: the chevron says so.
+	r.chev = r:CreateTexture(nil, "ARTWORK")
+	r.chev:SetSize(12, 12)
+	r.chev:SetPoint("RIGHT", -INSET + 2, 0)
+	r.chev:SetVertexColor(BP.Color("textDim"))
 	r:RegisterForClicks("LeftButtonUp")
 	r:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -398,7 +403,7 @@ local function makeDrop(parent)
 		end
 		GameTooltip:AddLine("From " .. tostring(self.boss and self.boss.name or "a boss")
 			.. (d.chance and string.format(", %.0f%% chance", d.chance) or ""), 0.7, 0.7, 0.7, true)
-		GameTooltip:AddLine("Click: Polestar's guide to it  ·  Shift-click: link it in chat", 0.6, 0.6, 0.6, true)
+		GameTooltip:AddLine("Click: open it here  ·  Shift-click: link it in chat", 0.6, 0.6, 0.6, true)
 		GameTooltip:Show(); BP.Compare(GameTooltip)
 	end)
 	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -408,15 +413,17 @@ local function makeDrop(parent)
 			if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
 			return
 		end
-		if BP.Tracker and BP.Tracker.ZoneGuide then
-			BP.Tracker.ZoneGuide({ item = self.d.id, bossNpc = self.boss and self.boss.npc, title = self.boss and self.boss.name })
-		end
+		local key = self.d.id .. ":" .. tostring(self.boss and self.boss.npc)
+		state.open = (state.open ~= key) and key or nil
+		J.Render(true)
 	end)
 	return r
 end
 
 local function fillDrop(r, d, boss)
 	r.d, r.boss = d, boss
+	local isOpen = state.open == d.id .. ":" .. tostring(boss and boss.npc)
+	r.chev:SetTexture(K.MEDIA .. (isOpen and "chevron-down" or "chevron-right"))
 	r.icon:SetTexture(K.itemIcon(d.id))
 	r.icon:SetDesaturated(d.fit == "no")
 	local qr, qg, qb = K.itemColor(d.id)
@@ -539,8 +546,8 @@ function J.Build(p)
 		return fs
 	end
 	colHead("Item", INSET, "LEFT")
-	colHead("For you", -(INSET + COL_CHANCE))
-	colHead("Drop chance", -INSET)
+	colHead("For you", -(INSET + CHEV_W + COL_CHANCE))
+	colHead("Drop chance", -(INSET + CHEV_W))
 	local rule = wash(right:CreateTexture(nil, "ARTWORK"), "divider")
 	rule:SetHeight(1)
 	rule:SetPoint("TOPLEFT", INSET, -90); rule:SetPoint("TOPRIGHT", -INSET, -90)
@@ -592,6 +599,68 @@ local function drawList(list, sel)
 end
 
 -- One boss's drops under its header; returns the new y and the upgrades.
+-- An open drop, under its row: what it is for you, who drops it and how
+-- often, then Guide me (Polestar's guide to it, from that boss or mob, in a
+-- tab of its own) and Link in chat, as the tracker's rows open. Returns y.
+function J.Details(d, from, y)
+	local p = ui.detail
+	if not p then
+		p = CreateFrame("Frame", nil, ui.rscroll.child)
+		p.fit = K.text(p, "note", "textDim")
+		p.fit:SetWordWrap(true)
+		p.from = K.text(p, "note", "textDim")
+		p.from:SetWordWrap(true)
+		p.guide = K.primary(p, "Guide me", function()
+			local o = ui.detail.open
+			if o and BP.Tracker and BP.Tracker.ZoneGuide then
+				BP.Tracker.ZoneGuide({ item = o.d.id, bossNpc = o.from and o.from.npc, title = o.from and o.from.name })
+			end
+		end, 100)
+		p.guide:SetHeight(26)
+		p.guide.tooltip = function(tt)
+			tt:AddLine("Guide me")
+			tt:AddLine("Polestar's guide to this item, from this boss or mob, in a new tab: the guide you are following stays.", 0.7, 0.7, 0.7, true)
+		end
+		p.link = K.pill(p, "Link in chat", function()
+			local o = ui.detail.open
+			local link = o and GetItemInfo and select(2, GetItemInfo(o.d.id))
+			if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+		end)
+		p.link:SetHeight(26)
+		p.link:SetWidth(p.link.label:GetStringWidth() + 32)
+		ui.detail = p
+	end
+	p.open = { d = d, from = from }
+	local x = GUTTER + 30 + 12 -- the drop's name edge
+	local paneW = math.max(ui.rscroll:GetWidth() or 0, ui.rscroll.child:GetWidth() or 0)
+	local w = math.max(240, paneW - x - INSET - 8)
+	p.fit:SetWidth(w); p.from:SetWidth(w)
+	if d.fit == "up" then
+		p.fit:SetText("An upgrade: " .. BP.GainText({ gainPct = d.up.pct, newSlot = d.up.pct == nil, value = d.up.points })
+			.. " " .. (d.slot or "") .. (d.up.atLevel and (", once you're level " .. d.up.atLevel) or "") .. ".")
+		p.fit:SetTextColor(BP.Color("success"))
+	elseif d.fit == "spec" then
+		p.fit:SetText("For your spec, but no gain over what you wear.")
+		p.fit:SetTextColor(BP.Color("textDim"))
+	else
+		p.fit:SetText("Not for you: your class doesn't wear it, or your spec doesn't value it.")
+		p.fit:SetTextColor(BP.Color("textDim"))
+	end
+	local c = d.chance
+	p.from:SetText("From " .. tostring(from and from.name or "a boss here")
+		.. (c and (", " .. ((c < 1 and string.format("%.1f%%", c)) or string.format("%.0f%%", c)) .. " chance.") or "."))
+	p:ClearAllPoints(); p:SetPoint("TOPLEFT", x, -y); p:SetPoint("RIGHT", ui.rscroll.child, "RIGHT", -INSET, 0)
+	local h1 = p.fit:GetStringHeight()
+	p.fit:ClearAllPoints(); p.fit:SetPoint("TOPLEFT", 0, 0)
+	p.from:ClearAllPoints(); p.from:SetPoint("TOPLEFT", 0, -(h1 + 3))
+	local th = h1 + 3 + p.from:GetStringHeight()
+	p.guide:ClearAllPoints(); p.guide:SetPoint("TOPLEFT", 0, -(th + 10))
+	p.link:ClearAllPoints(); p.link:SetPoint("LEFT", p.guide, "RIGHT", 8, 0)
+	p:SetHeight(th + 10 + 26)
+	p:Show()
+	return y + th + 10 + 26 + 14
+end
+
 local function drawBoss(boss, label, y)
 	local h = ui.heads:Next()
 	local drops, ups = {}, 0
@@ -617,14 +686,17 @@ local function drawBoss(boss, label, y)
 	for _, d in ipairs(drops) do
 		local r = ui.drops:Next()
 		r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", ui.rscroll.child, "RIGHT", 0, 0)
-		fillDrop(r, d, boss.trash and { name = boss.mobOf[d.id], npc = boss.npcOf[d.id] } or boss)
+		local from = boss.trash and { name = boss.mobOf[d.id], npc = boss.npcOf[d.id] } or boss
+		fillDrop(r, d, from)
 		y = y + DROP_H
+		if state.open == d.id .. ":" .. tostring(from.npc) then y = J.Details(d, from, y) end
 	end
 	return y + 10, ups
 end
 
-function J.Render()
+function J.Render(keepScroll)
 	if not (page and page:IsShown()) then return end
+	if ui.detail then ui.detail:Hide() end
 	for _, b in ipairs(ui.kinds) do b:SetOn(b.key == state.kind) end
 	for _, b in ipairs(ui.shows) do b:SetOn(b.key == state.all) end
 	local list = J.Instances(state.kind)
@@ -680,6 +752,6 @@ function J.Render()
 		ui.empty:SetText("Polestar's Codex isn't loaded: its dungeons and their drops come from it."); ui.empty:Show(); y = 80
 	end
 	body:SetHeight(math.max(1, y))
-	ui.rscroll:SetVerticalScroll(0)
+	if not keepScroll then ui.rscroll:SetVerticalScroll(0) end
 	ui.rscroll:UpdateThumb()
 end
