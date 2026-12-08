@@ -1028,8 +1028,8 @@ local function bossHead(i, b, y, nothing)
 		or (ups > 0 and (ups .. (ups == 1 and " upgrade" or " upgrades"))) or ""
 	frame.bossHeads = frame.bossHeads or {}
 	frame.bossHeads[i] = header("boss" .. i)
-	return showHeader("boss" .. i, y, { label = b.name, labelColor = b.killed and "textMuted" or "npc",
-		glyph = K.MEDIA .. (b.killed and "check" or "icon-kill"), glyphColor = b.killed and "success" or "textDim",
+	return showHeader("boss" .. i, y, { label = b.name, labelColor = (b.killed and "textMuted") or (b.trash and "textDim") or "npc",
+		glyph = K.MEDIA .. ((b.killed and "check") or (b.trash and "icon-collect") or "icon-kill"), glyphColor = b.killed and "success" or "textDim",
 		count = count, countColor = (ups > 0 and not b.killed) and "success" or "textMuted", dim = b.killed })
 end
 
@@ -1071,7 +1071,7 @@ local function placeSection(y)
 				shownBoss = shownBoss + 1
 				y = bossHead(shownBoss, b, y + (shownBoss > 1 and 8 or 0), #list == 0)
 				for _, it in ipairs(list) do
-					local z = it.up or { item = it.item, slot = it.slot, boss = b.name, bossNpc = b.npc, chance = it.chance,
+					local z = it.up or { item = it.item, slot = it.slot, boss = it.mob or b.name, bossNpc = it.npc or b.npc, chance = it.chance,
 						atLevel = it.atLevel, notUp = true }
 					n = n + 1
 					y = zoneRowAt(n, z, y, hints)

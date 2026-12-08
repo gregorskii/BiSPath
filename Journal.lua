@@ -102,6 +102,96 @@ function J.Instances(kind)
 	return out
 end
 
+-- Trash: what a place's other mobs (not its bosses) drop. The Codex keeps
+-- drops on the items (each source names its mob and instance), so the index
+-- is built from them once a session: first the items worth a look, cheaply
+-- (green or better, gear your class wears: from the names list and Polestar's
+-- item data), then those decoded a few dozen a frame, keeping the drops from
+-- a place's non-boss mobs at 1% or better (the plan's floor: world drops at a
+-- hundredth of a percent are no lead).
+-- instance key -> { [itemId] = { npc, mob, chance } }
+local trash, building, waiting = nil, false, {}
+local BUDGET = 3 -- ms of work a frame: Forever allows an add-on about 500ms a second in all, the rest of BiS Path needs its share
+function J.TrashReady() return trash ~= nil end
+function J.ForgetTrash() if not building then trash = nil end end
+function J.BuildTrash(done)
+	if trash then if done then done() end return end
+	if done then waiting[#waiting + 1] = done end
+	if building then return end
+	local C = codex()
+	local IDB = Polestar and Polestar.ItemDB
+	if not (C and C.Each and C.Item and C.Npc and IDB and IDB.Get) then return end
+	building = true
+	local _, classFile = UnitClass("player")
+	-- Only the names list here (green or better): the rest a slice a frame.
+	local ids = {}
+	C.Each("item", function(id, _, quality) if (quality or 2) >= 2 then ids[#ids + 1] = id end end)
+	local idx, i, isBoss = {}, 1, {}
+	local min = BP.MIN_CHANCE or 1
+	local clock = debugprofilestop
+	-- One item: gear your class wears? Then its drops from a place's
+	-- non-boss mobs at the floor or better.
+	local function scan(id)
+		local it = IDB.Get(id)
+		if not (it and BP.INV_GROUP[it.inv] and BP.Usable(it, classFile, math.max(60, it.req or 0))) then return end
+		local ok, rec = pcall(C.Item, id)
+		for _, src in ipairs(ok and rec and rec.sources or {}) do
+			if src.type == "drop" and src.instance and src.npc and (src.chance or 0) >= min then
+				if isBoss[src.npc] == nil then
+					local okN, n = pcall(C.Npc, src.npc)
+					isBoss[src.npc] = (okN and n and n.boss) and true or { name = okN and n and n.name or nil }
+				end
+				local mob = isBoss[src.npc]
+				if mob ~= true then
+					local place = idx[src.instance] or {}
+					idx[src.instance] = place
+					local cur = place[id]
+					if not cur or src.chance > cur.chance then place[id] = { npc = src.npc, mob = mob.name, chance = src.chance } end
+				end
+			end
+		end
+	end
+	local function step()
+		local t0 = clock and clock() or 0
+		while i <= #ids do
+			scan(ids[i])
+			i = i + 1
+			if clock and C_Timer and C_Timer.After and clock() - t0 > BUDGET and i <= #ids then
+				C_Timer.After(0, step)
+				return
+			end
+		end
+		trash, building = idx, false
+		local cbs = waiting
+		waiting = {}
+		for _, cb in ipairs(cbs) do pcall(cb) end
+	end
+	step()
+end
+
+-- A place's trash as one boss-like group: its trash drops that aren't also
+-- a boss's. { name = "Trash", trash = true, items = { id, ... },
+-- npcOf = { [id] = npc }, mobOf = { [id] = name } }, or nil.
+function J.Trash(rec)
+	if not (trash and rec) then return nil end
+	local place = trash[rec.key]
+	if not place then return nil end
+	local bossItem = {}
+	for _, b in ipairs(rec.bosses or {}) do
+		for _, id in ipairs(b.items or {}) do bossItem[id] = true end
+	end
+	local items, npcOf, mobOf = {}, {}, {}
+	for id, d in pairs(place) do
+		if not bossItem[id] then
+			items[#items + 1] = id
+			npcOf[id], mobOf[id] = d.npc, d.mob
+		end
+	end
+	if #items == 0 then return nil end
+	table.sort(items)
+	return { name = "Trash", trash = true, items = items, npcOf = npcOf, mobOf = mobOf }
+end
+
 -- An instance's level range in words: "10–21", or "Forever" for its own.
 function J.Range(e)
 	if e.lo and e.hi then return e.lo == e.hi and tostring(e.lo) or (e.lo .. "–" .. e.hi) end
@@ -163,11 +253,15 @@ function J.Search(q)
 	for _, kind in ipairs({ "dungeon", "raid" }) do
 		for _, e in ipairs(J.Instances(kind)) do
 			local placeHit = tostring(e.rec.name):lower():find(q, 1, true) ~= nil
-			for _, b in ipairs(e.rec.bosses or {}) do
+			local groups = {}
+			for _, b in ipairs(e.rec.bosses or {}) do groups[#groups + 1] = b end
+			local t = J.Trash(e.rec)
+			if t then groups[#groups + 1] = t end
+			for _, b in ipairs(groups) do
 				local bossHit = placeHit or tostring(b.name):lower():find(q, 1, true) ~= nil
 				for _, id in ipairs(b.items or {}) do
 					if bossHit or itemName(id):lower():find(q, 1, true) then
-						local d = J.Drop(id, b.npc)
+						local d = J.Drop(id, b.npcOf and b.npcOf[id] or b.npc)
 						if state.all or d.fit ~= "no" then
 							out[#out + 1] = { inst = e, boss = b, d = d }
 							if #out >= MAX_HITS then return out end
@@ -353,6 +447,7 @@ function J.Build(p)
 	K = BP.UIKit
 	page = p
 	ui = {}
+	J.ui = ui -- for tests and renders
 	-- Left column: the search well, Dungeons | Raids, the list.
 	local left = CreateFrame("Frame", nil, p)
 	left:SetPoint("TOPLEFT", 0, 0); left:SetPoint("BOTTOMLEFT", 0, 0)
@@ -501,7 +596,7 @@ local function drawBoss(boss, label, y)
 	local h = ui.heads:Next()
 	local drops, ups = {}, 0
 	for _, id in ipairs(boss.items or {}) do
-		local d = J.Drop(id, boss.npc)
+		local d = J.Drop(id, boss.npcOf and boss.npcOf[id] or boss.npc)
 		if d.fit == "up" then ups = ups + 1 end
 		if state.all or d.fit ~= "no" then drops[#drops + 1] = d end
 	end
@@ -512,16 +607,17 @@ local function drawBoss(boss, label, y)
 		return a.id < b.id
 	end)
 	h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("RIGHT", ui.rscroll.child, "RIGHT", 0, 0)
-	h.glyph:SetTexture(K.MEDIA .. "icon-kill")
+	h.glyph:SetTexture(K.MEDIA .. (boss.trash and "icon-collect" or "icon-kill"))
 	h.glyph:SetVertexColor(BP.Color("textDim"))
 	h.label:SetText(label)
+	h.label:SetTextColor(BP.Color(boss.trash and "textDim" or "npc"))
 	h.count:SetText(ups > 0 and (ups .. (ups == 1 and " upgrade" or " upgrades")) or (#drops == 0 and "nothing for you" or ""))
 	h.count:SetTextColor(BP.Color(ups > 0 and "success" or "textMuted"))
 	y = y + HEAD_H + 2
 	for _, d in ipairs(drops) do
 		local r = ui.drops:Next()
 		r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", ui.rscroll.child, "RIGHT", 0, 0)
-		fillDrop(r, d, boss)
+		fillDrop(r, d, boss.trash and { name = boss.mobOf[d.id], npc = boss.npcOf[d.id] } or boss)
 		y = y + DROP_H
 	end
 	return y + 10, ups
@@ -538,6 +634,7 @@ function J.Render()
 	local body = ui.rscroll.child
 	local y = 8
 	if state.query then
+		if not J.TrashReady() then J.BuildTrash(function() J.Render() end) end
 		local hits = J.Search(state.query)
 		ui.title:SetText('"' .. state.query .. '"')
 		ui.sub:SetText(#hits == 0 and "No drops match." or (#hits .. (#hits >= MAX_HITS and "+ drops" or (#hits == 1 and " drop" or " drops"))
@@ -547,6 +644,7 @@ function J.Render()
 		while i <= #hits do
 			local hit = hits[i]
 			local boss = { name = hit.boss.name, npc = hit.boss.npc, items = {} }
+			boss.trash, boss.npcOf, boss.mobOf = hit.boss.trash, hit.boss.npcOf, hit.boss.mobOf
 			while i <= #hits and hits[i].boss == hit.boss do boss.items[#boss.items + 1] = hits[i].d.id; i = i + 1 end
 			y = drawBoss(boss, hit.inst.rec.name .. "  ·  " .. hit.boss.name, y)
 		end
@@ -556,6 +654,17 @@ function J.Render()
 			local u
 			y, u = drawBoss(b, b.name, y)
 			total = total + u
+		end
+		-- Then the trash, once the mobs are read (the first time, a moment).
+		if J.TrashReady() then
+			local t = J.Trash(sel.rec)
+			if t then
+				local u
+				y, u = drawBoss(t, "Trash", y)
+				total = total + u
+			end
+		else
+			J.BuildTrash(function() J.Render() end)
 		end
 		ui.title:SetText(sel.rec.name)
 		ui.sub:SetText(J.Range(sel) .. ((sel.lo and sel.hi) and " levels" or "")

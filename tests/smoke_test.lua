@@ -841,10 +841,48 @@ do
 	assert(J.state.sel == "strat", "the first place chosen")
 	J.state.query = "rivendare"; J.Render()
 	J.state.query = nil
+	-- Trash: the place's other mobs' drops (from the items' sources), after its bosses.
+	local oldNpc, oldItem = P.Codex.Npc, P.Codex.Item
+	P.Codex.Npc = function(id)
+		if id == 950 then return { name = "Skeletal Guardian", instance = "strat" } end
+		if id == 951 then return { name = "Baron's double", instance = "strat", boss = true } end
+		return oldNpc(id)
+	end
+	P.Codex.Item = function(id)
+		if id == 1013 then return { sources = { { type = "drop", npc = 950, instance = "strat", chance = 3 }, { type = "drop", npc = 951, instance = "strat", chance = 20 } } } end
+		if id == 1009 then return { sources = { { type = "drop", npc = 950, instance = "strat", chance = 0.02 } } } end
+		return oldItem(id)
+	end
+	J.ForgetTrash(); J.BuildTrash()
+	local t = J.Trash(strat)
+	assert(t and #t.items == 1 and t.items[1] == 1013 and t.mobOf[1013] == "Skeletal Guardian",
+		"trash: the mob's drop at 1% or better, not a boss mob's, not a world drop at 0.02%")
+	J.state.all = true
+	local found = false
+	for _, h in ipairs(J.Search("Item1013")) do if h.boss.trash and h.d.id == 1013 then found = true end end
+	assert(found, "a search finds trash drops too")
+	J.state.all = false
+	P.Codex.Npc, P.Codex.Item = oldNpc, oldItem
+	J.ForgetTrash()
 	BP.Toggle("plan")
 	P.Codex.Instance, P.Codex.Each = oldInst, oldEach
 end
 print("journal ok")
+
+-- Another class's gear stays out: Naxxramas's Frostfire pieces (a Mage quest,
+-- and a bare row for its Argent Dawn standing) are no route for a priest.
+do
+	local quest = { type = "quest", available = false, why = "class", src = { type = "quest", quest = 9098 } }
+	local repRow = { type = "rep", available = false, why = "reputation", src = { type = "rep", faction = 529, standing = 6 } }
+	assert(BP.ClassLocked({ repRow, quest }), "a source marked for another class: the item is that class's")
+	assert(not BP.ClassLocked({ repRow }), "a reputation row alone isn't a class lock")
+	assert(BP.GateOnly(repRow, { repRow, quest }), "a bare reputation row beside a quest is the quest's standing")
+	local vendorRep = { type = "rep", why = "reputation", src = { type = "rep", faction = 529, standing = 6, npc = 10857 } }
+	assert(not BP.GateOnly(vendorRep, { vendorRep, quest }), "a quartermaster's row is a real source")
+	assert(not BP.GateOnly(repRow, { repRow }), "alone, a reputation row stands")
+end
+print("class lock ok")
+
 
 -- Loot rolls: a line for an upgrade or a plan pick, none for gear you can't wear.
 do

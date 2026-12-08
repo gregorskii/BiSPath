@@ -161,7 +161,14 @@ function M.DungeonLoot(inst)
 	local lv = level()
 	local ups = {}
 	for _, r in ipairs(M.DungeonUpgrades(inst)) do ups[r.item] = r end
-	local key = tostring(inst.key) .. ":" .. lv .. ":" .. tostring(dcache.key)
+	local Jn = BP.Journal
+	if Jn and Jn.TrashReady and not Jn.TrashReady() then
+		Jn.BuildTrash(function()
+			M.lootCache = nil
+			if BP.Tracker and BP.Tracker.Refresh then BP.Tracker.Refresh() end
+		end)
+	end
+	local key = tostring(inst.key) .. ":" .. lv .. ":" .. tostring(dcache.key) .. ":" .. tostring(Jn and Jn.TrashReady and Jn.TrashReady())
 	if M.lootCache and M.lootCache.key == key then
 		for _, b in ipairs(M.lootCache.list) do b.killed = M.Killed(b.name) end
 		return M.lootCache.list
@@ -199,6 +206,30 @@ function M.DungeonLoot(inst)
 			end
 		end
 		out[#out + 1] = { name = boss.name, npc = boss.npc, items = sorted(items), killed = M.Killed(boss.name) }
+	end
+	-- The trash: its mobs' drops (the Dungeons tab's index), after the bosses.
+	local t = Jn and Jn.Trash and Jn.Trash(inst)
+	if t then
+		local items = {}
+		for _, id in ipairs(t.items) do
+			if not seen[id] then
+				seen[id] = true
+				local e = entry(id, chanceOf(id, t.npcOf[id]))
+				if e then
+					e.mob, e.npc = t.mobOf[id], t.npcOf[id]
+					-- Not among the bosses' upgrades: judged here.
+					if not e.up then
+						local r = M.Judge(id, 3)
+						if r then
+							r.boss, r.bossNpc, r.chance = e.mob, e.npc, e.chance
+							e.up, e.score = r, 1e9
+						end
+					end
+					items[#items + 1] = e
+				end
+			end
+		end
+		if #items > 0 then out[#out + 1] = { name = "Trash", trash = true, items = sorted(items), killed = false } end
 	end
 	local rest = {}
 	for id, r in pairs(ups) do

@@ -716,6 +716,28 @@ end
 -- Every source as the plan sees it: its time, the gold it costs (kept apart:
 -- gold spent, not time), and Faire sources under their own switch. A Faire
 -- prize bought with tickets adds the turn-ins' time.
+-- Another class's gear: a source Polestar marks "Mage only" (why = "class")
+-- means the item is that class's, whatever its other rows say (Naxxramas's
+-- Frostfire pieces: a Mage quest, and a row for its Argent Dawn standing).
+local function classLocked(rows)
+	for _, row in ipairs(rows) do
+		if row.why == "class" then return true end
+	end
+	return false
+end
+BP.ClassLocked = classLocked
+
+-- A bare reputation row (no vendor) beside a quest is that quest's standing,
+-- not a way to get the item: on its own it read as "earn Honored, have it".
+local function gateOnly(row, rows)
+	if row.type ~= "rep" or (row.src and row.src.npc) then return false end
+	for _, other in ipairs(rows) do
+		if other ~= row and other.type == "quest" then return true end
+	end
+	return false
+end
+BP.GateOnly = gateOnly
+
 local function judgeRow(row, target, bl, itemId, p)
 	local j = judgeRowRaw(row, target, bl, itemId, p)
 	if not j then return nil end
@@ -941,7 +963,7 @@ BP.On("LOGIN", function()
 		if orig then BP[name] = function(...) cache.judged = {}; return orig(...) end end
 	end
 end)
-function BP.ClearCache() clearAnswers(); cache.ids = nil; cache.travel = {}; if BP.ClearLongevity then BP.ClearLongevity() end; if BP.Zone and BP.Zone.ClearIndex then BP.Zone.ClearIndex() end end
+function BP.ClearCache() clearAnswers(); cache.ids = nil; cache.travel = {}; if BP.ClearLongevity then BP.ClearLongevity() end; if BP.Zone and BP.Zone.ClearIndex then BP.Zone.ClearIndex() end; if BP.Journal and BP.Journal.ForgetTrash then BP.Journal.ForgetTrash() end end
 
 ---------------------------------------------------------------------------
 -- The log: where a run spent its time (/bis log)
@@ -1306,9 +1328,13 @@ local function run(progress)
 				count("sources judged (cached)")
 			else
 				judged = {}
-				for _, row in ipairs(rows) do
-					local j = judgeRow(row, target, bl, e.id, me)
-					if j then judged[#judged + 1] = j end
+				if not classLocked(rows) then
+					for _, row in ipairs(rows) do
+						if not gateOnly(row, rows) then
+							local j = judgeRow(row, target, bl, e.id, me)
+							if j then judged[#judged + 1] = j end
+						end
+					end
 				end
 				cache.judged[jk] = judged
 			end
