@@ -6,7 +6,23 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.13-alpha] - 2026-12-08
+
 ### Added
+- A Dungeons tab in the window: every dungeon and raid in Polestar's data,
+  yours (for your level) first, each boss with what it drops and what that is
+  for you: an upgrade and how much, gear for your spec that is no gain, or not
+  for you; with each drop's chance, under column headings. "For your
+  level" goes by the level of each place's gear, not its widest level range. "For you" or "All drops", and a search
+  across every item, boss and place. Click a drop for Polestar's guide to it;
+  Shift-click links it. `/bpath dungeons` opens it.
+- Auction House sorts: Best value (the most upgrade for the gold it really
+  costs you), the default, then Upgrade, Price: low and Price: high. The
+  column headings sort too: click Upgrade, Price or Leveling cost to sort by
+  it, again to turn it; an arrow marks the sorted one. A second column sorts
+  within the first's bands: Upgrade, then Price lists the upgrade bands
+  (new slot, +50% or more, ...) highest first, the cheapest first in each.
+
 - The tracker has two tabs: Plan (your current pick and the ones after it,
   then your other characters' upgrades) and Here (where you are). Here opens
   by itself when you go into a dungeon or raid, and goes back to Plan when you
@@ -18,6 +34,9 @@ All notable changes to BiS Path. The format follows
   reward is an upgrade, not just the top three.
 - Gain tooltips say what the percent means: over the item you wear in that
   slot, by Forever Leveling BiS's score for your spec.
+- Item tooltips in BiS Path's windows (the tracker, the Auction House window,
+  the Dungeons tab, the plan) show what you wear in that slot beside them,
+  as the game does with Shift held, so the gain has something to compare.
 
 ### Changed
 - The tracker follows Polestar's guide window: the starlit band behind its
@@ -32,6 +51,16 @@ All notable changes to BiS Path. The format follows
   as its name over its slot, the level you wear it at and how many are listed.
 
 ### Fixed
+- The Auction House found nothing at your own level ("No gear you can use is
+  listed"): its search asked for usable items only, which Forever's Auction
+  House answers with nothing. What you can wear is now judged by BiS Path.
+- The Auction House window is solid over the Auction House, whatever your
+  Polestar look's opacity, and sits above other add-ons' windows.
+- Item names show their quality's colour before the game has loaded the
+  item (from Polestar's item data), in the tracker and both windows.
+- Big prices no longer run into the next column: from a gold up the copper is
+  left off, from a hundred gold the silver too (the tooltip has it all).
+
 - "Attempt to perform boolean test on a secret boolean value": the client
   hides some answers from add-ons (your AFK flag, combat, other units in
   instances). BiS Path no longer tests them, so it stops erroring and leaves
