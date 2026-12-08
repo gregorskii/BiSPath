@@ -62,6 +62,13 @@ function BP.Known(v)
 	return v
 end
 
+-- The game's side-by-side "currently equipped" tooltips beside an item
+-- tooltip BiS Path shows (the game adds them only with Shift held, or its
+-- "always compare" option, to tooltips it opens itself).
+function BP.Compare(tt)
+	if GameTooltip_ShowCompareItem and tt then pcall(GameTooltip_ShowCompareItem, tt) end
+end
+
 function BP.Account()
 	BiSPathDB = BiSPathDB or {}
 	BiSPathDB.window = BiSPathDB.window or {}

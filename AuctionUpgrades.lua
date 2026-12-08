@@ -34,7 +34,7 @@ local state = {
 	found = {},       -- key -> listing
 	results = {},     -- upgrades, sorted
 	status = nil,
-	sort = "price",   -- price | pct | value
+	sort = "value",   -- value (upgrade per gold, the default) | pct | price (low first) | priceHigh
 	kind = nil,       -- armor | weapons | jewelry, or nil for all
 	slot = nil,       -- one slot group, or nil for all
 	maxPrice = nil,   -- copper, "afford" (what you have), or nil
@@ -125,18 +125,57 @@ end
 -- The list
 ---------------------------------------------------------------------------
 
+-- Each order: the field and which way. A column heading's click sorts by it
+-- (its natural way first: biggest upgrade, cheapest), a second click turns it.
+local ORDER = {
+	value = { f = "value", desc = true }, -- Best value: upgrade per gold of leveling cost
+	pct = { f = "pct", desc = true }, pctLow = { f = "pct", desc = false },
+	price = { f = "price", desc = false }, priceHigh = { f = "price", desc = true },
+	net = { f = "net", desc = false }, netHigh = { f = "net", desc = true },
+}
+AH.ORDER = ORDER
+local function field(r, f)
+	if f == "pct" then return r.pct or 1e9 end -- an empty slot ("new") counts as the most
+	if f == "net" then return r.net or r.price end
+	return r[f] or 0
+end
+-- Two sorts at once: a column picked after another sorts within its bands
+-- ("Upgrade, then Price": upgrades in bands, highest first, the cheapest
+-- first in each). Percents almost never tie, so without bands the second
+-- sort would change nothing.
+function AH.Band(r, f)
+	if f == "pct" then
+		local p = r.pct
+		if not p then return 5, "New slot" end
+		if p >= 50 then return 4, "+50% or more" elseif p >= 25 then return 3, "+25% to +50%"
+		elseif p >= 10 then return 2, "+10% to +25%" end
+		return 1, "Under +10%"
+	end
+	local v = (f == "net") and (r.net or r.price) or r.price
+	if v < 10000 then return 1, "Under 1 gold" elseif v < 100000 then return 2, "1 to 10 gold"
+	elseif v < 1000000 then return 3, "10 to 100 gold" end
+	return 4, "100 gold or more"
+end
+local function banded()
+	local o = ORDER[state.sort]
+	return state.sort2 and ORDER[state.sort2] and o and o.f ~= "value" and ORDER[state.sort2].f ~= o.f
+end
+AH.Banded = banded
 local function sortResults()
-	local by = state.sort
+	local o = ORDER[state.sort] or ORDER.value
+	local o2 = banded() and ORDER[state.sort2] or nil
 	table.sort(state.results, function(a, b)
-		if by == "price" then
-			if a.price ~= b.price then return a.price < b.price end
-			if (a.pct or 1e9) ~= (b.pct or 1e9) then return (a.pct or 1e9) > (b.pct or 1e9) end
-			return tostring(a.key) < tostring(b.key)
-		elseif by == "value" then
-			if (a.value or 0) ~= (b.value or 0) then return (a.value or 0) > (b.value or 0) end
+		if o2 then
+			local ba, bb = AH.Band(a, o.f), AH.Band(b, o.f)
+			if ba ~= bb then if o.desc then return ba > bb end return ba < bb end
+			local va, vb = field(a, o2.f), field(b, o2.f)
+			if va ~= vb then if o2.desc then return va > vb end return va < vb end
 		end
+		local va, vb = field(a, o.f), field(b, o.f)
+		if va ~= vb then if o.desc then return va > vb end return va < vb end
 		if (a.pct or 1e9) ~= (b.pct or 1e9) then return (a.pct or 1e9) > (b.pct or 1e9) end
-		return a.price < b.price
+		if a.price ~= b.price then return a.price < b.price end
+		return tostring(a.key) < tostring(b.key)
 	end)
 end
 
@@ -220,6 +259,14 @@ local function hasStat(l, key)
 end
 
 local function money(c) return BP.Money(c) end
+-- A price for a column: to the copper under a gold, no copper from one
+-- gold, gold alone from a hundred (the tooltip has it to the copper).
+local function short(c)
+	c = math.floor(c or 0)
+	if c >= 1000000 then return BP.Money(c - c % 10000) end
+	if c >= 10000 then return BP.Money(c - c % 100) end
+	return BP.Money(c)
+end
 local function myMoney() return GetMoney and GetMoney() or nil end
 
 -- The price cap in copper: a sum, what you have, or nil.
@@ -364,8 +411,7 @@ local function nextQuery()
 	end
 	send(function()
 		local A = api()
-		trace("send " .. state.phase .. ": levels " .. tostring(q.minLevel) .. "-" .. tostring(q.maxLevel)
-			.. (q.filters and #q.filters > 0 and ", usable only" or ""))
+		trace("send " .. state.phase .. ": levels " .. tostring(q.minLevel) .. "-" .. tostring(q.maxLevel))
 		local ok, err = pcall(A.SendBrowseQuery, q)
 		if not ok then
 			state.scanning, state.status = false, "The Auction House didn't take the search: " .. tostring(err)
@@ -381,12 +427,14 @@ function AH.Queries()
 	local itemClass = E.ItemClass or {}
 	local classes = { { classID = itemClass.Weapon or 2 }, { classID = itemClass.Armor or 4 } }
 	local sortOrder = E.AuctionHouseSortOrder and E.AuctionHouseSortOrder.Price or 0
-	local usable = E.AuctionHouseFilter and E.AuctionHouseFilter.UsableOnly
+	-- No "usable only" filter: Forever's Auction House answers it with
+	-- nothing, so the search for your level came back empty. What you can
+	-- wear is judged here (BP.Usable) for both searches alike.
 	local function query(minL, maxL, filters)
 		return { searchString = "", sorts = { { sortOrder = sortOrder, reverseSort = false } },
 			minLevel = minL, maxLevel = maxL, filters = filters, itemClassFilters = classes }
 	end
-	local out = { query(math.max(1, level - 10), level, usable and { usable } or {}) }
+	local out = { query(math.max(1, level - 10), level, {}) }
 	if db().ahead ~= false and level < 60 then
 		out[2] = query(level + 1, math.min(60, level + LEVELS_AHEAD), {})
 	end
@@ -503,7 +551,14 @@ end
 -- The window
 ---------------------------------------------------------------------------
 
-local SORTS = { { "price", "Cheapest" }, { "pct", "Upgrade" }, { "value", "Per gold" } }
+-- Best value: the most upgrade for the gold it really costs you (the price
+-- less what a vendor pays back), the default; then by upgrade, or by price.
+local SORTS = {
+	{ "value", "Best value", "The most upgrade for the gold: upgrade % per gold of leveling cost (the price less what a vendor pays you back)." },
+	{ "pct", "Upgrade", "The biggest upgrade first." },
+	{ "price", "Price: low", "The cheapest first." },
+	{ "priceHigh", "Price: high", "The dearest first." },
+}
 
 local function priceLabel(c)
 	if c == "afford" then return "What I can afford" end
@@ -594,13 +649,19 @@ local function build()
 	K = BP.UIKit
 	frame = CreateFrame("Frame", "BiSPathAuction", UIParent)
 	frame:SetSize(WIDTH, TOP + 20 + ROWS * ROW_H + 8)
-	frame:SetFrameStrata("HIGH")
+	-- Over other add-ons' windows by the Auction House (a bag window drawn
+	-- in a high layer, faded, showed through it), and in front when opened.
+	frame:SetFrameStrata("FULLSCREEN")
+	frame:SetToplevel(true)
 	frame:SetClampedToScreen(true)
 	frame:SetMovable(true)
 	frame:EnableMouse(true)
-	local bg = K.tex(frame, "BACKGROUND", "bg")
+	-- A solid ground whatever the look's opacity (a see-through Polestar
+	-- look shows the Auction House through the prices otherwise).
+	local bg = frame:CreateTexture(nil, "BACKGROUND")
+	local br, bgc, bb = BP.Color("bg")
+	bg:SetColorTexture(br, bgc, bb, 0.98)
 	bg:SetAllPoints()
-	bg:SetAlpha(0.95)
 	BP.Border(frame, 1, 1, 1, 0.12)
 
 	local bar = CreateFrame("Button", nil, frame)
@@ -746,9 +807,13 @@ local function build()
 
 	label("Sort", ROW3)
 	frame.sorts = segments(SORTS, ROW3, function(key)
-		state.sort = key; db().sort = key
+		state.sort, state.sort2 = key, nil; db().sort, db().sort2 = key, nil
 		sortResults(); AH.Refresh()
 	end)
+	for i, b in ipairs(frame.sorts) do
+		local so = SORTS[i]
+		b.tooltip = function(tt) tt:AddLine(so[2]); tt:AddLine(so[3], 0.7, 0.7, 0.7, true) end
+	end
 
 	frame.status = K.text(frame, "small", "textMuted")
 	frame.status:SetPoint("TOPLEFT", 16, -200)
@@ -782,32 +847,59 @@ local function build()
 	local itemCap = K.text(head, "label", "textMuted")
 	itemCap:SetPoint("LEFT", 16, 0)
 	itemCap:SetText("Item")
-	local function cap(textStr, right)
-		local fs = K.text(head, "label", "textMuted", "RIGHT")
-		fs:SetPoint("RIGHT", right, 0)
-		fs:SetText(textStr)
-		return fs
+	-- Sortable headings: a click sorts by the column, again turns it; the
+	-- sorted one in text with an arrow for its way.
+	frame.cols = {}
+	local function col(textStr, right, width, key, turned, tip)
+		local b = CreateFrame("Button", nil, head)
+		b:SetSize(width, 20)
+		b:SetPoint("RIGHT", right, 0)
+		b.label = K.text(b, "label", "textMuted", "RIGHT")
+		b.label:SetPoint("RIGHT", 0, 0)
+		b.label:SetText(textStr)
+		b.arrow = b:CreateTexture(nil, "ARTWORK")
+		b.arrow:SetSize(10, 10)
+		b.arrow:SetPoint("RIGHT", b.label, "LEFT", -4, 0)
+		b.key, b.turned = key, turned
+		-- The first column clicked sorts; another after it sorts within the
+		-- first's bands; a click on either turns its way.
+		b:SetScript("OnClick", function(self)
+			local function mine(k) return k == self.key or k == self.turned end
+			if mine(state.sort) then
+				state.sort = (state.sort == self.key) and self.turned or self.key
+			elseif mine(state.sort2) then
+				state.sort2 = (state.sort2 == self.key) and self.turned or self.key
+			elseif ORDER[state.sort] and ORDER[state.sort].f ~= "value" then
+				state.sort2 = self.key
+			else
+				state.sort, state.sort2 = self.key, nil
+			end
+			db().sort, db().sort2 = state.sort, state.sort2
+			sortResults(); AH.Refresh()
+		end)
+		b:SetScript("OnEnter", function(self)
+			self.label:SetTextColor(BP.Color("text"))
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(textStr)
+			for _, line in ipairs(tip) do GameTooltip:AddLine(line, 0.8, 0.8, 0.8, true) end
+			GameTooltip:AddLine("Click to sort by it, again to turn it. After another column, it sorts within that one's bands (Upgrade, then Price: the cheapest of each upgrade band first). Sort above goes back to one.", 0.6, 0.6, 0.6, true)
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide(); AH.Refresh() end)
+		frame.cols[#frame.cols + 1] = b
+		return b
 	end
-	cap("Upgrade", -200); cap("Price", -108)
-	local lv = CreateFrame("Button", nil, head)
-	lv:SetSize(92, 18)
-	lv:SetPoint("RIGHT", -12, 0)
-	lv.label = K.text(lv, "label", "textMuted", "RIGHT")
-	lv.label:SetPoint("RIGHT", -4, 0)
-	lv.label:SetText("Leveling cost")
-	lv:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		GameTooltip:AddLine("Leveling cost")
-		GameTooltip:AddLine("The price less what a vendor pays you when you outgrow the item and sell it.", 1, 1, 1, true)
-		GameTooltip:AddLine("Once you wear it, it's soulbound: the Auction House won't take it back, but any vendor will. So a 1g item a vendor buys for 98s costs you 2s for the levels you wear it.", 0.8, 0.8, 0.8, true)
-		GameTooltip:AddLine("Per gold sorts by it. Price filters use the full price: that's what you need on hand.", 0.6, 0.6, 0.6, true)
-		GameTooltip:Show()
-	end)
-	lv:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	col("Upgrade", -222, 90, "pct", "pctLow", { "How much better than what you wear in that slot." })
+	col("Price", -124, 90, "price", "priceHigh", { "The cheapest listing's price." })
+	col("Leveling cost", -16, 104, "net", "netHigh", {
+		"The price less what a vendor pays you when you outgrow the item and sell it.",
+		"Once you wear it, it's soulbound: the Auction House won't take it back, but any vendor will. So a 1g item a vendor buys for 98s costs you 2s for the levels you wear it.",
+		"Best value sorts by upgrade per gold of it. Price filters use the full price: that's what you need on hand." })
 	frame.colHead = head
 
 	state.sort = db().sort or state.sort
-	frame:SetScript("OnShow", function() place(); AH.Refresh() end)
+	state.sort2 = db().sort2
+	frame:SetScript("OnShow", function(self) place(); if self.Raise then self:Raise() end; AH.Refresh() end)
 	frame:Hide()
 	tinsert(UISpecialFrames, "BiSPathAuction")
 end
@@ -841,7 +933,7 @@ local function openMenu(anchor, items, width)
 	local m = frame.menu
 	if not m then
 		m = CreateFrame("Frame", nil, frame)
-		m:SetFrameStrata("DIALOG")
+		m:SetFrameStrata("FULLSCREEN_DIALOG")
 		local bg = K.tex(m, "BACKGROUND", "panel")
 		bg:SetAllPoints()
 		BP.Border(m, 1, 1, 1, 0.18)
@@ -932,16 +1024,16 @@ local function row(i)
 	r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	r.name = K.text(r, "label", "text")
 	r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 10, 1)
-	r.name:SetPoint("RIGHT", -250, 0)
+	r.name:SetPoint("RIGHT", -290, 0)
 	r.name:SetJustifyH("LEFT")
 	r.sub = K.text(r, "small", "textMuted")
 	r.sub:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 10, -1)
-	r.sub:SetPoint("RIGHT", -250, 0)
+	r.sub:SetPoint("RIGHT", -290, 0)
 	r.sub:SetJustifyH("LEFT")
 	r.gain = K.text(r, "number", "success", "RIGHT")
-	r.gain:SetPoint("RIGHT", -200, 0)
+	r.gain:SetPoint("RIGHT", -222, 0)
 	r.price = K.text(r, "number", "text", "RIGHT")
-	r.price:SetPoint("RIGHT", -108, 0)
+	r.price:SetPoint("RIGHT", -124, 0)
 	r.net = K.text(r, "number", "textDim", "RIGHT")
 	r.net:SetPoint("RIGHT", -16, 0)
 	r:SetScript("OnEnter", function(self)
@@ -960,7 +1052,7 @@ local function row(i)
 		local have = myMoney()
 		if have and l.price > have then GameTooltip:AddLine("More than you have (" .. money(have) .. ")", 1, 0.4, 0.4) end
 		GameTooltip:AddLine("Click: search it in the Auction House, to buy there", 0.6, 0.6, 0.6)
-		GameTooltip:Show()
+		GameTooltip:Show(); BP.Compare(GameTooltip)
 	end)
 	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	r:SetScript("OnClick", function(self) if self.listing then AH.Search(self.listing) end end)
@@ -971,6 +1063,18 @@ end
 function AH.Refresh()
 	if not (frame and frame:IsShown()) then return end
 	for _, b in ipairs(frame.sorts) do b:SetOn(b.key == state.sort) end
+	local two = banded()
+	for _, b in ipairs(frame.cols) do
+		local first = state.sort == b.key or state.sort == b.turned
+		local second = two and (state.sort2 == b.key or state.sort2 == b.turned)
+		b.label:SetTextColor(BP.Color((first or second) and "text" or "textMuted"))
+		b.arrow:SetShown(first or second or false)
+		if first or second then
+			local o = ORDER[first and state.sort or state.sort2]
+			b.arrow:SetTexture(K.MEDIA .. (o.desc and "chevron-down" or "chevron-up"))
+			b.arrow:SetVertexColor(BP.Color(first and "accent" or "textDim"))
+		end
+	end
 	frame.ahead:SetOn(db().ahead ~= false)
 	for _, b in ipairs(frame.kinds) do b:SetOn(b.key == state.kind) end
 	frame.slotPill:SetOn(state.slot ~= nil)
@@ -1012,7 +1116,39 @@ function AH.Refresh()
 	local y = 0
 	frame.colHead:SetShown(#state.results > 0)
 	if #state.results > 0 then y = 24 end
+	-- With two sorts, a small header over each of the first's bands.
+	frame.bandHeads = frame.bandHeads or {}
+	for _, h in ipairs(frame.bandHeads) do h:Hide() end
+	local nb, lastBand = 0, nil
+	local bandField = banded() and ORDER[state.sort].f or nil
 	for i, l in ipairs(state.results) do
+		if bandField then
+			local bn, bl = AH.Band(l, bandField)
+			if bn ~= lastBand then
+				lastBand = bn
+				nb = nb + 1
+				local h = frame.bandHeads[nb]
+				if not h then
+					h = CreateFrame("Frame", nil, frame.body)
+					h:SetHeight(26)
+					h.label = K.text(h, "small", "textMuted")
+					h.label:SetPoint("BOTTOMLEFT", 16, 5)
+					h.count = K.text(h, "number", "textMuted", "RIGHT")
+					h.count:SetPoint("BOTTOMRIGHT", -16, 5)
+					h.rule = wash(h:CreateTexture(nil, "ARTWORK"), "divider")
+					h.rule:SetHeight(1)
+					h.rule:SetPoint("BOTTOMLEFT", 16, 0); h.rule:SetPoint("BOTTOMRIGHT", -16, 0)
+					frame.bandHeads[nb] = h
+				end
+				local n = 0
+				for _, o in ipairs(state.results) do if AH.Band(o, bandField) == bn then n = n + 1 end end
+				h.label:SetText(bl)
+				h.count:SetText(tostring(n))
+				h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("RIGHT", frame.body, "RIGHT", 0, 0)
+				h:Show()
+				y = y + 26
+			end
+		end
 		local r = row(i)
 		r.listing = l
 		r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", frame.body, "RIGHT", 0, 0)
@@ -1022,10 +1158,10 @@ function AH.Refresh()
 		r.sub:SetText(l.slot .. (l.atLevel and ("  ·  wear at " .. l.atLevel) or "")
 			.. (l.listings > 1 and ("  ·  " .. l.listings .. " listed") or ""))
 		r.gain:SetText(BP.GainText({ gainPct = l.pct, newSlot = l.pct == nil, value = l.points }))
-		r.price:SetText(money(l.price))
+		r.price:SetText(short(l.price))
 		local have = myMoney()
 		if have and l.price > have then r.price:SetTextColor(1, 0.4, 0.4) else r.price:SetTextColor(1, 1, 1) end
-		r.net:SetText(l.net == nil and "|c" .. BP.Hex("textMuted") .. "..|r" or (l.net > 0 and money(l.net) or "free"))
+		r.net:SetText(l.net == nil and "|c" .. BP.Hex("textMuted") .. "..|r" or (l.net > 0 and short(l.net) or "free"))
 		r:Show()
 		y = y + ROW_H
 	end

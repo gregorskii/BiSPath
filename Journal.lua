@@ -1,0 +1,576 @@
+-- BiS Path's dungeon journal: the main window's Dungeons tab. Every dungeon
+-- and raid in Polestar's Codex, boss by boss, with what each drops and what
+-- it would be for you: an upgrade (and how much), gear for your spec that is
+-- no gain, or not for you. A search finds an item, a boss or a place across
+-- all of them.
+--
+-- Left: a search well, Dungeons | Raids, then the list (yours, for your
+-- level, first). Right: the one chosen, its bosses as list headers and their
+-- drops as rows; "For you" (the default) keeps to gear your class wears and
+-- your spec values, "All drops" shows everything.
+local _, ns = ...
+local BP = ns.BP
+
+local J = {}
+BP.Journal = J
+
+local K
+local page, ui
+local state = { kind = "dungeon", sel = nil, query = nil, all = false }
+J.state = state -- for tests
+
+local LIST_W, HEAD_H, INSET, GUTTER, TEXT_X = 232, 30, 16, 16, 44
+local DROP_H, COL_FIT, COL_CHANCE = 42, 120, 90 -- a drop's row; its two columns' widths
+local MAX_HITS = 200 -- search rows shown at most
+
+local function codex() return Polestar and Polestar.Codex end
+local function level() return UnitLevel("player") or 1 end
+
+-- A wash (hover, selected, divider): ink at the look's alpha.
+local function wash(t, name)
+	local Th = Polestar and Polestar.Theme
+	if Th and Th.Wash then
+		local ok, r, g, b, a = pcall(Th.Wash, name)
+		if ok and r then t:SetColorTexture(r, g, b, a or 1) return t end
+	end
+	t:SetColorTexture(1, 1, 1, ({ hover = 0.07, selected = 0.12 })[name] or 0.1)
+	return t
+end
+
+local function legible(r, g, b)
+	local Th = Polestar and Polestar.Theme
+	if Th and Th.Legible and r then
+		local ok, lr, lg, lb = pcall(Th.Legible, r, g, b)
+		if ok and lr then return lr, lg, lb end
+	end
+	return r, g, b
+end
+
+---------------------------------------------------------------------------
+-- Data
+---------------------------------------------------------------------------
+
+-- The level its gear is for: the middle required level of its drops (the
+-- Codex's ranges can run to 60 for a late quest, so "22-60" Blackfathom
+-- Deeps isn't a level-56 dungeon). Cached per instance.
+local gearLevel = {}
+function J.GearLevel(rec)
+	if gearLevel[rec.key] ~= nil then return gearLevel[rec.key] or nil end
+	local IDB = Polestar and Polestar.ItemDB
+	local reqs = {}
+	for _, b in ipairs(rec.bosses or {}) do
+		for _, id in ipairs(b.items or {}) do
+			local it = IDB and IDB.Get and IDB.Get(id)
+			if it and BP.INV_GROUP[it.inv] and (it.req or 0) > 0 then reqs[#reqs + 1] = it.req end
+		end
+	end
+	table.sort(reqs)
+	local mid = reqs[math.floor((#reqs + 1) / 2)]
+	gearLevel[rec.key] = mid or false
+	return mid
+end
+
+-- Every instance of a kind ("dungeon" or "raid"), sorted: those for your
+-- level first, then by the level of their gear, then the rest by name.
+-- Each: the Codex record plus `yours`: you can go in, and its gear is
+-- within six levels of yours.
+function J.Instances(kind)
+	local C = codex()
+	if not (C and C.Each and C.Instance) then return {} end
+	local out, lv = {}, level()
+	C.Each("instance", function(key)
+		local r = C.Instance(key)
+		if r and ((kind == "raid") == (r.kind == "raid")) then
+			-- The Codex's levels: the least to go in, then the range it's for
+			-- (as Polestar's Lookup shows it).
+			local L = r.levels
+			local lo, hi = L and (L[2] or L[1]), L and (L[3] or L[#L])
+			local gear = J.GearLevel(r)
+			local yours
+			if gear then yours = lv >= (L and L[1] or 0) and math.abs(gear - lv) <= 6
+			else yours = (lo and hi and lv >= lo and lv <= hi) or false end
+			out[#out + 1] = { rec = r, lo = lo, hi = hi, entry = L and L[1] or nil, gear = gear, yours = yours }
+		end
+	end)
+	table.sort(out, function(a, b)
+		if a.yours ~= b.yours then return a.yours end
+		local la, lb = a.gear or a.lo, b.gear or b.lo
+		if (la ~= nil) ~= (lb ~= nil) then return la ~= nil end
+		if la and lb and la ~= lb then return la < lb end
+		return tostring(a.rec.name) < tostring(b.rec.name)
+	end)
+	return out
+end
+
+-- An instance's level range in words: "10–21", or "Forever" for its own.
+function J.Range(e)
+	if e.lo and e.hi then return e.lo == e.hi and tostring(e.lo) or (e.lo .. "–" .. e.hi) end
+	return e.rec.kind == "raid" and "Raid" or "Forever"
+end
+
+local SLOT = {
+	head = "Head", neck = "Neck", shoulder = "Shoulder", back = "Back", chest = "Chest", wrist = "Wrist",
+	hands = "Hands", waist = "Waist", legs = "Legs", feet = "Feet", finger = "Ring", trinket = "Trinket",
+	w2h = "Two-hand", w1h = "One-hand", wmh = "Main hand", woh = "Off hand", shield = "Shield",
+	held = "Off hand", ranged = "Ranged",
+}
+
+-- What a drop is for you: { id, slot, req, chance, fit = "up" | "spec" |
+-- "no", up (the upgrade: pct, points, atLevel) }. "up": an upgrade (at any
+-- level, judged as Moments does); "spec": gear you wear that your spec
+-- values, no gain; "no": not gear, not for your class, or of no use to
+-- your spec. Cached per level and plan.
+local cache, cacheKey = {}, nil
+function J.Drop(id, npc)
+	local key = level() .. ":" .. tostring(BP.LastPlan) .. ":" .. tostring(BP.Settings().minUpgrade)
+	if key ~= cacheKey then cache, cacheKey = {}, key end
+	local ck = id .. ":" .. tostring(npc)
+	if cache[ck] then return cache[ck] end
+	local IDB = Polestar and Polestar.ItemDB
+	local it = IDB and IDB.Get and IDB.Get(id)
+	local group = it and BP.INV_GROUP[it.inv]
+	local d = { id = id, slot = group and (SLOT[group] or group) or nil, req = it and it.req or nil, fit = "no" }
+	d.chance = BP.Moments and BP.Moments.ChanceOf and BP.Moments.ChanceOf(id, npc) or nil
+	if group then
+		local _, classFile = UnitClass("player")
+		local usable = BP.Usable(it, classFile, math.max(level(), it.req or 0))
+		if usable then
+			local up = BP.Moments and BP.Moments.Judge and BP.Moments.Judge(id, 60)
+			if up then d.fit, d.up = "up", up
+			elseif BP.SpecScore and BP.SpecScore(id) then d.fit = "spec" end
+		end
+	end
+	cache[ck] = d
+	return d
+end
+
+local function itemName(id)
+	local C = codex()
+	if C and C.Name then
+		local ok, n = pcall(C.Name, "item", id)
+		if ok and type(n) == "string" and n ~= "" then return n end
+	end
+	return K and K.itemName(id) or ("item " .. id)
+end
+
+-- Search: every drop whose name, boss or place has the words, as
+-- { inst, boss, d } in list order, MAX_HITS at most. A place that matches
+-- brings all its drops; so does a boss.
+function J.Search(q)
+	q = q and q:lower()
+	local out = {}
+	if not q or q == "" then return out end
+	for _, kind in ipairs({ "dungeon", "raid" }) do
+		for _, e in ipairs(J.Instances(kind)) do
+			local placeHit = tostring(e.rec.name):lower():find(q, 1, true) ~= nil
+			for _, b in ipairs(e.rec.bosses or {}) do
+				local bossHit = placeHit or tostring(b.name):lower():find(q, 1, true) ~= nil
+				for _, id in ipairs(b.items or {}) do
+					if bossHit or itemName(id):lower():find(q, 1, true) then
+						local d = J.Drop(id, b.npc)
+						if state.all or d.fit ~= "no" then
+							out[#out + 1] = { inst = e, boss = b, d = d }
+							if #out >= MAX_HITS then return out end
+						end
+					end
+				end
+			end
+		end
+	end
+	return out
+end
+
+---------------------------------------------------------------------------
+-- Widgets
+---------------------------------------------------------------------------
+
+local function segment(parent, label, onClick)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetHeight(24)
+	b.bg = K.tex(b, "BACKGROUND", "panelAlt")
+	b.bg:SetAllPoints()
+	b.hl = wash(b:CreateTexture(nil, "HIGHLIGHT"), "hover")
+	b.hl:SetAllPoints()
+	b.label = K.text(b, "small", "textMuted", "CENTER")
+	b.label:SetPoint("CENTER")
+	b.label:SetText(label)
+	b:SetWidth(b.label:GetStringWidth() + 22)
+	function b:SetOn(on)
+		self.bg:SetShown(on and true or false)
+		self.label:SetTextColor(BP.Color(on and "text" or "textMuted"))
+	end
+	b:SetScript("OnClick", onClick)
+	b:SetOn(false)
+	return b
+end
+
+-- Pools of rows in a scroll child, reused on every draw.
+local function pool(parent, make)
+	local p = { items = {}, n = 0 }
+	function p:Reset() for _, it in ipairs(self.items) do it:Hide() end self.n = 0 end
+	function p:Next()
+		self.n = self.n + 1
+		local it = self.items[self.n]
+		if not it then it = make(parent); self.items[self.n] = it end
+		it:Show()
+		return it
+	end
+	return p
+end
+
+-- A list row (left): the name, its level range at the right; the chosen
+-- one on the selected wash with a 2px accent bar at its edge.
+local function makePlace(parent)
+	local r = CreateFrame("Button", nil, parent)
+	r:SetHeight(28)
+	r.sel = wash(r:CreateTexture(nil, "BACKGROUND"), "selected")
+	r.sel:SetAllPoints()
+	r.bar = K.tex(r, "ARTWORK", "accent")
+	r.bar:SetWidth(2)
+	r.bar:SetPoint("TOPLEFT"); r.bar:SetPoint("BOTTOMLEFT")
+	r.hl = wash(r:CreateTexture(nil, "HIGHLIGHT"), "hover")
+	r.hl:SetAllPoints()
+	r.name = K.text(r, "body", "textDim")
+	r.name:SetPoint("LEFT", INSET, 0)
+	r.name:SetPoint("RIGHT", -64, 0)
+	r.range = K.text(r, "number", "textMuted", "RIGHT")
+	r.range:SetPoint("RIGHT", -INSET, 0)
+	r:SetScript("OnClick", function(self)
+		state.sel = self.key
+		J.Render()
+	end)
+	return r
+end
+
+-- A boss (or, searching, place · boss) header: the kill glyph in the gutter,
+-- the name in the NPC colour, its count at the right, a hairline under it.
+local function makeHead(parent)
+	local h = CreateFrame("Frame", nil, parent)
+	h:SetHeight(HEAD_H)
+	h.glyph = h:CreateTexture(nil, "ARTWORK")
+	h.glyph:SetSize(14, 14)
+	h.glyph:SetPoint("LEFT", GUTTER + 2, 0)
+	h.label = K.text(h, "label", "npc")
+	h.label:SetPoint("LEFT", TEXT_X, 0)
+	h.label:SetPoint("RIGHT", -110, 0)
+	h.count = K.text(h, "number", "textMuted", "RIGHT")
+	h.count:SetPoint("RIGHT", -INSET, 0)
+	h.rule = wash(h:CreateTexture(nil, "ARTWORK"), "divider")
+	h.rule:SetHeight(1)
+	h.rule:SetPoint("BOTTOMLEFT", INSET, 0); h.rule:SetPoint("BOTTOMRIGHT", -INSET, 0)
+	return h
+end
+
+-- A drop: its icon in the gutter, its name in its quality's colour over its
+-- slot (and the level it's worn at), what it is for you, the drop chance.
+local function makeDrop(parent)
+	local r = CreateFrame("Button", nil, parent)
+	r:SetHeight(DROP_H)
+	r.hl = wash(r:CreateTexture(nil, "HIGHLIGHT"), "hover")
+	r.hl:SetAllPoints()
+	-- The item's icon in a frame of its quality's colour.
+	r.frame = CreateFrame("Frame", nil, r)
+	r.frame:SetSize(30, 30)
+	r.frame:SetPoint("LEFT", GUTTER, 0)
+	r.icon = r.frame:CreateTexture(nil, "ARTWORK")
+	r.icon:SetPoint("TOPLEFT", 1, -1); r.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+	r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	r.name = K.text(r, "body", "text")
+	r.name:SetPoint("TOPLEFT", r.frame, "TOPRIGHT", 12, 0)
+	r.name:SetPoint("RIGHT", -(COL_CHANCE + COL_FIT + 24), 0)
+	r.sub = K.text(r, "small", "textMuted")
+	r.sub:SetPoint("BOTTOMLEFT", r.frame, "BOTTOMRIGHT", 12, 0)
+	r.sub:SetPoint("RIGHT", -(COL_CHANCE + COL_FIT + 24), 0)
+	r.fit = K.text(r, "number", "success", "RIGHT")
+	r.fit:SetPoint("RIGHT", -(INSET + COL_CHANCE), 0)
+	r.chance = K.text(r, "number", "textMuted", "RIGHT")
+	r.chance:SetPoint("RIGHT", -INSET, 0)
+	r:RegisterForClicks("LeftButtonUp")
+	r:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetItemByID(self.d.id)
+		local d = self.d
+		GameTooltip:AddLine(" ")
+		if d.fit == "up" then
+			local gain = BP.GainText({ gainPct = d.up.pct, newSlot = d.up.pct == nil, value = d.up.points })
+			GameTooltip:AddLine("|cffe6ba66BiS Path|r  An upgrade: " .. gain .. " " .. (d.slot or "")
+				.. (d.up.atLevel and (" at level " .. d.up.atLevel) or ""), 1, 1, 1, true)
+			local note = BP.GainNote and BP.GainNote({ gainPct = d.up.pct, newSlot = d.up.pct == nil })
+			if note then GameTooltip:AddLine(note, 0.6, 0.6, 0.6, true) end
+		elseif d.fit == "spec" then
+			GameTooltip:AddLine("|cffe6ba66BiS Path|r  For your spec, but no gain over what you wear.", 0.7, 0.7, 0.7, true)
+		else
+			GameTooltip:AddLine("|cffe6ba66BiS Path|r  Not for you: your class doesn't wear it, or your spec doesn't value it.", 0.7, 0.7, 0.7, true)
+		end
+		GameTooltip:AddLine("From " .. tostring(self.boss and self.boss.name or "a boss")
+			.. (d.chance and string.format(", %.0f%% chance", d.chance) or ""), 0.7, 0.7, 0.7, true)
+		GameTooltip:AddLine("Click: Polestar's guide to it  ·  Shift-click: link it in chat", 0.6, 0.6, 0.6, true)
+		GameTooltip:Show(); BP.Compare(GameTooltip)
+	end)
+	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	r:SetScript("OnClick", function(self)
+		if IsShiftKeyDown and IsShiftKeyDown() then
+			local link = GetItemInfo and select(2, GetItemInfo(self.d.id))
+			if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+			return
+		end
+		if BP.Tracker and BP.Tracker.ZoneGuide then
+			BP.Tracker.ZoneGuide({ item = self.d.id, bossNpc = self.boss and self.boss.npc, title = self.boss and self.boss.name })
+		end
+	end)
+	return r
+end
+
+local function fillDrop(r, d, boss)
+	r.d, r.boss = d, boss
+	r.icon:SetTexture(K.itemIcon(d.id))
+	r.icon:SetDesaturated(d.fit == "no")
+	local qr, qg, qb = K.itemColor(d.id)
+	BP.Border(r.frame, qr, qg, qb, d.fit == "no" and 0.35 or 0.8)
+	r.name:SetText(itemName(d.id))
+	if d.fit == "no" then r.name:SetTextColor(BP.Color("textMuted")) else r.name:SetTextColor(legible(K.itemColor(d.id))) end
+	local lv = level()
+	r.sub:SetText((d.slot or "Not gear") .. ((d.req and d.req > lv) and ("  ·  level " .. d.req) or ""))
+	if d.fit == "up" then
+		r.fit:SetText(BP.GainText({ gainPct = d.up.pct, newSlot = d.up.pct == nil, value = d.up.points })
+			.. (d.up.atLevel and ("  at " .. d.up.atLevel) or ""))
+		r.fit:SetTextColor(BP.Color("success"))
+	elseif d.fit == "spec" then
+		r.fit:SetText("no gain"); r.fit:SetTextColor(BP.Color("textMuted"))
+	else
+		r.fit:SetText("not for you"); r.fit:SetTextColor(BP.Color("textMuted"))
+	end
+	local c = d.chance
+	r.chance:SetText(not c and "" or (c < 0.1 and "<0.1%") or (c < 1 and string.format("%.1f%%", c)) or string.format("%.0f%%", c))
+	r:SetAlpha(d.fit == "no" and 0.7 or 1)
+end
+
+---------------------------------------------------------------------------
+-- The page
+---------------------------------------------------------------------------
+
+function J.Build(p)
+	K = BP.UIKit
+	page = p
+	ui = {}
+	-- Left column: the search well, Dungeons | Raids, the list.
+	local left = CreateFrame("Frame", nil, p)
+	left:SetPoint("TOPLEFT", 0, 0); left:SetPoint("BOTTOMLEFT", 0, 0)
+	left:SetWidth(LIST_W)
+	local lbg = K.tex(left, "BACKGROUND", "sidebar")
+	lbg:SetAllPoints()
+	lbg:SetAlpha(0.6)
+	local divider = wash(left:CreateTexture(nil, "ARTWORK"), "divider")
+	divider:SetWidth(1)
+	divider:SetPoint("TOPRIGHT"); divider:SetPoint("BOTTOMRIGHT")
+
+	local box = CreateFrame("EditBox", nil, left)
+	box:SetHeight(30)
+	box:SetPoint("TOPLEFT", INSET, -INSET); box:SetPoint("TOPRIGHT", -INSET, -INSET)
+	box:SetAutoFocus(false)
+	box:SetFontObject(GameFontHighlightSmall)
+	box:SetTextInsets(30, 8, 0, 0)
+	box:SetMaxLetters(40)
+	local well = box:CreateTexture(nil, "BACKGROUND")
+	well:SetColorTexture(0, 0, 0.02, 0.35)
+	well:SetAllPoints()
+	BP.Border(box, 1, 1, 1, 0.1)
+	box.glyph = box:CreateTexture(nil, "ARTWORK")
+	box.glyph:SetSize(13, 13); box.glyph:SetPoint("LEFT", 10, 0)
+	box.glyph:SetTexture(K.MEDIA .. "search")
+	box.glyph:SetVertexColor(BP.Color("textMuted"))
+	box.hint = K.text(box, "label", "textMuted")
+	box.hint:SetPoint("LEFT", 30, 0)
+	box.hint:SetText("Items, bosses, places")
+	box:SetScript("OnTextChanged", function(self)
+		local t = (self:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		self.hint:SetShown(t == "")
+		local q = t ~= "" and t or nil
+		if q ~= state.query then state.query = q; J.Render() end
+	end)
+	box:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
+	box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+	ui.search = box
+
+	ui.kinds = {}
+	local prev
+	for _, k in ipairs({ { "dungeon", "Dungeons" }, { "raid", "Raids" } }) do
+		local b = segment(left, k[2], function()
+			state.kind, state.sel = k[1], nil
+			J.Render()
+		end)
+		if prev then b:SetPoint("LEFT", prev, "RIGHT", 2, 0) else b:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -10) end
+		b.key = k[1]
+		ui.kinds[#ui.kinds + 1] = b
+		prev = b
+	end
+
+	local lscroll = K.scrollArea(left)
+	lscroll:SetPoint("TOPLEFT", 0, -INSET - 30 - 10 - 24 - 10)
+	lscroll:SetPoint("BOTTOMRIGHT", -1, 8)
+	ui.lscroll = lscroll
+	ui.places = pool(lscroll.child, makePlace)
+	ui.groups = pool(lscroll.child, function(parent)
+		local fs = K.text(parent, "small", "textMuted")
+		return fs
+	end)
+
+	-- Right: the chosen place (or the search's hits), boss by boss.
+	local right = CreateFrame("Frame", nil, p)
+	right:SetPoint("TOPLEFT", LIST_W, 0); right:SetPoint("BOTTOMRIGHT", 0, 0)
+	ui.title = K.text(right, "display", "text")
+	ui.title:SetPoint("TOPLEFT", INSET + 4, -INSET - 2)
+	ui.title:SetPoint("RIGHT", -170, 0)
+	ui.sub = K.text(right, "small", "textDim")
+	ui.sub:SetPoint("TOPLEFT", ui.title, "BOTTOMLEFT", 0, -4)
+	ui.sub:SetPoint("RIGHT", -170, 0)
+	ui.shows = {}
+	prev = nil
+	for _, k in ipairs({ { true, "All drops" }, { false, "For you" } }) do
+		local b = segment(right, k[2], function() state.all = k[1]; J.Render() end)
+		if prev then b:SetPoint("RIGHT", prev, "LEFT", -2, 0) else b:SetPoint("TOPRIGHT", -INSET, -INSET) end
+		b.key = k[1]
+		ui.shows[#ui.shows + 1] = b
+		prev = b
+	end
+	-- Column headings, fixed over the list: what the two numbers are.
+	local cols = CreateFrame("Frame", nil, right)
+	cols:SetPoint("TOPLEFT", 0, -64); cols:SetPoint("TOPRIGHT", 0, -64)
+	cols:SetHeight(26)
+	local function colHead(textStr, rightX, justify)
+		local fs = K.text(cols, "label", "textMuted", justify or "RIGHT")
+		if justify == "LEFT" then fs:SetPoint("LEFT", rightX, 0) else fs:SetPoint("RIGHT", rightX, 0) end
+		fs:SetText(textStr)
+		return fs
+	end
+	colHead("Item", INSET, "LEFT")
+	colHead("For you", -(INSET + COL_CHANCE))
+	colHead("Drop chance", -INSET)
+	local rule = wash(right:CreateTexture(nil, "ARTWORK"), "divider")
+	rule:SetHeight(1)
+	rule:SetPoint("TOPLEFT", INSET, -90); rule:SetPoint("TOPRIGHT", -INSET, -90)
+	local rscroll = K.scrollArea(right)
+	rscroll:SetPoint("TOPLEFT", 0, -91)
+	rscroll:SetPoint("BOTTOMRIGHT", 0, 8)
+	ui.rscroll = rscroll
+	ui.heads = pool(rscroll.child, makeHead)
+	ui.drops = pool(rscroll.child, makeDrop)
+	ui.empty = K.text(rscroll.child, "note", "textMuted", "CENTER")
+	ui.empty:SetWordWrap(true)
+	ui.empty:SetPoint("TOPLEFT", INSET, -24); ui.empty:SetPoint("RIGHT", rscroll.child, "RIGHT", -INSET, 0)
+end
+
+-- The chosen place: the one you're in, else the one picked, else the first
+-- of the list (for your level).
+local function chosen(list)
+	local here = BP.Moments and BP.Moments.Instance and BP.Moments.Instance()
+	if not state.sel and here and ((here.kind == "raid") == (state.kind == "raid")) then state.sel = here.key end
+	for _, e in ipairs(list) do if e.rec.key == state.sel then return e end end
+	state.sel = list[1] and list[1].rec.key or nil
+	return list[1]
+end
+
+local function drawList(list, sel)
+	ui.places:Reset(); ui.groups:Reset()
+	local y, lastYours = 4, nil
+	local body = ui.lscroll.child
+	for _, e in ipairs(list) do
+		if e.yours ~= lastYours then
+			local g = ui.groups:Next()
+			g:SetText(e.yours and "For your level" or (lastYours == nil and "All" or "Other levels"))
+			g:ClearAllPoints(); g:SetPoint("TOPLEFT", INSET, -y - 6)
+			y = y + 26
+			lastYours = e.yours
+		end
+		local r = ui.places:Next()
+		r.key = e.rec.key
+		r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+		local on = sel and e.rec.key == sel.rec.key
+		r.sel:SetShown(on); r.bar:SetShown(on)
+		r.name:SetText(e.rec.name)
+		r.name:SetTextColor(BP.Color(on and "text" or "textDim"))
+		r.range:SetText(J.Range(e))
+		y = y + 28
+	end
+	body:SetHeight(math.max(1, y + 8))
+	ui.lscroll:UpdateThumb()
+end
+
+-- One boss's drops under its header; returns the new y and the upgrades.
+local function drawBoss(boss, label, y)
+	local h = ui.heads:Next()
+	local drops, ups = {}, 0
+	for _, id in ipairs(boss.items or {}) do
+		local d = J.Drop(id, boss.npc)
+		if d.fit == "up" then ups = ups + 1 end
+		if state.all or d.fit ~= "no" then drops[#drops + 1] = d end
+	end
+	table.sort(drops, function(a, b)
+		local ra, rb = (a.fit == "up" and 0) or (a.fit == "spec" and 1) or 2, (b.fit == "up" and 0) or (b.fit == "spec" and 1) or 2
+		if ra ~= rb then return ra < rb end
+		if a.fit == "up" and (a.up.pct or 1e9) ~= (b.up.pct or 1e9) then return (a.up.pct or 1e9) > (b.up.pct or 1e9) end
+		return a.id < b.id
+	end)
+	h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("RIGHT", ui.rscroll.child, "RIGHT", 0, 0)
+	h.glyph:SetTexture(K.MEDIA .. "icon-kill")
+	h.glyph:SetVertexColor(BP.Color("textDim"))
+	h.label:SetText(label)
+	h.count:SetText(ups > 0 and (ups .. (ups == 1 and " upgrade" or " upgrades")) or (#drops == 0 and "nothing for you" or ""))
+	h.count:SetTextColor(BP.Color(ups > 0 and "success" or "textMuted"))
+	y = y + HEAD_H + 2
+	for _, d in ipairs(drops) do
+		local r = ui.drops:Next()
+		r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", ui.rscroll.child, "RIGHT", 0, 0)
+		fillDrop(r, d, boss)
+		y = y + DROP_H
+	end
+	return y + 10, ups
+end
+
+function J.Render()
+	if not (page and page:IsShown()) then return end
+	for _, b in ipairs(ui.kinds) do b:SetOn(b.key == state.kind) end
+	for _, b in ipairs(ui.shows) do b:SetOn(b.key == state.all) end
+	local list = J.Instances(state.kind)
+	local sel = chosen(list)
+	drawList(list, state.query and nil or sel)
+	ui.heads:Reset(); ui.drops:Reset(); ui.empty:Hide()
+	local body = ui.rscroll.child
+	local y = 8
+	if state.query then
+		local hits = J.Search(state.query)
+		ui.title:SetText('"' .. state.query .. '"')
+		ui.sub:SetText(#hits == 0 and "No drops match." or (#hits .. (#hits >= MAX_HITS and "+ drops" or (#hits == 1 and " drop" or " drops"))
+			.. (state.all and "" or " for you") .. ", across every dungeon and raid"))
+		-- Hits grouped under "Place · Boss".
+		local i = 1
+		while i <= #hits do
+			local hit = hits[i]
+			local boss = { name = hit.boss.name, npc = hit.boss.npc, items = {} }
+			while i <= #hits and hits[i].boss == hit.boss do boss.items[#boss.items + 1] = hits[i].d.id; i = i + 1 end
+			y = drawBoss(boss, hit.inst.rec.name .. "  ·  " .. hit.boss.name, y)
+		end
+	elseif sel then
+		local total = 0
+		for _, b in ipairs(sel.rec.bosses or {}) do
+			local u
+			y, u = drawBoss(b, b.name, y)
+			total = total + u
+		end
+		ui.title:SetText(sel.rec.name)
+		ui.sub:SetText(J.Range(sel) .. ((sel.lo and sel.hi) and " levels" or "")
+			.. ((sel.entry and sel.entry < (sel.lo or 0)) and ("  ·  enter from " .. sel.entry) or "")
+			.. "  ·  " .. #(sel.rec.bosses or {}) .. " bosses"
+			.. (total > 0 and ("  ·  " .. BP.UIKit.colored("success", total .. (total == 1 and " upgrade" or " upgrades") .. " for you")) or ""))
+		if #(sel.rec.bosses or {}) == 0 then
+			ui.empty:SetText("Polestar has no loot list for " .. sel.rec.name .. "."); ui.empty:Show(); y = 80
+		end
+	else
+		ui.title:SetText("Dungeons")
+		ui.sub:SetText("")
+		ui.empty:SetText("Polestar's Codex isn't loaded: its dungeons and their drops come from it."); ui.empty:Show(); y = 80
+	end
+	body:SetHeight(math.max(1, y))
+	ui.rscroll:SetVerticalScroll(0)
+	ui.rscroll:UpdateThumb()
+end

@@ -21,6 +21,7 @@ Route.lua
 Checklist.lua
 Zone.lua
 Moments.lua
+Journal.lua
 Alts.lua
 AuctionUpgrades.lua
 UI.lua

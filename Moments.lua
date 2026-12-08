@@ -96,6 +96,8 @@ local function chanceOf(id, npc)
 	end
 end
 
+M.ChanceOf = chanceOf
+
 -- Upgrades that drop in inst, best first: your plan's picks (planned = true),
 -- then the rest (lasting ones first, then the bigger gain). Each: { item,
 -- pct, points, slot, boss, chance, planned, atLevel, lasts }.

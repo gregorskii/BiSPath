@@ -222,6 +222,11 @@ end
 
 local function itemColor(id)
 	local q = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
+	if not q then -- not loaded yet: Polestar's item data has the quality
+		local IDB = Polestar and Polestar.ItemDB
+		local rec = IDB and IDB.Get and IDB.Get(id)
+		q = rec and rec.quality
+	end
 	local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
 	if c then return c.r, c.g, c.b end
 	return BP.Color("text")
@@ -789,7 +794,7 @@ local function makeRow(parent, i)
 			end
 		end
 		GameTooltip:AddLine("Right-click: pin, skip, pick another or set this slot's effort", 0.6, 0.6, 0.6, true)
-		GameTooltip:Show()
+		GameTooltip:Show(); BP.Compare(GameTooltip)
 	end)
 	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	r:SetScript("OnClick", function(self, button)
@@ -1059,7 +1064,7 @@ local function renderGuide(page)
 					GameTooltip:AddDoubleLine("You hold", string.format("%d of %d", math.min(m.have, m.count), m.count), 0.7, 0.7, 0.7, 1, 1, 1)
 					if m.ahEach then GameTooltip:AddDoubleLine("Auction House", money(m.ahEach) .. " each", 0.7, 0.7, 0.7, 1, 1, 1) end
 					GameTooltip:AddLine(m.ticked and "Ticked by hand: click to untick" or "Click to tick it off by hand", 0.6, 0.6, 0.6)
-					GameTooltip:Show()
+					GameTooltip:Show(); BP.Compare(GameTooltip)
 				end)
 				r:SetScript("OnLeave", function() GameTooltip:Hide() end)
 				page.shop[page.shopN] = r
@@ -1654,6 +1659,7 @@ local function selectTab(key)
 	end
 	if key == "guide" then renderGuide(pages.guide) end
 	if key == "settings" and pages.settings.sync then pages.settings.sync() end
+	if key == "dungeons" and BP.Journal then BP.Journal.Render() end
 end
 
 local function subtitle()
@@ -2385,7 +2391,7 @@ local function tierCell(parent)
 		GameTooltip:AddDoubleLine("Time", BP.EffortText(self.option.src and self.option.src.seconds), 0.7, 0.7, 0.7, 1, 1, 1)
 		if self.option.src and (self.option.src.gold or 0) > 0 then GameTooltip:AddDoubleLine("Gold", BP.Money(self.option.src.gold), 0.7, 0.7, 0.7, 1, 1, 1) end
 		GameTooltip:AddLine(self.used and "The plan uses this one." or "Click: use this one for " .. self.entry.slot.label, 0.6, 0.6, 0.6)
-		GameTooltip:Show()
+		GameTooltip:Show(); BP.Compare(GameTooltip)
 	end)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	return b
@@ -2936,7 +2942,7 @@ local function build()
 
 	-- Tabs on the header's foot.
 	local tx = PAD
-	for _, def in ipairs({ { "plan", "Plan" }, { "guide", "Checklist" }, { "settings", "Settings" } }) do
+	for _, def in ipairs({ { "plan", "Plan" }, { "guide", "Checklist" }, { "dungeons", "Dungeons" }, { "settings", "Settings" } }) do
 		local t = CreateFrame("Button", nil, header)
 		t:SetHeight(22)
 		t.label = text(t, "label", "textMuted", "CENTER")
@@ -2959,6 +2965,8 @@ local function build()
 	pages.plan:SetPoint("TOPLEFT", 0, -84)
 	pages.guide:SetPoint("TOPLEFT", 0, -84)
 	pages.settings:SetPoint("TOPLEFT", 0, -84)
+	pages.dungeons:SetPoint("TOPLEFT", 0, -84)
+	if BP.Journal then BP.Journal.Build(pages.dungeons) end
 
 	-----------------------------------------------------------------------
 	-- Plan page: controls card
@@ -3371,6 +3379,7 @@ SLASH_BISPATH2 = "/bpath"
 SlashCmdList.BISPATH = function(msg)
 	msg = (msg or ""):lower()
 	if msg == "guide" or msg == "checklist" or msg == "list" then BP.Toggle("guide")
+	elseif msg == "dungeons" or msg == "raids" or msg == "journal" then BP.Toggle("dungeons")
 	elseif msg == "log" then BP.PrintLog()
 	elseif msg == "reset ui" or msg == "resetui" then BP.ResetUI()
 	elseif msg == "reset settings" then BP.ResetSettings()

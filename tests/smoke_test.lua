@@ -812,6 +812,40 @@ do
 end
 print("dungeon ok")
 
+-- The Dungeons tab: every place, its bosses' drops and what each is for you;
+-- a search across them all.
+do
+	local P, J = Polestar, BP.Journal
+	S.minUpgrade = 0
+	local oldInst, oldEach = P.Codex.Instance, P.Codex.Each
+	local strat = { key = "strat", kind = "dungeon", name = "Stratholme", map = 329, levels = { 45, 55, 60 },
+		bosses = { { name = "Baron Rivendare", npc = 901, items = { 1004, 1003, 1005 } } } }
+	local mc = { key = "mc", kind = "raid", name = "Molten Core", map = 409, levels = { 60, 60, 60 },
+		bosses = { { name = "Ragnaros", npc = 11502, items = { 1006 } } } }
+	P.Codex.Instance = function(k) if k == "strat" then return strat elseif k == "mc" then return mc end return oldInst(k) end
+	P.Codex.Each = function(kind, fn) if kind == "instance" then fn("mc"); fn("strat") return end return oldEach(kind, fn) end
+	local d = J.Instances("dungeon")
+	assert(#d == 1 and d[1].rec == strat and J.Range(d[1]) == "55–60" and d[1].entry == 45, "dungeons only: entry level, then the range")
+	assert(#J.Instances("raid") == 1, "raids apart")
+	assert(J.Drop(1004, 901).fit == "up", "the ring: an upgrade")
+	assert(J.Drop(1003, 901).fit == "no", "leather: not for a priest")
+	assert(J.Drop(1005, 901).fit == "spec", "the other ring: for your spec, no gain")
+	J.state.all = false
+	local hits = J.Search("baron")
+	assert(#hits == 2, "a boss's name brings its drops for you: " .. #hits)
+	J.state.all = true
+	assert(#J.Search("baron") == 3, "all drops: the leather too")
+	J.state.all = false
+	BP.Toggle("dungeons")
+	J.state.kind = "dungeon"; J.Render()
+	assert(J.state.sel == "strat", "the first place chosen")
+	J.state.query = "rivendare"; J.Render()
+	J.state.query = nil
+	BP.Toggle("plan")
+	P.Codex.Instance, P.Codex.Each = oldInst, oldEach
+end
+print("journal ok")
+
 -- Loot rolls: a line for an upgrade or a plan pick, none for gear you can't wear.
 do
 	local M = BP.Moments
@@ -1607,6 +1641,7 @@ do
 	browse = { listing(1001, 50000), listing(1004, 20000), listing(1006, 400000), listing(1005, 1000), listing(1003, 100), listing(1013, 5000, 0) }
 	fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
 	assert(#sent == 1 and sent[1].maxLevel == 50 and sent[1].itemClassFilters, "your level's weapons and armor")
+	assert(#(sent[1].filters or {}) == 0, "no usable-only filter: Forever answers it with nothing")
 	fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 	assert(#sent == 2 and sent[2].minLevel == 51 and sent[2].maxLevel == 55, "then the next five levels")
 	browse = {}
@@ -1615,13 +1650,40 @@ do
 	local ids = {}
 	for i, l in ipairs(r) do ids[i] = l.id end
 	assert(#r == 4, "four upgrades (not the worse ring, not leather): " .. table.concat(ids, ","))
-	assert(r[1].id == 1013, "the cheapest first, by default")
+	assert(AH.state.sort == "value" and r[1].id == 1013 and r[#r].id == 1006, "best value first, by default")
 	AH.state.sort = "pct"; AH.Rebuild()
 	assert(AH.state.results[1].id == 1006, "by upgrade: the staff first")
 	AH.state.sort = "price"; AH.Rebuild()
 	assert(AH.state.results[1].id == 1013, "by price: the cheapest first")
+	AH.state.sort = "priceHigh"; AH.Rebuild()
+	assert(AH.state.results[#AH.state.results].id == 1013 and AH.state.results[1].price >= AH.state.results[2].price, "by price, high: the dearest first")
 	AH.state.sort = "value"; AH.Rebuild()
-	assert(AH.state.results[1].id == 1013 and AH.state.results[#AH.state.results].id == 1006, "per gold: cheap and good first")
+	assert(AH.state.results[1].id == 1013 and AH.state.results[#AH.state.results].id == 1006, "best value: cheap and good first")
+	-- The column headings sort: Price low first, again high first; Upgrade biggest first, again smallest.
+	local cols = BiSPathAuction.cols
+	cols[2]._scripts.OnClick(cols[2])
+	assert(AH.state.sort == "price" and AH.state.results[1].id == 1013, "Price: the cheapest first")
+	cols[2]._scripts.OnClick(cols[2])
+	assert(AH.state.sort == "priceHigh" and AH.state.results[#AH.state.results].id == 1013, "Price again: the dearest first")
+	BiSPathAuction.sorts[1]._scripts.OnClick(BiSPathAuction.sorts[1]) -- the Sort row: Best value, one sort again
+	cols[1]._scripts.OnClick(cols[1])
+	assert(AH.state.sort == "pct" and AH.state.results[1].id == 1006, "Upgrade: the biggest first")
+	cols[1]._scripts.OnClick(cols[1])
+	assert(AH.state.sort == "pctLow" and AH.state.results[#AH.state.results].id == 1006, "Upgrade again: the smallest first")
+	-- Two sorts: Upgrade, then Price: upgrade bands highest first, the cheapest first in each.
+	BiSPathAuction.sorts[2]._scripts.OnClick(BiSPathAuction.sorts[2]) -- the Sort row: Upgrade alone
+	assert(AH.state.sort == "pct" and AH.state.sort2 == nil, "the Sort row: one sort")
+	cols[2]._scripts.OnClick(cols[2])
+	assert(AH.state.sort == "pct" and AH.state.sort2 == "price" and AH.Banded(), "Price after Upgrade: the second sort")
+	local res = AH.state.results
+	for i = 2, #res do
+		local b1, b2 = AH.Band(res[i - 1], "pct"), AH.Band(res[i], "pct")
+		assert(b1 > b2 or (b1 == b2 and res[i - 1].price <= res[i].price), "bands highest first, cheapest first in each")
+	end
+	assert(BiSPathAuction.bandHeads[1]:IsShown(), "a header over each band")
+	cols[2]._scripts.OnClick(cols[2])
+	assert(AH.state.sort2 == "priceHigh", "Price again: the dearest first in each band")
+	AH.state.sort, AH.state.sort2 = "value", nil; AH.Rebuild()
 	AH.state.maxPrice = 100000; AH.Rebuild()
 	for _, l in ipairs(AH.state.results) do assert(l.price <= 100000, "under the price cap") end
 	AH.state.maxPrice = nil

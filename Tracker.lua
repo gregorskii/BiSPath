@@ -585,7 +585,7 @@ local function row(i)
 		GameTooltip:SetItemByID(self.entry.pick.id)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine("Click: what it needs, here  ·  Right-click: BiS Path's panel", 0.6, 0.6, 0.6)
-		GameTooltip:Show()
+		GameTooltip:Show(); BP.Compare(GameTooltip)
 	end)
 	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	frame.rows[i] = r
@@ -635,7 +635,7 @@ local function zoneRow(i)
 				.. (z.atLevel and (" (you can wear it at " .. z.atLevel .. ")") or "") .. ".", 0.7, 0.7, 0.7, true)
 			GameTooltip:AddLine("From " .. (z.boss or "a boss here") .. (z.chance and string.format(", %.0f%% chance", z.chance) or "") .. ".", 0.7, 0.7, 0.7, true)
 			GameTooltip:AddLine("Click: open it here", 0.6, 0.6, 0.6)
-			GameTooltip:Show()
+			GameTooltip:Show(); BP.Compare(GameTooltip)
 			return
 		end
 		if z.boss or z.owner then
@@ -653,7 +653,7 @@ local function zoneRow(i)
 			local note = BP.GainNote({ gainPct = z.pct, newSlot = z.pct == nil })
 			if note and not self.hints then GameTooltip:AddLine(note, 0.6, 0.6, 0.6, true) end
 			GameTooltip:AddLine("Click: open it here", 0.6, 0.6, 0.6)
-			GameTooltip:Show()
+			GameTooltip:Show(); BP.Compare(GameTooltip)
 			return
 		end
 		if self.hints then
@@ -680,7 +680,7 @@ local function zoneRow(i)
 			GameTooltip:AddLine("Last chance: at level " .. z.greyAt .. " the quest goes grey, and Polestar and this list stop offering it.", BP.Color("warning"))
 		end
 		GameTooltip:AddLine("Click: open it here, with a Polestar guide for it", 0.6, 0.6, 0.6)
-		GameTooltip:Show()
+		GameTooltip:Show(); BP.Compare(GameTooltip)
 	end)
 	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	frame.zrows[i] = r
