@@ -6,6 +6,22 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.12-alpha] - 2026-12-07
+
+### Added
+- Tracker fading: out of combat it can fade until you point at it; in combat,
+  and inside a raid between pulls, each can show, fade or hide (they were one
+  setting: a raid now shows the tracker unless you choose otherwise, so its
+  drop list is there between pulls). Faded, the mouse brings it back.
+  Choose how faint it goes (15%, 30% or 50%). Fades ease in and out.
+- The tracker opens up when it's near the bottom of the screen: the bar stays
+  where you put it and the list opens above it. With room below, it opens down.
+
+### Changed
+- The Settings page is laid out in cards: each section has a title and a line
+  saying what it covers, with its settings split by hairlines and joined
+  choice buttons on the right.
+
 ## [0.2.11-alpha] - 2026-12-07
 
 ### Added
