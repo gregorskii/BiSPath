@@ -6,6 +6,14 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.10-alpha] - 2026-12-07
+
+### Fixed
+- Forever's honor gear (the "Premier" PvP sets, bought with honor and
+  battleground marks) no longer turns up in plans with PvP off. Its vendors
+  were read as ordinary vendors. With PvP on it's planned as PvP, at a rough
+  10 hours of battlegrounds.
+
 ## [0.2.9-alpha] - 2026-12-07
 
 ### Added
