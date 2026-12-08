@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.9-alpha] - 2026-12-07
+
 ### Added
 - Target presets: My level, +5 levels (gear you grow into; greyed out past 55,
   where it's 60), Pre-raid 60 (raids off) and Raid BiS 60 (raids on, High
