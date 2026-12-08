@@ -345,6 +345,11 @@ function BP.PickProgress(e)
 		local chain = chainSteps(row.src.quest)
 		if chain and chain.total > 0 then return chain.done / chain.total, "success" end
 	end
+	local rn = e and e.src and e.src.rankNeed
+	if rn and rn.rank then
+		local target = BP.PVP_RANK_POINTS[rn.rank]
+		if target and target > 0 then return math.max(0, math.min(1, BP.PvPPoints() / target)), "warning" end
+	end
 	local need = e and e.src and e.src.repNeeds and e.src.repNeeds[1]
 	if need and need.faction and BP.RepFraction then
 		local frac = BP.RepFraction(need.faction, need.standing)
@@ -415,15 +420,14 @@ local function sourceText(src)
 		parts[#parts + 1] = row.label .. (where and ("  " .. where) or "")
 	end
 	if row.chance and row.chance > 0 and row.type ~= "quest" then parts[#parts + 1] = string.format("%.0f%%", row.chance) end
-	if src.kind == "pvp" and src.honor then
-		parts[#parts + 1] = colored("warning", "honor and battleground marks")
-		if row.label then parts[#parts + 1] = row.label end
-		return table.concat(parts, "  ·  ")
-	end
 	if src.kind == "pvp" then
 		local need, mine = src.rank or 0, BP.PvPRank()
-		parts[#parts + 1] = (mine >= need) and colored("success", "rank " .. need .. ": you have it")
-			or colored("warning", "rank " .. need .. " needed (you: " .. (mine > 0 and mine or "none") .. ")  ·  " .. BP.PvPPace(src.seconds or 0) .. " of PvP")
+		if need > 0 then
+			parts[#parts + 1] = (mine >= need) and colored("success", "rank " .. need .. ": you have it")
+				or colored("warning", "rank " .. need .. " (you: " .. (mine > 0 and mine or "none") .. ")")
+					.. colored("textMuted", ", opens week " .. (BP.PVP_RANK_WEEK[need] or "?") .. " of the season")
+		end
+		if src.honor then parts[#parts + 1] = colored("warning", "honor and battleground marks") end
 		if row.label then parts[#parts + 1] = row.label end
 		return table.concat(parts, "  ·  ")
 	end
@@ -698,10 +702,11 @@ local function makeRow(parent, i)
 		end
 		if e.src then
 			local secs = BP.PickSeconds(e)
-			GameTooltip:AddDoubleLine("Time", BP.EFFORT_LABEL[BP.EffortTier(secs)] .. "  " .. BP.EffortText(secs), 0.7, 0.7, 0.7, 1, 1, 1)
+			local est = BP.IsEstimate(e.src, secs) and " (estimated)" or ""
+			GameTooltip:AddDoubleLine("Time", BP.EFFORT_LABEL[BP.EffortTier(secs)] .. "  " .. BP.EffortText(secs) .. est, 0.7, 0.7, 0.7, 1, 1, 1)
 			for _, line in ipairs(BP.TimeParts(e)) do GameTooltip:AddLine("   " .. line, 0.6, 0.6, 0.6, true) end
 			if e.src.weeks and e.src.weeks > 1 then
-				GameTooltip:AddDoubleLine("Raid", "about " .. e.src.weeks .. " weeks", 0.7, 0.7, 0.7, 1, 0.82, 0.4)
+				GameTooltip:AddDoubleLine("Raid", "about " .. e.src.weeks .. " weeks (estimated)", 0.7, 0.7, 0.7, 1, 0.82, 0.4)
 				GameTooltip:AddLine("   Raids lock for the week: one run a week at the drop's chance, before others in the raid who want it too.", 0.6, 0.6, 0.6, true)
 			end
 		end
@@ -750,9 +755,22 @@ local function makeRow(parent, i)
 					or string.format("%s with %s", BP.STANDING and BP.STANDING[need.standing] or "?", need.name)
 				GameTooltip:AddLine("Needs " .. needText .. " first: counted in its time", BP.Color("warning"))
 				if BP.RepGates and need.faction then
-					GameTooltip:AddLine("   ~" .. BP.EffortText(need.seconds):gsub("^~", "") .. " at " .. BP.RepGates.RateText(need.faction, need.have) .. " (an estimate)", 0.6, 0.6, 0.6, true)
+					GameTooltip:AddLine("   ~" .. BP.EffortText(need.seconds):gsub("^~", "") .. " at " .. BP.RepGates.RateText(need.faction, need.have) .. " (estimated)", 0.6, 0.6, 0.6, true)
 				end
 			end
+		end
+		local sn = e.src and e.src.skillNeed
+		if sn then
+			local prof = (e.src.row and e.src.row.profession) or "the profession"
+			GameTooltip:AddLine("Needs " .. prof .. " " .. sn.need .. " first (you: " .. (sn.rank > 0 and sn.rank or "none") .. "): counted in its time", BP.Color("warning"))
+			GameTooltip:AddLine("   ~" .. BP.EffortText(sn.seconds):gsub("^~", "") .. " at about " .. math.floor(3600 / BP.SKILL_SECONDS + 0.5)
+				.. " skill points an hour, materials included (estimated)", 0.6, 0.6, 0.6, true)
+		end
+		local rn = e.src and e.src.rankNeed
+		if rn then
+			GameTooltip:AddLine("Needs PvP rank " .. rn.rank .. " first (" .. BP.Commas(rn.points) .. " rank points to go): counted in its time", BP.Color("warning"))
+			GameTooltip:AddLine("   ~" .. BP.EffortText(rn.seconds):gsub("^~", "") .. " at about " .. BP.RANK_POINTS_PER_HOUR
+				.. " rank points an hour of battlegrounds (estimated); rank " .. rn.rank .. " opens in week " .. (rn.week or "?") .. " of the season", 0.6, 0.6, 0.6, true)
 		end
 		BP.AddEstimateNotes(GameTooltip, e.src)
 		if e.bundle then
@@ -837,9 +855,13 @@ local function fillRow(r, e)
 		local secs = BP.PickSeconds(e)
 		local tier = BP.EffortTier(secs)
 		local label = (e.added and not e.marginal) and ("+" .. BP.EffortText(secs):gsub("^~", "") .. " shared") or (BP.EFFORT_LABEL[tier] .. "  " .. BP.EffortText(secs))
+		-- A grind first (reputation, PvP rank, skill-ups) or anything long: our estimate.
+		if not (e.added and not e.marginal) and BP.IsEstimate(e.src, secs) then
+			label = BP.EffortText(secs) .. " (estimated)"
+		end
 		-- A raid drop: raids lock for the week, so its time is weeks of runs.
 		if e.src.weeks and e.src.weeks > 1 then
-			r.effort:Set("Raid  ~" .. e.src.weeks .. " weeks", e.src.weeks <= 4 and "warning" or "danger")
+			r.effort:Set("~" .. e.src.weeks .. " weeks (estimated)", e.src.weeks <= 4 and "warning" or "danger")
 		else
 			r.effort:Set(label, tier == "low" and "success" or tier == "medium" and "warning" or "danger")
 		end
@@ -1391,7 +1413,7 @@ function BP.DetailLines(e)
 			local want = BP.STANDING and BP.STANDING[need.standing] or tostring(need.standing)
 			local now = BP.Standing and BP.Standing(need.faction)
 			local have = BP.STANDING and BP.STANDING[now or need.have] or "?"
-			local rate = (BP.RepGates and need.faction) and ("  ·  about " .. BP.EffortText(need.seconds):gsub("^~", "") .. ", " .. BP.RepGates.RateText(need.faction, need.have)) or ""
+			local rate = (BP.RepGates and need.faction) and ("  ·  about " .. BP.EffortText(need.seconds):gsub("^~", "") .. " (estimated), " .. BP.RepGates.RateText(need.faction, need.have)) or ""
 			line(colored("text", want .. " with " .. need.name) .. colored("textMuted", "  (you: " .. have .. ")" .. rate), 4)
 		end
 	end
@@ -1578,7 +1600,7 @@ function showDetails(e)
 			local want = BP.STANDING and BP.STANDING[need.standing] or tostring(need.standing)
 			local have = BP.STANDING and BP.STANDING[need.have] or "?"
 			add("note", "textDim", colored("warning", (need.questTitle or "A quest in the chain")) .. " wants " .. colored("text", want .. " with " .. need.name)
-				.. colored("textMuted", "  (you: " .. have .. ", about " .. BP.EffortText(need.seconds) .. ")"), 4, 1)
+				.. colored("textMuted", "  (you: " .. have .. ", " .. BP.EffortText(need.seconds) .. " estimated)"), 4, 1)
 			local gid, title = BP.RepGuide(need.faction, need.name)
 			if gid then
 				flyout.repButtons = flyout.repButtons or {}
@@ -1846,6 +1868,42 @@ function BP.RepSummary(p)
 			end
 		end
 	end
+	-- The PvP rank, like a faction: the highest any pick needs, climbed once.
+	local rank
+	for _, e in ipairs(p.slots) do
+		local need = e.pick and e.src and not e.have and not e.small and e.src.rankNeed and e.src.rank
+		if need then
+			if not rank then
+				rank = { pvp = true, name = "PvP rank", standing = need, picks = {} }
+				out[#out + 1] = rank
+			end
+			if need > rank.standing then rank.standing = need end
+			rank.picks[#rank.picks + 1] = e
+		end
+	end
+	if rank then
+		local n = BP.PvPNeed(rank.standing)
+		rank.have, rank.seconds, rank.need = BP.PvPRank(), n and n.seconds or 0, n
+	end
+	-- Skill-ups, one line a profession: the highest skill any craft wants.
+	local profs = {}
+	for _, e in ipairs(p.slots) do
+		local sn = e.pick and e.src and not e.have and not e.small and e.src.skillNeed
+		if sn and sn.line then
+			local f = profs[sn.line]
+			if not f then
+				f = { prof = true, line = sn.line, name = (e.src.row and e.src.row.profession) or "Profession", standing = sn.need, picks = {} }
+				profs[sn.line] = f
+				out[#out + 1] = f
+			end
+			if sn.need > f.standing then f.standing = sn.need end
+			f.picks[#f.picks + 1] = e
+		end
+	end
+	for _, f in pairs(profs) do
+		local _, ours, need = BP.SkillPart({ skillLine = f.line, skill = f.standing })
+		f.seconds, f.have = ours or 0, need and need.rank or f.standing
+	end
 	-- Live: what's left from where you stand now.
 	local G = BP.RepGates
 	for _, f in ipairs(out) do
@@ -1870,6 +1928,7 @@ local function commas(n)
 	until k == 0
 	return s
 end
+BP.Commas = commas
 
 ---------------------------------------------------------------------------
 -- Two sets: a plan for your main spec and one for another, switched here
@@ -2082,7 +2141,12 @@ local function repStrip(list, y)
 	end
 	controls.repHead:ClearAllPoints()
 	controls.repHead:SetPoint("TOPLEFT", 10, -(y + 8))
-	controls.repHead:SetText("REPUTATION TO EARN  ·  " .. colored("textMuted", "earned once, shared by every pick it unlocks"))
+	local has = {}
+	for _, f in ipairs(reps) do has[f.pvp and "PVP RANK" or f.prof and "SKILL" or "REPUTATION"] = true end
+	local kinds = {}
+	for _, k in ipairs({ "REPUTATION", "PVP RANK", "SKILL" }) do if has[k] then kinds[#kinds + 1] = k end end
+	local title = #kinds > 1 and (table.concat(kinds, ", ", 1, #kinds - 1) .. " AND " .. kinds[#kinds]) or kinds[1]
+	controls.repHead:SetText("GRIND FIRST: " .. title .. "  ·  " .. colored("textMuted", "earned once, shared by every pick it unlocks"))
 	controls.repHead:Show()
 	y = y + 26
 	local STAND = BP.RepGates and BP.RepGates.STANDING_NAME or {}
@@ -2103,6 +2167,14 @@ local function repStrip(list, y)
 			l.info:SetPoint("LEFT", l.bar.track, "RIGHT", 14, 1)
 			l:SetScript("OnClick", function(self)
 				local g = self.rep
+				if g and g.pvp then
+					BP.Print("Rank points come from battlegrounds (a win counts four times a loss), Field of Honor quests and world PvP.")
+					return
+				end
+				if g and g.prof then
+					BP.Print((g.name or "The profession") .. " " .. g.standing .. ": Polestar's profession guides level it, trainer to trainer.")
+					return
+				end
 				local gid = g and BP.RepGuide and BP.RepGuide(g.faction, g.name)
 				if gid and BP.OpenPolestarGuide then BP.OpenPolestarGuide(gid)
 				else BP.Print("Polestar has no reputation guide for " .. tostring(g and g.name or "it") .. ".") end
@@ -2112,15 +2184,23 @@ local function repStrip(list, y)
 				if not g then return end
 				GameTooltip:SetOwner(self, "ANCHOR_TOP")
 				GameTooltip:AddLine(g.name or "?")
-				GameTooltip:AddLine((STAND[g.standing] or "?") .. " unlocks " .. #g.picks .. (#g.picks == 1 and " pick" or " picks") .. ":", 0.8, 0.8, 0.8)
+				GameTooltip:AddLine((g.pvp and ("Rank " .. g.standing) or g.prof and ("Skill " .. g.standing) or (STAND[g.standing] or "?")) .. " unlocks " .. #g.picks .. (#g.picks == 1 and " pick" or " picks") .. ":", 0.8, 0.8, 0.8)
 				for _, e in ipairs(g.picks) do
 					GameTooltip:AddDoubleLine("   " .. itemName(e.pick.id), e.slot and e.slot.label or "", itemColor(e.pick.id))
 				end
+				if g.prof and g.seconds > 0 then
+					GameTooltip:AddLine("~" .. BP.EffortText(g.seconds):gsub("^~", "") .. " at about " .. math.floor(3600 / BP.SKILL_SECONDS + 0.5) .. " skill points an hour, materials included (estimated)", 0.6, 0.6, 0.6, true)
+				end
+				if g.pvp and g.need then
+					GameTooltip:AddLine("~" .. BP.EffortText(g.seconds):gsub("^~", "") .. " at about " .. BP.RANK_POINTS_PER_HOUR .. " rank points an hour of battlegrounds (estimated)", 0.6, 0.6, 0.6, true)
+					GameTooltip:AddLine("Rank " .. g.standing .. " opens in week " .. (g.need.week or "?") .. " of the season, whatever your points: each week raises the highest rank anyone can reach.", 0.6, 0.6, 0.6, true)
+					GameTooltip:AddLine("Ranks are fixed points on Forever, the same for everyone, and never spent.", 0.6, 0.6, 0.6, true)
+				end
 				if g.seconds and g.seconds > 0 and BP.RepGates and BP.RepGates.RateText and g.faction then
-					GameTooltip:AddLine("~" .. BP.EffortText(g.seconds):gsub("^~", "") .. " at " .. BP.RepGates.RateText(g.faction, g.have) .. " (an estimate)", 0.6, 0.6, 0.6, true)
+					GameTooltip:AddLine("~" .. BP.EffortText(g.seconds):gsub("^~", "") .. " at " .. BP.RepGates.RateText(g.faction, g.have) .. " (estimated)", 0.6, 0.6, 0.6, true)
 				end
 				GameTooltip:AddLine("Earned once: each pick's time counts it, but you only grind it one time.", 0.6, 0.6, 0.6, true)
-				GameTooltip:AddLine("Click: Polestar's reputation guide", BP.Color("accent"))
+				if not (g.pvp or g.prof) then GameTooltip:AddLine("Click: Polestar's reputation guide", BP.Color("accent")) end
 				GameTooltip:Show()
 			end)
 			l:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2129,12 +2209,30 @@ local function repStrip(list, y)
 		l.rep = f
 		l:ClearAllPoints()
 		l:SetPoint("TOPLEFT", 0, -y); l:SetPoint("TOPRIGHT", 0, -y)
-		local frac, value, target = BP.RepFraction(f.faction, f.standing)
+		local frac, value, target
+		if f.pvp then
+			value, target = BP.PvPPoints(), BP.PVP_RANK_POINTS[f.standing] or 1
+			frac = math.max(0, math.min(1, value / target))
+		elseif f.prof then
+			value, target = f.have or 0, f.standing
+			frac = target > 0 and math.max(0, math.min(1, value / target)) or 1
+		else
+			frac, value, target = BP.RepFraction(f.faction, f.standing)
+		end
 		local done = f.seconds <= 0
-		l.name:SetText(colored("text", f.name or "?") .. colored("textMuted", "  " .. (STAND[f.have] or "?") .. " to ")
-			.. colored(done and "success" or "warning", STAND[f.standing] or "?"))
+		if f.prof then
+			l.name:SetText(colored("text", f.name or "?") .. colored("textMuted", "  " .. ((f.have or 0) > 0 and f.have or "none") .. " to ")
+				.. colored(done and "success" or "warning", tostring(f.standing)))
+		elseif f.pvp then
+			l.name:SetText(colored("text", "PvP rank") .. colored("textMuted", "  " .. ((f.have or 0) > 0 and f.have or "none") .. " to ")
+				.. colored(done and "success" or "warning", tostring(f.standing)))
+		else
+			l.name:SetText(colored("text", f.name or "?") .. colored("textMuted", "  " .. (STAND[f.have] or "?") .. " to ")
+				.. colored(done and "success" or "warning", STAND[f.standing] or "?"))
+		end
 		l.info:SetText((value and target and colored("textMuted", commas(value) .. " / " .. commas(target) .. "  ·  ") or "")
-			.. (done and colored("success", "done") or BP.EffortText(f.seconds))
+			.. (done and colored("success", "done") or (BP.EffortText(f.seconds) .. colored("textMuted", " (estimated)")))
+			.. ((f.pvp and not done and f.need) and colored("textMuted", "  ·  week " .. f.need.week .. "+") or "")
 			.. colored("textMuted", "  ·  unlocks ") .. #f.picks .. colored("textMuted", #f.picks == 1 and " pick" or " picks"))
 		-- The bar gives way to the numbers in a narrow window.
 		local lw = l:GetWidth()
@@ -2909,7 +3007,7 @@ local function build()
 		else
 			tt:AddLine("You: no PvP rank yet", 1, 1, 1)
 		end
-		tt:AddLine("Gear you already have the rank for costs only the trip to the vendor. Higher ranks are counted from where you stand: ranks 1-5 take days, 6-9 weeks, 10-14 months.", 0.7, 0.7, 0.7, true)
+		tt:AddLine("Gear you already have the rank for costs only the trip to the vendor. A higher rank is its rank points from where you stand, at about " .. BP.RANK_POINTS_PER_HOUR .. " an hour of battlegrounds (estimated), climbed once for every pick that needs it. Each week of the season opens more ranks: rank 14 from week 10. Honor gear (the Premier sets) costs honor and battleground marks; Premier weapons need rank 14 too.", 0.7, 0.7, 0.7, true)
 	end
 
 	-- More options: a toggle, and a line saying what is set while they are folded.

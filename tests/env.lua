@@ -129,7 +129,7 @@ Polestar = {
 		Instance = function(k) return instances[k] end,
 		Quest = function(id) return quests[id] end,
 		Faction = function(id) return ({ [92] = { id = 92, name = "Gelkis Clan Centaur" }, [93] = { id = 93, name = "Magram Clan Centaur" } })[id] end,
-		Name = function(_, id) return "Item" .. id end,
+		Name = function(_, id) return ({ [1021] = "Premier Grand Marshal's Stave" })[id] or ("Item" .. id) end,
 	},
 	ItemDB = { Load = function() return true end, IsLoaded = function() return true end, Get = function(id) return items[id] end },
 	Lookup = {

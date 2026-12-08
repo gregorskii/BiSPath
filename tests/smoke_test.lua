@@ -73,9 +73,44 @@ assert(got[1012] and got[1012].src.kind == "pvp", "Alliance PvP item not offered
 assert(not got[1011], "Horde PvP item offered")
 -- Honor gear (a PvP vendor's, no rank): PvP, never a plain vendor buy.
 assert(BP.IsPvpItem(1021) == "honor" and BP.IsPvpItem(1012) == "rank" and BP.IsPvpItem(1008) == false, "PvP item kinds")
-assert(got[1021] and got[1021].src.kind == "pvp" and got[1021].src.honor, "honor staff not offered as PvP with PvP on")
-assert(BP.UIKit.sourceText(got[1021].src):find("honor and battleground marks", 1, true), "honor gear row text")
-print("pvp: shoulder 1012 offered,", BP.EffortText(got[1012].src.seconds), "rank", got[1012].src.rank, BP.PvPPace(got[1012].src.seconds))
+-- The Premier staff needs rank 14 too; with PvP on and High effort, its climb
+-- is shared with the rank 13 shoulders.
+assert(BP.PremierRank(1021) == 14 and BP.PremierRank(1012) == nil, "Premier weapons: rank 14")
+local premier = got[1021] or {}
+for _, e in ipairs(BP.LastPlan.slots) do
+	for _, a in ipairs(e.alts or {}) do if a.id == 1021 then premier = premier.src and premier or { src = a.src } end end
+end
+print("premier staff", premier.src and premier.src.kind, premier.src and premier.src.rank)
+if premier.src then
+	assert(premier.src.kind == "pvp" and premier.src.honor and premier.src.rank == 14 and premier.src.rankNeed, "honor staff behind rank 14")
+	local text = BP.UIKit.sourceText(premier.src)
+	assert(text:find("honor and battleground marks", 1, true) and text:find("rank 14", 1, true) and text:find("week 10", 1, true), "honor gear row text: " .. text)
+end
+print("pvp: shoulder 1012 offered,", BP.EffortText(got[1012].src.seconds), "rank", got[1012].src.rank)
+assert(got[1012].src.rankNeed and got[1012].src.rankNeed.points == 21750, "rank 13 from none: 21,750 rank points")
+-- Grinds count once: two picks wanting ranks 13 and 14 climb once, to 14;
+-- two wanting the same faction earn it once.
+do
+	local r13, r14 = BP.PvPNeed(13), BP.PvPNeed(14)
+	local a = { seconds = r13.seconds + 300, rankNeed = r13 }
+	local b = { seconds = r14.seconds + 300, rankNeed = r14 }
+	assert(BP.TogetherSeconds({ a, b }) == r14.seconds + 600, "one climb, to the higher rank")
+	local ad = { faction = 529, name = "Argent Dawn", standing = 6, seconds = 20 * 3600 }
+	local x = { seconds = 21 * 3600, repNeeds = { ad } }
+	local y = { seconds = 22 * 3600, repNeeds = { { faction = 529, name = "Argent Dawn", standing = 5, seconds = 8 * 3600 } } }
+	assert(BP.TogetherSeconds({ x, y }) == (1 + 14 + 20) * 3600, "one faction, earned once")
+	local z = { seconds = 5 * 3600, repNeeds = { { faction = 609, name = "Cenarion Circle", standing = 6, seconds = 4 * 3600 } } }
+	assert(BP.TogetherSeconds({ x, z }) == (21 + 5) * 3600, "different factions both count")
+	-- The strip: the rank as a line of its own, to the highest rank wanted.
+	local p = { slots = {
+		{ slot = { label = "Shoulder" }, pick = { id = 1012 }, src = { kind = "pvp", rank = 13, rankNeed = r13 } },
+		{ slot = { label = "Staff" }, pick = { id = 1021 }, src = { kind = "pvp", rank = 14, honor = true, rankNeed = r14 } },
+	} }
+	local reps = BP.RepSummary(p)
+	assert(#reps == 1 and reps[1].pvp and reps[1].standing == 14 and #reps[1].picks == 2 and reps[1].seconds == r14.seconds, "PvP rank in the strip")
+	local frac = BP.PickProgress(p.slots[1])
+	assert(frac == 0, "the row's bar: rank points")
+end
 -- On Medium, rank 13 from unranked is far over the cap.
 BP.Settings().effort = "medium"
 BP.RunOptimize()
@@ -1639,4 +1674,54 @@ do
 	C_AuctionHouse = nil
 end
 print("auction ok")
+-- Grinds and long things: a chain only a raid gives, a craft's pattern and
+-- skill-ups, a crafter for a profession you can't take up.
+do
+	local C, L = Polestar.Codex, Polestar.Lookup
+	local oldItem, oldQuest, oldChain, oldInst = C.Item, C.Quest, L.QuestChain, C.Instance
+	local extraItems = {
+		[2100] = { sources = { { type = "drop", npc = 900, instance = "mc", chance = 100 } } }, -- a raid-only quest starter
+	}
+	local q520 = { id = 520, title = "The Savior", start = { item = { 2100 } }, objectives = {} }
+	C.Item = function(id) return extraItems[id] or oldItem(id) end
+	C.Quest = function(id) if id == 520 then return q520 end return oldQuest(id) end
+	L.QuestChain = function(q) if q == 520 then return { q520 } end return oldChain(q) end
+	BP.ClearChainCache()
+	local bl = { boss = {}, dungeon = {} }
+	local pl = L.PlayerInfo()
+	local j = BP.JudgeSource({ type = "quest", src = { type = "quest", quest = 520 }, effort = 1200, available = true }, 60, bl, 3000, pl)
+	assert(j and j.kind == "raids", "a chain that starts from a raid drop is raid content: " .. tostring(j and j.kind))
+	assert(BP.RaidOnly(2100) and not BP.RaidOnly(1004), "raid-only items")
+	-- A craft whose pattern is a luck drop: no plan.
+	local K = Polestar.Compat
+	K.GetSkillRank = function(line) if line == 165 then return 150, 300 end end
+	local craft = function(skill, recipeRow)
+		return { type = "craft", src = { type = "craft", skillLine = 165, skill = skill, spell = 9 }, available = true, profession = "Leatherworking",
+			effort = 300 + (skill - 150) * 45 + (recipeRow and recipeRow.effort or 0), recipe = recipeRow and 2101 or nil, recipeRow = recipeRow }
+	end
+	local luck = { type = "drop", src = { type = "drop", npc = 902, chance = 0.01 }, chance = 0.01, effort = 12000000, available = true }
+	assert(BP.JudgeSource(craft(300, luck), 60, bl, 3001, pl) == nil, "a luck-drop pattern: no plan")
+	-- Skill-ups at our rate, shared per profession.
+	local a = BP.JudgeSource(craft(300), 60, bl, 3002, pl)
+	local b = BP.JudgeSource(craft(250), 60, bl, 3003, pl)
+	assert(a.skillNeed and a.skillNeed.seconds == 150 * BP.SKILL_SECONDS and a.seconds == 300 + 150 * BP.SKILL_SECONDS, "skill-ups at our rate")
+	assert(b.skillNeed.seconds == 100 * BP.SKILL_SECONDS, "to 250")
+	assert(BP.TogetherSeconds({ a, b }) == 600 + 150 * BP.SKILL_SECONDS, "skill-ups once, to the higher skill")
+	assert(BP.IsEstimate(a) and not BP.IsEstimate({ seconds = 600 }) and BP.IsEstimate({ seconds = 11 * 3600 }), "grinds and long things are estimates")
+	-- A profession you can't take up: someone makes it for you.
+	local c = craft(300, luck)
+	c.available, c.why = false, "profession"
+	local cj = BP.JudgeSource(c, 60, bl, 3004, pl)
+	assert(cj and cj.viaCrafter and cj.seconds < 3600 and not cj.skillNeed, "a crafter: no pattern hunt, no skill-ups")
+	-- The strip: one line for the profession.
+	local reps = BP.RepSummary({ slots = {
+		{ slot = { label = "Back" }, pick = { id = 3002 }, src = a },
+		{ slot = { label = "Hands" }, pick = { id = 3003 }, src = b },
+	} })
+	assert(#reps == 1 and reps[1].prof and reps[1].standing == 300 and #reps[1].picks == 2 and reps[1].have == 150, "skill line in the strip")
+	K.GetSkillRank = nil
+	C.Item, C.Quest, L.QuestChain, C.Instance = oldItem, oldQuest, oldChain, oldInst
+	BP.ClearChainCache()
+end
+print("grinds ok")
 print("harness ok")

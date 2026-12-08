@@ -76,6 +76,21 @@ local function npcInstance(npcId)
 	if npc and npc.instance then return instanceKind(npc.instance) end
 end
 
+-- An item you only get in a raid: every source of it a raid drop (the Eye of
+-- C'Thun that starts The Savior of Kalimdor).
+local function raidOnly(itemId)
+	local C = codex()
+	local it = itemId and C and C.Item(itemId)
+	local raid = false
+	for _, s in ipairs(it and it.sources or {}) do
+		local k = (s.type == "drop") and (s.instance and instanceKind(s.instance) or npcInstance(s.npc)) or nil
+		if k ~= "raids" then return false end
+		raid = true
+	end
+	return raid
+end
+BP.RaidOnly = raidOnly
+
 -- The kind of content a Codex source is, cheaply (no travel): for candidates.
 local function sourceKind(src)
 	local t = src.type
@@ -236,6 +251,14 @@ local function chainSeconds(questId)
 		if type(q) == "table" then
 			total = total + QUEST_BASE
 			flags.quests = flags.quests + 1
+			-- A step that starts from, asks for, or kills something only a raid
+			-- has: the chain is raid content, whatever its reward quest asks.
+			for _, id in ipairs(type(q.start) == "table" and type(q.start.item) == "table" and q.start.item or {}) do
+				if raidOnly(id) then flags.raid = true end
+			end
+			for _, o in ipairs(q.objectives or {}) do
+				if (o.type == "kill" and npcInstance(o.id) == "raids") or (o.type == "item" and raidOnly(o.id)) then flags.raid = true end
+			end
 			-- Standings the chain wants: a stage's own (Brutal Politics: the
 			-- Magram), the reward quest's too, and its givers' and turn-ins'
 			-- (Ursolan's Blackmaw). One per faction, the highest; counted below
@@ -327,6 +350,38 @@ BP.MIN_CHANCE = MIN_CHANCE
 
 local OK_WHY = { level = true, profession = true, reputation = true, skill = true }
 
+-- Crafts. Polestar counts 45 seconds a skill point and ten minutes to take up
+-- a profession; with the materials to find, leveling one runs far longer.
+-- Ours, rough: two and a half minutes a point (about 12 h from 1 to 300).
+-- Skill-ups are a grind like a reputation: earned once for every craft of
+-- that profession.
+local PS_SKILL_POINT, PS_PROFESSION_LEARN = 45, 600
+local SKILL_SECONDS = 150
+BP.SKILL_SECONDS = SKILL_SECONDS
+-- A craft from a profession you don't have and can't take up: someone who has
+-- it makes it (you bring the reagents, or it's on the Auction House). Their
+-- pattern hunt and skill-ups aren't yours.
+local CRAFTER_SECONDS = 1800
+
+-- The skill-ups a craft wants from where you stand: Polestar's seconds for
+-- them, ours, and { key, line, profession, rank, need, seconds } (nil when none).
+local function skillPart(src)
+	local K = Polestar and Polestar.Compat
+	local line, need = src.skillLine, src.skill or 0
+	if not (line and K and K.GetSkillRank) then return 0, 0, nil end
+	local ok, rank = pcall(K.GetSkillRank, line)
+	local ps, have
+	if ok and rank then
+		if need <= rank then return 0, 0, nil end
+		ps, have = (need - rank) * PS_SKILL_POINT, rank
+	else
+		ps, have = PS_PROFESSION_LEARN + math.max(need, 1) * PS_SKILL_POINT, 0
+	end
+	local ours = (need - have) * SKILL_SECONDS + (have == 0 and PS_PROFESSION_LEARN or 0)
+	return ps, ours, { key = "prof:" .. tostring(line), line = line, rank = have, need = need, seconds = ours }
+end
+BP.SkillPart = skillPart
+
 -- A Lookup.Sources row -> { kind, seconds, group, label, row } or nil when the
 -- character can never use it.
 -- Polestar records only the first reason a source is blocked: one blocked
@@ -370,8 +425,22 @@ local PVP_VENDORS = {
 }
 BP.PVP_VENDORS = PVP_VENDORS
 -- Honor gear's time, rough: its honor and marks are hours of battlegrounds.
+-- Climbing a rank earns honor as you go, so gear behind a rank adds only the
+-- trip to the vendor on top of the climb.
 local HONOR_GEAR_SECONDS = 10 * 3600
 BP.HONOR_GEAR_SECONDS = HONOR_GEAR_SECONDS
+
+-- The rank Forever's honor gear asks for: the Premier Grand Marshal's and
+-- High Warlord's weapons need rank 14; the blue Premier sets, honor alone.
+local function premierRank(itemId)
+	local C = codex()
+	local ok, name = false, nil
+	if C and C.Name then ok, name = pcall(C.Name, "item", itemId) end
+	if not (ok and type(name) == "string") then return nil end
+	if name:find("^Premier Grand Marshal's") or name:find("^Premier High Warlord's") then return 14 end
+	return nil
+end
+BP.PremierRank = premierRank
 
 -- PvP gear: "rank" for an item the Codex lists with a PvP rank source (its
 -- vendor sells it only at that rank, so none of its other sources count),
@@ -447,15 +516,19 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	-- Honor gear: PvP, bought with honor and marks, never a plain vendor buy.
 	if pvpItem == "honor" and row.type == "vendor" and row.src and PVP_VENDORS[row.src.npc] then
 		if not rowFitsCharacter(row, p) then return nil end
-		return { kind = "pvp", seconds = HONOR_GEAR_SECONDS, honor = true, row = row }
+		local rank = premierRank(itemId)
+		local rankNeed = rank and BP.PvPNeed(rank)
+		return { kind = "pvp", seconds = rankNeed and (rankNeed.seconds + 300) or HONOR_GEAR_SECONDS, honor = true,
+			rank = rank, rankNeed = rankNeed, row = row }
 	end
 	if pvpItem and row.type ~= "pvp" then return nil end
 	if row.type == "pvp" then
 		if row.available == false and BLOCKS[row.why] then return nil end
 		if not rowFitsCharacter(row, p) then return nil end
 		local need = (row.src and row.src.rank) or 0
-		local secs = BP.PvPSeconds(need) -- not Polestar's flat 20 h: rank 13 is months
-		return { kind = "pvp", seconds = secs, rank = need, row = row }
+		-- The rank's points, not Polestar's flat 20 h; shared like a reputation.
+		local rankNeed = BP.PvPNeed(need)
+		return { kind = "pvp", seconds = rankNeed and (rankNeed.seconds + 300) or 300, rank = need, rankNeed = rankNeed, row = row }
 	end
 	if row.available == false and not OK_WHY[row.why] then return nil end
 	if not rowFitsCharacter(row, p) then return nil end
@@ -480,6 +553,8 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	local unverified -- a quest of the chain new in Forever, its gates unknown
 	local roughStep -- a quest of the chain asks for an item no data places
 	local chainQuests -- quests in the chain, the reward's included
+	local skillNeed -- a craft's skill-ups, shared per profession
+	local viaCrafter -- a craft someone else makes for you
 	-- Polestar's time for the source; its reputation part is redone below.
 	local base = row.effort or 0
 	if row.type == "quest" then
@@ -490,6 +565,10 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		if src.quest then chain, reps, flags = chainSeconds(src.quest) end
 		-- An NPC of the chain you found hostile, standing unknown: not a plan.
 		if flags and flags.hostile then return nil end
+		-- A step only a raid gives, or a standing only a raid earns: a raid's.
+		local raidRep = false
+		for _, n in ipairs(reps or {}) do if RAID_REP[n.faction] then raidRep = true end end
+		if kind ~= "raids" and ((flags and flags.raid) or raidRep) then kind, extra, where = "raids", RAID_RUN, nil end
 		-- Polestar's own four hours a standing for the reward quest's gate: the
 		-- chain counts the real reputation to earn instead.
 		local q = src.quest and codex() and codex().Quest(src.quest)
@@ -558,6 +637,35 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 			local n = G.Need(faction, need)
 			if n then repNeeds = { n }; base = base + n.seconds end
 		end
+	elseif row.type == "craft" then
+		kind = "crafting"
+		if row.why == "profession" then
+			base = CRAFTER_SECONDS
+			viaCrafter = true
+		else
+			-- The skill-ups at our rate, shared per profession (see skillPart).
+			local ps, ours, need = skillPart(src)
+			base = math.max(0, base - ps) + ours
+			skillNeed = need
+			-- A pattern to find first: judged as a source of its own (a luck
+			-- drop, or a raid's with raids off, makes the craft no plan), not
+			-- Polestar's time for its best row whatever that is.
+			local rr = row.recipeRow
+			if type(rr) == "table" and row.recipe then
+				base = math.max(0, base - (rr.effort or 0))
+				if rr.available == false and not OK_WHY[rr.why] then return nil end
+				local rj = judgeRowRaw(rr, target, bl, row.recipe, p)
+				if not rj then return nil end
+				local content = BP.Settings().content or {}
+				if rj.kind and rj.kind ~= "crafting" and content[rj.kind] == false then return nil end
+				base = base + (rj.seconds or 0)
+				repNeeds = rj.repNeeds
+				if rj.bundle then
+					bundle = rj.bundle
+					bundle.base = (bundle.base or 0) + (base - (rj.seconds or 0))
+				end
+			end
+		end
 	elseif row.type == "object" or row.type == "container" then
 		-- A chest or other object, or a container you open: only with a known,
 		-- not-luck chance (Polestar assumes 50% for a chest with none).
@@ -568,7 +676,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		kind = sourceKind(row)
 	end
 	if not kind then return nil end
-	return { kind = kind, seconds = base + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds, unverified = unverified,
+	return { kind = kind, seconds = base + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds, skillNeed = skillNeed, viaCrafter = viaCrafter, unverified = unverified,
 		rough = roughStep, chainQuests = chainQuests,
 		-- A raid drop: raids lock for the week, so its runs are weeks.
 		weeks = (kind == "raids" and bundle and bundle.p and bundle.p > 0) and math.ceil(1 / bundle.p) or nil,
@@ -635,6 +743,8 @@ local function judgeRow(row, target, bl, itemId, p)
 	return j
 end
 
+BP.JudgeSource = judgeRow -- (for the tests)
+
 ---------------------------------------------------------------------------
 -- Bundles: picks that share runs (one dungeon, one raid, one mob to farm)
 ---------------------------------------------------------------------------
@@ -657,23 +767,46 @@ local function runsForAll(ps)
 end
 BP.RunsForAll = runsForAll
 
+-- The grinds inside a source's time: each reputation it wants first and the
+-- PvP rank it needs, as { key, seconds } (at your pace for it). A grind is
+-- earned once however many picks want it.
+local function grindsOf(j)
+	local out, f = {}, j.pace or 1
+	for _, n in ipairs(j.repNeeds or {}) do
+		if (n.seconds or 0) > 0 then out[#out + 1] = { key = "rep:" .. tostring(n.faction or n.name), seconds = n.seconds * f } end
+	end
+	if j.rankNeed and (j.rankNeed.seconds or 0) > 0 then out[#out + 1] = { key = "pvp", seconds = j.rankNeed.seconds * f } end
+	if j.skillNeed and (j.skillNeed.seconds or 0) > 0 then out[#out + 1] = { key = j.skillNeed.key, seconds = j.skillNeed.seconds * f } end
+	return out
+end
+BP.GrindsOf = grindsOf
+
 -- Seconds a set of sources takes together: each bundle's runs once (enough
--- for all of its drops), plus every source's own time outside the runs.
+-- for all of its drops), each reputation and the PvP rank once (to the
+-- highest any of them wants), plus every source's own time outside those.
 function BP.TogetherSeconds(srcs)
-	local total, groups = 0, {}
+	local total, groups, grind = 0, {}, {}
 	for _, j in ipairs(srcs) do
 		local b = j.bundle
+		local own
 		if b and b.runSec and b.runSec > 0 then
 			local g = groups[b.key]
 			if not g then g = { runSec = 0, ps = {} }; groups[b.key] = g end
 			if b.runSec > g.runSec then g.runSec = b.runSec end
 			g.ps[#g.ps + 1] = b.p
-			total = total + (b.base or 0)
+			own = b.base or 0
 		else
-			total = total + (j.seconds or 0)
+			own = j.seconds or 0
 		end
+		local inside = 0
+		for _, g in ipairs(grindsOf(j)) do
+			inside = inside + g.seconds
+			if g.seconds > (grind[g.key] or 0) then grind[g.key] = g.seconds end
+		end
+		total = total + math.max(0, own - inside)
 	end
 	for _, g in pairs(groups) do total = total + g.runSec * runsForAll(g.ps) end
+	for _, secs in pairs(grind) do total = total + secs end
 	return total
 end
 
@@ -1597,7 +1730,7 @@ end
 
 local function srcData(j)
 	if not j then return nil end
-	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, honor = j.honor, noGuide = j.noGuide,
+	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, honor = j.honor, rankNeed = BP.DataCopy(j.rankNeed), skillNeed = BP.DataCopy(j.skillNeed), viaCrafter = j.viaCrafter, noGuide = j.noGuide,
 		groupSeconds = j.groupSeconds, pace = j.pace, paceN = j.paceN,
 		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds),
 		unverified = j.unverified, rough = j.rough, chainQuests = j.chainQuests, weeks = j.weeks }

@@ -74,11 +74,12 @@ test("main-hand-only weapons never go in the off hand", function()
 	end
 end)
 
-test("PvP rank time counts from the current rank", function()
-	near(BP.PvPSeconds(13) / 3600, 900, 1e-6, "rank 13 from none")
+test("PvP rank time counts rank points from the current rank", function()
+	near(BP.PvPSeconds(13) / 3600, 21750 / BP.RANK_POINTS_PER_HOUR, 1e-3, "rank 13 from none")
 	assert(BP.PvPSeconds(0) == 300, "nothing needed: the trip to the vendor")
-	assert(BP.PvPPace(BP.PvPSeconds(13)) == "months")
-	assert(BP.PvPPace(BP.PvPSeconds(3)) == "days")
+	local n = BP.PvPNeed(14)
+	assert(n and n.points == 24750 and n.week == 10 and n.have == 0, "rank 14: all its points, week 10")
+	assert(BP.PvPNeed(0) == nil, "no rank: no need")
 end)
 
 test("route merge drops repeated goals", function()

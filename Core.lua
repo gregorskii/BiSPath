@@ -102,24 +102,46 @@ function BP.PvPRank()
 	return id - 4, name, progress or 0
 end
 
--- Hours of honor to reach each rank from none: the Classic system's weekly
--- standings make every rank past the first few much slower than the last
--- (rank 13 is months of heavy play). Rough; Forever's own pace may differ.
-local PVP_HOURS = { [0] = 0, 2, 5, 10, 18, 30, 50, 80, 130, 200, 300, 450, 650, 900, 1200 }
-BP.PVP_HOURS = PVP_HOURS
+-- Forever's PvP ranks work like a reputation: fixed rank points, the same for
+-- everyone (not the old weekly standings against the rest of the server, so
+-- rank 14 isn't one player a server), and never spent. Rank points for each
+-- rank, counted from none (Forever, Oct 2026: ForeverChanges, Warcraft Tavern).
+local RANK_POINTS = { [0] = 0, 750, 1650, 2700, 3900, 5250, 6750, 8400, 10200, 12150, 14250, 16600, 19100, 21750, 24750 }
+BP.PVP_RANK_POINTS = RANK_POINTS
+-- The season's weekly ceiling: the week each rank first opens (rank 3 in
+-- week 1, rank 14 from week 10).
+local RANK_WEEK = { 1, 1, 1, 2, 2, 3, 4, 5, 6, 7, 7, 8, 9, 10 }
+BP.PVP_RANK_WEEK = RANK_WEEK
+-- Rank points an hour, rough: a battleground win gives 100 and a loss 25 (one
+-- guide's figures; Blizzard hasn't published them), about three games an
+-- hour, half of them won. Change it here when real numbers come out.
+BP.RANK_POINTS_PER_HOUR = 180
 
--- Seconds from the current rank (and its progress) to rank `need`.
-function BP.PvPSeconds(need)
+-- Your rank points: those of your rank, and your share of the way to the next.
+function BP.PvPPoints()
 	local mine, _, progress = BP.PvPRank()
-	if mine >= need then return 300 end -- the trip to the vendor
-	local from = PVP_HOURS[mine] + (PVP_HOURS[mine + 1] - PVP_HOURS[mine]) * (progress or 0)
-	return math.max(300, (PVP_HOURS[math.min(need, 14)] - from) * 3600)
+	if mine >= 14 then return RANK_POINTS[14] end
+	local p = math.max(0, math.min(1, progress or 0))
+	return RANK_POINTS[mine] + (RANK_POINTS[mine + 1] - RANK_POINTS[mine]) * p
 end
 
-function BP.PvPPace(seconds)
-	local h = seconds / 3600
-	if h < 50 then return "days" elseif h < 250 then return "weeks" end
-	return "months"
+-- What rank `need` still takes, like a reputation gate: nil when you have it,
+-- else { rank, have, value, target, points, seconds, week }.
+function BP.PvPNeed(need)
+	need = math.min(need or 0, 14)
+	local mine = BP.PvPRank()
+	if need <= 0 or mine >= need then return nil end
+	local value = BP.PvPPoints()
+	local points = RANK_POINTS[need] - value
+	return { rank = need, have = mine, value = value, target = RANK_POINTS[need], points = points,
+		seconds = math.floor(points / BP.RANK_POINTS_PER_HOUR * 3600 + 0.5), week = RANK_WEEK[need] }
+end
+
+-- Seconds from where you stand to rank `need` (the trip to the vendor when
+-- you have it).
+function BP.PvPSeconds(need)
+	local n = BP.PvPNeed(need)
+	return n and n.seconds or 300
 end
 
 -- The target: a preset (BP.TARGETS) or a level of your own (the - and + buttons).
@@ -274,6 +296,15 @@ end
 
 -- A pick's time as the plan counts it: with getting there and runs shared
 -- with other picks (its share), else the source's own time.
+-- Is a source's time our estimate? A grind first (reputation, PvP rank,
+-- skill-ups), raid weeks, or anything over ten hours.
+function BP.IsEstimate(src, secs)
+	if not src then return false end
+	if src.weeks and src.weeks > 1 then return true end
+	if BP.GrindsOf and #BP.GrindsOf(src) > 0 then return true end
+	return (secs or src.seconds or 0) >= 10 * 3600
+end
+
 function BP.PickSeconds(e)
 	return e and (e.marginal or e.added or (e.src and e.src.seconds)) or nil
 end
