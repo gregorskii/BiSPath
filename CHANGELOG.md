@@ -6,6 +6,30 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.11-alpha] - 2026-12-07
+
+### Added
+- Grinds are earned once: a reputation, the PvP rank and a profession's
+  skill-ups count one time for every pick that needs them, so a second pick
+  behind a grind you're doing anyway comes cheap. The strip above the plan
+  ("Grind first") has a line for each, with its bar, time and picks.
+- PvP ranks work like a reputation, the way Forever runs them: fixed rank
+  points (24,750 to rank 14, the same for everyone), at about 180 an hour of
+  battlegrounds, and each rank opens in its week of the season (rank 14 from
+  week 10). Premier weapons need rank 14; the blue Premier sets, honor only.
+- Every grind, raid weeks and anything over 10 hours is marked "(estimated)".
+
+### Fixed
+- A craft whose pattern is a rare drop no longer costs thousands of hours: the
+  pattern is judged as a source of its own (a luck drop rules the craft out,
+  a raid's needs raids on). A craft from a profession you can't take up is
+  someone else's to make: about half an hour, not their pattern hunt.
+- Skill-ups count about 2.5 minutes a point with materials (about 12 h from 1
+  to 300), not 45 seconds.
+- A quest chain that starts from a raid drop (The Savior of Kalimdor: the Eye
+  of C'Thun), or needs a raid's kill, item or reputation, is raid content: no
+  longer planned with raids off.
+
 ## [0.2.10-alpha] - 2026-12-07
 
 ### Fixed
