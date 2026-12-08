@@ -6,6 +6,14 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.15-alpha] - 2026-12-08
+
+### Changed
+- A drop in the Dungeons tab opens in place when clicked, as the tracker's
+  rows do: what it is for you, who drops it and how often, then Guide me and
+  Link in chat. (A click used to open Polestar's guide straight away.)
+  Shift-click still links it.
+
 ## [0.2.14-alpha] - 2026-12-08
 
 ### Added
