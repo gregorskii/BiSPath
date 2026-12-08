@@ -695,6 +695,10 @@ local function makeRow(parent, i)
 			local secs = BP.PickSeconds(e)
 			GameTooltip:AddDoubleLine("Time", BP.EFFORT_LABEL[BP.EffortTier(secs)] .. "  " .. BP.EffortText(secs), 0.7, 0.7, 0.7, 1, 1, 1)
 			for _, line in ipairs(BP.TimeParts(e)) do GameTooltip:AddLine("   " .. line, 0.6, 0.6, 0.6, true) end
+			if e.src.weeks and e.src.weeks > 1 then
+				GameTooltip:AddDoubleLine("Raid", "about " .. e.src.weeks .. " weeks", 0.7, 0.7, 0.7, 1, 0.82, 0.4)
+				GameTooltip:AddLine("   Raids lock for the week: one run a week at the drop's chance, before others in the raid who want it too.", 0.6, 0.6, 0.6, true)
+			end
 		end
 		if e.src and (e.src.gold or 0) > 0 then
 			GameTooltip:AddDoubleLine("Gold", BP.Money(e.src.gold), 0.7, 0.7, 0.7, 1, 1, 1)
@@ -828,7 +832,12 @@ local function fillRow(r, e)
 		local secs = BP.PickSeconds(e)
 		local tier = BP.EffortTier(secs)
 		local label = (e.added and not e.marginal) and ("+" .. BP.EffortText(secs):gsub("^~", "") .. " shared") or (BP.EFFORT_LABEL[tier] .. "  " .. BP.EffortText(secs))
-		r.effort:Set(label, tier == "low" and "success" or tier == "medium" and "warning" or "danger")
+		-- A raid drop: raids lock for the week, so its time is weeks of runs.
+		if e.src.weeks and e.src.weeks > 1 then
+			r.effort:Set("Raid  ~" .. e.src.weeks .. " weeks", e.src.weeks <= 4 and "warning" or "danger")
+		else
+			r.effort:Set(label, tier == "low" and "success" or tier == "medium" and "warning" or "danger")
+		end
 	end
 	if e.have then
 		r.gain:SetText("have"); r.gain:SetTextColor(BP.Color("textMuted"))
@@ -1645,8 +1654,23 @@ local function syncControls()
 	-- The tracker's zone list follows Upgrade at least and the spec at once.
 	if BP.Tracker and BP.Tracker.Refresh then pcall(BP.Tracker.Refresh) end
 	controls.level:SetText(tostring(BP.TargetLevel()))
-	controls.now:SetOn(s.target == nil or s.target == UnitLevel("player"))
-	controls.prebis:SetOn(BP.TargetLevel() == 60)
+	local tmode = BP.TargetMode()
+	for key, b in pairs(controls.targets) do b:SetOn(tmode == key) end
+	-- +5 levels is only itself below 55: past it, five levels on is 60, so it
+	-- greys out and says so.
+	local lvl = UnitLevel("player") or 60
+	local n5 = controls.targets.next5
+	n5.inactive = (lvl >= 55) and ("At level " .. lvl .. ", five levels on is 60: use Pre-raid 60 or Raid BiS 60 instead.") or nil
+	if n5.inactive then n5:SetOn(false); n5.label:SetTextColor(BP.Color("textMuted")) end
+	local prevT = controls.levelPlus
+	for _, t in ipairs(BP.TARGETS) do
+		local b = controls.targets[t.key]
+		if b:IsShown() then
+			b:ClearAllPoints()
+			b:SetPoint("LEFT", prevT, "RIGHT", prevT == controls.levelPlus and 12 or 6, 0)
+			prevT = b
+		end
+	end
 	for _, e in ipairs(BP.EFFORTS) do controls.effort[e]:SetOn(s.effort == e) end
 	local hours = BP.EFFORT_HOURS[s.effort]
 	controls.effortHint:SetText(hours == math.huge and "anything, however long" or ("up to ~" .. hours .. " h per item"))
@@ -1659,7 +1683,7 @@ local function syncControls()
 	-- More options: shown or folded, with what is set while folded.
 	local open = s.showMore and true or false
 	for _, w in ipairs(controls.advanced) do w:SetShown(open) end
-	controls.card:SetHeight(open and 310 or 158)
+	controls.card:SetHeight(open and 348 or 196)
 	for k, b in pairs(controls.order) do b:SetOn((s.order or "value") == k) end
 	for k, b in pairs(controls.minUp) do b:SetOn((s.minUpgrade or 0) == k) end
 	controls.more.label:SetText(open and "Fewer options" or "More options")
@@ -1776,7 +1800,7 @@ end
 -- Low, Medium and High side by side above the plan (BP.TierTotals): what
 -- each would take, every slot at that effort, and Custom while slots are set
 -- by hand. Clicking an effort sets every slot to it. Returns the list's next y.
-local COMPARE_H = 58
+local COMPARE_H = 68 -- (three lines of text with room below at the game's font size)
 local COMPARE_SLOT_W = 80
 ---------------------------------------------------------------------------
 -- Reputation to earn: one line per faction, above the picks it unlocks
@@ -2432,9 +2456,20 @@ function Refresh()
 			BP.Hex("textMuted"), count, BP.EffortText(together)))
 	else
 		local cost = (plan.goldAll or 0) > 0 and ("  ·  " .. (BP.Money(plan.goldAll))) or (plan.noGold and "  ·  no gold" or "")
-		frame.summary:SetText(string.format("%d picks to get  ·  %s in all%s%s", count, BP.EffortText(together), saved, cost))
+		frame.summary:SetText(string.format("%d picks to get  ·  %s in all%s%s", count, BP.EffortText(together), saved, cost) .. BP.RaidWeeksText(plan))
 	end
 	if pages.guide and pages.guide:IsShown() then renderGuide(pages.guide) end
+end
+
+-- Raid drops in the plan, in weeks: "  ·  2 raid drops over ~10 weeks", or "".
+function BP.RaidWeeksText(p)
+	local n, most = 0, 0
+	for _, e in ipairs(p and p.slots or {}) do
+		local w = e.pick and e.src and not e.have and not e.small and e.src.weeks
+		if w and w > 1 then n = n + 1; if w > most then most = w end end
+	end
+	if n == 0 then return "" end
+	return "  ·  |c" .. BP.Hex("warning") .. n .. (n == 1 and " raid drop" or " raid drops") .. " over ~" .. most .. " weeks|r"
 end
 
 local rerun = false
@@ -2759,21 +2794,44 @@ local function build()
 
 	local c1 = caption(card, "Target level")
 	c1:SetPoint("TOPLEFT", LABEL_X, -18)
-	local minus = pill(card, "-", function() s.target = math.max(1, BP.TargetLevel() - 1); syncControls() end, 26)
+	local minus = pill(card, "-", function() BP.SetTargetLevel(BP.TargetLevel() - 1); syncControls() end, 26)
 	minus:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -22)
 	controls.level = text(card, "title", "text", "CENTER")
 	controls.level:SetWidth(36)
 	controls.level:SetPoint("LEFT", minus, "RIGHT", 4, 0)
-	local plus = pill(card, "+", function() s.target = math.min(60, BP.TargetLevel() + 1); syncControls() end, 26)
+	local plus = pill(card, "+", function() BP.SetTargetLevel(BP.TargetLevel() + 1); syncControls() end, 26)
 	plus:SetPoint("LEFT", controls.level, "RIGHT", 4, 0)
-	controls.now = pill(card, "Now", function() s.target = nil; syncControls() end)
-	controls.now:SetPoint("LEFT", plus, "RIGHT", 12, 0)
-	controls.prebis = pill(card, "Pre-BiS 60", function() s.target = 60; syncControls() end)
-	controls.prebis:SetPoint("LEFT", controls.now, "RIGHT", 6, 0)
+	-- The presets: My level, +5 levels, Pre-raid 60, Raid BiS 60.
+	controls.levelPlus = plus
+	controls.targets = {}
+	local prevT = plus
+	for _, t in ipairs(BP.TARGETS) do
+		local b = pill(card, t.label, function(self)
+			if self.inactive then return end
+			BP.SetTarget(t.key); syncControls()
+		end)
+		b:SetPoint("LEFT", prevT, "RIGHT", prevT == plus and 12 or 6, 0)
+		b:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+			GameTooltip:AddLine(t.label)
+			if self.inactive then
+				GameTooltip:AddLine(self.inactive, 1, 0.82, 0.4, true)
+			else
+				GameTooltip:AddLine(t.tip, 1, 1, 1, true)
+			end
+			GameTooltip:Show()
+		end)
+		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		controls.targets[t.key] = b
+		prevT = b
+	end
+	-- Spec: its own row. One pill per spec, then Hybrid and Two sets: built in syncControls.
 	local c6 = caption(card, "Spec")
-	c6:SetPoint("LEFT", controls.prebis, "RIGHT", 18, 0)
-	-- One pill per FLBiS spec line (Holy, Shadow, ...), then Hybrid: built in syncControls.
-	controls.specAnchor = c6
+	c6:SetPoint("TOPLEFT", LABEL_X, -56)
+	local specAnchor = CreateFrame("Frame", nil, card)
+	specAnchor:SetSize(1, 1)
+	specAnchor:SetPoint("LEFT", card, "TOPLEFT", CTRL_X - 11, -60)
+	controls.specAnchor = specAnchor
 	controls.card = card
 	controls.specPills = {}
 	controls.specHybrid = pill(card, "Hybrid", function() s.specMode = "both"; syncControls() end, 60)
@@ -2799,12 +2857,12 @@ local function build()
 	controls.specSets:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 	local c2 = caption(card, "Effort")
-	c2:SetPoint("TOPLEFT", LABEL_X, -56)
+	c2:SetPoint("TOPLEFT", LABEL_X, -94)
 	controls.effort = {}
 	local prev
 	for _, e in ipairs(BP.EFFORTS) do
 		local b = pill(card, BP.EFFORT_LABEL[e], function() BP.ApplyEffort(e); syncControls() end, 74)
-		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -60) end
+		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -98) end
 		b.tooltip = function(tt)
 			local preset = BP.EFFORT_PRESETS[e] or {}
 			local orderName = ({ value = "best value", fastest = "fastest first", impact = "biggest gain first" })[preset.order] or "best value"
@@ -2821,12 +2879,12 @@ local function build()
 	controls.effortHint:SetPoint("LEFT", prev, "RIGHT", 12, 0)
 
 	local c3 = caption(card, "Spend time in")
-	c3:SetPoint("TOPLEFT", LABEL_X, -94)
+	c3:SetPoint("TOPLEFT", LABEL_X, -132)
 	controls.content = {}
 	prev = nil
 	for _, c in ipairs(BP.CONTENT) do
 		local b = pill(card, c.label, function() s.content[c.key] = not s.content[c.key]; syncControls() end)
-		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -98) end
+		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -136) end
 		controls.content[c.key] = b
 		prev = b
 	end
@@ -2852,7 +2910,7 @@ local function build()
 	-- More options: a toggle, and a line saying what is set while they are folded.
 	controls.more = CreateFrame("Button", nil, card)
 	controls.more:SetHeight(22)
-	controls.more:SetPoint("LEFT", card, "TOPLEFT", LABEL_X - 2, -136)
+	controls.more:SetPoint("LEFT", card, "TOPLEFT", LABEL_X - 2, -174)
 	controls.more.label = text(controls.more, "label", "accent")
 	controls.more.label:SetPoint("LEFT", 2, 0)
 	controls.more:SetScript("OnClick", function() s.showMore = not s.showMore; syncControls() end)
@@ -2861,7 +2919,7 @@ local function build()
 	controls.advanced = {}
 
 	local c9 = caption(card, "Order")
-	c9:SetPoint("TOPLEFT", LABEL_X, -208)
+	c9:SetPoint("TOPLEFT", LABEL_X, -246)
 	controls.advanced[#controls.advanced + 1] = c9
 	controls.order = {}
 	local prevO
@@ -2869,7 +2927,7 @@ local function build()
 		{ "fastest", "Fastest", "The quickest picks first, counting the trip from where you are: upgrades early and often." },
 		{ "impact", "Biggest gain", "The largest upgrades first, however long they take." } }) do
 		local b = pill(card, o[2], function() s.order = o[1]; syncControls() end)
-		if prevO then b:SetPoint("LEFT", prevO, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -212) end
+		if prevO then b:SetPoint("LEFT", prevO, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -250) end
 		b.tooltip = function(tt) tt:AddLine("Order: " .. o[2]); tt:AddLine(o[3], 0.7, 0.7, 0.7, true) end
 		controls.order[o[1]] = b
 		controls.advanced[#controls.advanced + 1] = b
@@ -2877,13 +2935,13 @@ local function build()
 	end
 
 	local c10 = caption(card, "Upgrade at least")
-	c10:SetPoint("TOPLEFT", LABEL_X, -246)
+	c10:SetPoint("TOPLEFT", LABEL_X, -284)
 	controls.advanced[#controls.advanced + 1] = c10
 	controls.minUp = {}
 	local prevM
 	for _, pctv in ipairs({ 0, 5, 10, 20 }) do
 		local b = pill(card, pctv == 0 and "Any" or ("+" .. pctv .. "%"), function() s.minUpgrade = pctv; syncControls() end, pctv == 0 and 44 or 52)
-		if prevM then b:SetPoint("LEFT", prevM, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -250) end
+		if prevM then b:SetPoint("LEFT", prevM, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -288) end
 		b.tooltip = function(tt)
 			tt:AddLine(pctv == 0 and "Any upgrade" or ("Upgrades of " .. pctv .. "% or more"))
 			tt:AddLine("How much better than what you wear, as Polestar shows it (\"+23%\"). Smaller ones are left out of the route and the tracker, folded into a line at the foot of the list. Items you starred or pinned always count.", 0.7, 0.7, 0.7, true)
@@ -2894,21 +2952,21 @@ local function build()
 	end
 
 	local c4 = caption(card, "Preferences")
-	c4:SetPoint("TOPLEFT", LABEL_X, -284)
+	c4:SetPoint("TOPLEFT", LABEL_X, -322)
 	controls.wish = pill(card, "Use FLBiS wish lists", function() s.useWishLists = not s.useWishLists; syncControls() end)
-	controls.wish:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -288)
+	controls.wish:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -326)
 	controls.hide = pill(card, "Only show upgrades", function() s.hideHave = not s.hideHave; syncControls(); Refresh() end)
 	controls.hide:SetPoint("LEFT", controls.wish, "RIGHT", 6, 0)
 	for _, w in ipairs({ c4, controls.wish, controls.hide }) do controls.advanced[#controls.advanced + 1] = w end
 
 	local c5 = caption(card, "Time tonight")
-	c5:SetPoint("TOPLEFT", LABEL_X, -170)
+	c5:SetPoint("TOPLEFT", LABEL_X, -208)
 	controls.advanced[#controls.advanced + 1] = c5
 	controls.session = {}
 	prev = nil
 	for _, h in ipairs({ 0, 1, 2, 4 }) do
 		local b = pill(card, h == 0 and "Any" or (h .. " h"), function() s.session = (h > 0) and h or nil; syncControls() end, h == 0 and 44 or 40)
-		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -174) end
+		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -212) end
 		controls.session[h] = b
 		controls.advanced[#controls.advanced + 1] = b
 		prev = b
@@ -2953,7 +3011,7 @@ local function build()
 	-- Optimize + progress, under the card.
 	controls.go = primary(card, "Optimize", function() BP.RunOptimize() end, 128)
 	controls.go:SetHeight(28)
-	controls.go:SetPoint("RIGHT", card, "TOPRIGHT", -14, -136)
+	controls.go:SetPoint("RIGHT", card, "TOPRIGHT", -14, -174)
 	controls.card = card
 	-- Start over, next to Optimize: the plan and its route cleared, settings kept.
 	controls.clear = pill(card, "Clear plan", function() BP.ClearPlan() end, 96)

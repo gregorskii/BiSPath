@@ -23,6 +23,11 @@ local BP = ns.BP
 local PER_GROUP_CATEGORY = 6 -- rough-ranked items kept per group and content kind
 local EXACT_PER_GROUP = 10   -- items per group scored exactly and sourced
 local BUDGET_MS = 8          -- work per frame
+-- ...and per second, whatever the frame rate: Forever's client has a script
+-- throttle (luaScriptBucketThrottle: 500 ms a second, a 1 s burst). Whether it
+-- binds add-ons isn't known, so Optimize stays under it (8 ms a frame is 960
+-- ms a second at 120 fps).
+local SECOND_BUDGET_MS = 350
 
 local DUNGEON_RUN, RAID_RUN = 2400, 7200 -- seconds, as Polestar's Lookup
 
@@ -542,6 +547,8 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	if not kind then return nil end
 	return { kind = kind, seconds = base + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds, unverified = unverified,
 		rough = roughStep, chainQuests = chainQuests,
+		-- A raid drop: raids lock for the week, so its runs are weeks.
+		weeks = (kind == "raids" and bundle and bundle.p and bundle.p > 0) and math.ceil(1 / bundle.p) or nil,
 		noGuide = (row.guideable == false) or nil }
 end
 
@@ -1518,6 +1525,8 @@ local function run(progress)
 			trip = trip * (en.src.pace or 1) -- your pace covers getting there too
 			local added = math.max(300, BP.TogetherSeconds(list) - base + trip)
 			local fits = (not budget or used + added <= budget) and (not goldBudget or spent + (en.src.gold or 0) <= goldBudget)
+				-- A raid drop of several weeks never fits one evening.
+				and not (budget and en.src.weeks and en.src.weeks > 1)
 			-- The order you chose: most gain per hour, the quickest first, or the
 			-- biggest gain first (ties: the quicker).
 			local ratio
@@ -1568,7 +1577,7 @@ local function srcData(j)
 	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, noGuide = j.noGuide,
 		groupSeconds = j.groupSeconds, pace = j.pace, paceN = j.paceN,
 		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds),
-		unverified = j.unverified, rough = j.rough, chainQuests = j.chainQuests }
+		unverified = j.unverified, rough = j.rough, chainQuests = j.chainQuests, weeks = j.weeks }
 end
 
 local function candData(c)
@@ -1701,8 +1710,14 @@ function BP.Optimize(onProgress, onDone)
 		return run(function(f, text) onProgress(f, text) end)
 	end)
 	worker = CreateFrame("Frame")
+	local winStart, winUsed = GetTime(), 0
 	worker:SetScript("OnUpdate", function(self)
+		local now = GetTime()
+		if now - winStart >= 1 then winStart, winUsed = now, 0 end
+		if winUsed >= SECOND_BUDGET_MS then return end -- this second's share is spent: wait
+		local t0 = debugprofilestop()
 		local ok, plan, err = coroutine.resume(co)
+		winUsed = winUsed + (debugprofilestop() - t0)
 		if not ok then
 			self:SetScript("OnUpdate", nil); worker = nil
 			logEnd(tostring(plan))

@@ -6,6 +6,22 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- Target presets: My level, +5 levels (gear you grow into; greyed out past 55,
+  where it's 60), Pre-raid 60 (raids off) and Raid BiS 60 (raids on, High
+  effort). The - and + buttons still set any level.
+- Raid drops are timed in weeks ("Raid ~7 weeks"), since raids lock for the
+  week; the plan's foot says how many raid drops and over how long, and they
+  stay out of "Tonight".
+
+### Changed
+- Spec has its own row.
+- Optimize keeps its work under Forever's script throttle (350 ms a second,
+  whatever the frame rate), so a long run can't hit an execution limit.
+
+### Fixed
+- The Low / Medium / High cards no longer cut off their last line.
+
 ## [0.2.8-alpha] - 2026-12-07
 
 ### Added

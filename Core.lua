@@ -122,9 +122,53 @@ function BP.PvPPace(seconds)
 	return "months"
 end
 
+-- The target: a preset (BP.TARGETS) or a level of your own (the - and + buttons).
+--   now      My level: exact FLBiS scores
+--   next5    +5 levels: gear you grow into soon
+--   prebis   Pre-raid 60: level 60 from everything but raids
+--   bis      Raid BiS 60: level 60 with raids (their drops timed in weeks)
+--   custom   s.target
+BP.TARGETS = {
+	{ key = "now", label = "My level", tip = "The best gear for the level you are now. Scored exactly by Forever Leveling BiS." },
+	{ key = "next5", label = "+5 levels", tip = "Gear you'll grow into over the next five levels: worth getting now and wearing for longer. Scored with Forever Leveling BiS's weights for that level." },
+	{ key = "prebis", label = "Pre-raid 60", tip = "The best you can get at 60 before raiding: quests, dungeons, crafting, vendors and the rest, raids off." },
+	{ key = "bis", label = "Raid BiS 60", tip = "Best in slot at 60, raids included, at High effort. Raids lock for the week, so their drops are timed in weeks, not hours." },
+}
+
+function BP.TargetMode()
+	local s = BP.Settings()
+	if s.targetMode then return s.targetMode end
+	-- (before presets: a target of 60 was Pre-BiS 60, none was Now)
+	if s.target == 60 then return "prebis" end
+	if s.target then return "custom" end
+	return "now"
+end
+
 function BP.TargetLevel()
 	local s = BP.Settings()
-	return s.target or UnitLevel("player") or 60
+	local mine = UnitLevel("player") or 60
+	local mode = BP.TargetMode()
+	if mode == "now" then return mine end
+	if mode == "next5" then return math.min(60, mine + 5) end
+	if mode == "prebis" or mode == "bis" then return 60 end
+	return s.target or mine
+end
+
+-- Choose a preset: Pre-raid turns raids off, Raid BiS turns them on at High.
+function BP.SetTarget(mode)
+	local s = BP.Settings()
+	s.targetMode = mode
+	s.target = nil
+	s.content = s.content or {}
+	if mode == "prebis" then s.content.raids = false
+	elseif mode == "bis" then s.content.raids = true; s.effort = "high" end
+end
+
+-- A level of your own (the - and + buttons).
+function BP.SetTargetLevel(level)
+	local s = BP.Settings()
+	s.targetMode = "custom"
+	s.target = math.max(1, math.min(60, level))
 end
 
 ---------------------------------------------------------------------------

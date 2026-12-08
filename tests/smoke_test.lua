@@ -1410,6 +1410,32 @@ do
 	C_Item.GetItemInfo, GetItemInfo = oldInfo, oldGlobal
 end
 print("leveling cost ok")
+-- Target presets: My level, +5 levels, Pre-raid 60, Raid BiS 60, or a level of your own.
+do
+	local S = BP.Settings()
+	local oldMode, oldTarget, oldEffort, oldRaids = S.targetMode, S.target, S.effort, S.content.raids
+	local lvl = UnitLevel("player")
+	BP.SetTarget("now")
+	assert(BP.TargetLevel() == lvl and BP.TargetMode() == "now", "my level")
+	BP.SetTarget("next5")
+	assert(BP.TargetLevel() == math.min(60, lvl + 5), "five levels on")
+	BP.SetTarget("bis")
+	assert(BP.TargetLevel() == 60 and S.content.raids == true and S.effort == "high", "Raid BiS: 60, raids, High")
+	BP.SetTarget("prebis")
+	assert(BP.TargetLevel() == 60 and S.content.raids == false, "Pre-raid: 60, no raids")
+	BP.SetTargetLevel(42)
+	assert(BP.TargetLevel() == 42 and BP.TargetMode() == "custom", "a level of your own")
+	S.targetMode, S.target = nil, 60
+	assert(BP.TargetMode() == "prebis", "an old Pre-BiS 60 setting reads as Pre-raid")
+	S.targetMode, S.target, S.effort, S.content.raids = oldMode, oldTarget, oldEffort, oldRaids
+end
+print("targets ok")
+do
+	local p = { slots = { { pick = { id = 1 }, src = { weeks = 7 } }, { pick = { id = 2 }, src = { weeks = 10 } }, { pick = { id = 3 }, src = {} } } }
+	assert(BP.RaidWeeksText(p):find("2 raid drops over ~10 weeks", 1, true), "raid drops in weeks")
+	assert(BP.RaidWeeksText({ slots = { { pick = { id = 3 }, src = {} } } }) == "", "no raids: nothing")
+end
+print("raid weeks ok")
 -- Auction House: upgrades from what's listed now.
 do
 	local function fire(event, ...)
