@@ -6,6 +6,22 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.14-alpha] - 2026-12-08
+
+### Added
+- Trash drops: after a place's bosses, a Trash section lists what its other
+  mobs drop for you, each from the mob with the best chance; in the Dungeons
+  tab, its search, and the tracker's Here tab. Only drops at 1% or better
+  (world drops at a hundredth of a percent are left out). Read from
+  Polestar's data the first time a dungeon is shown, a little each frame.
+
+### Fixed
+- Other classes' gear in the plan: Naxxramas's Frostfire and Plagueheart
+  pieces (Mage and Warlock quests at Argent Dawn) were planned for a priest as
+  "earn Honored with Argent Dawn", even with raids off. An item whose source
+  Polestar marks for another class is now left out, and a bare reputation row
+  beside a quest counts as that quest's standing, not as a way to get it.
+
 ## [0.2.13-alpha] - 2026-12-08
 
 ### Added
