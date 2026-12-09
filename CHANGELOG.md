@@ -6,6 +6,23 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.17-alpha] - 2026-12-08
+
+### Added
+- Your BiS stands out in a dungeon: in the tracker's Here tab the plan's pick
+  for a slot is tagged BiS, with an accent bar and a soft highlight, and the
+  slot's runner-up (the next best, if your pick doesn't drop) is tagged 2nd.
+  Both sort first under their boss. The Dungeons tab tags them the same way.
+- The line in chat on the way into a dungeon names your BiS first: "your BiS
+  Wrist Devout Bracers (Baron Rivendare, 12%) drops here", then the other
+  upgrades.
+- Need/Greed rolls: the line over the roll says BiS (Need) for your pick, and
+  "2nd for Wrist: Need it unless your BiS drops" for its runner-up.
+
+### Fixed
+- The tracker's dungeon list didn't follow a new Optimize until you changed
+  zone or level.
+
 ## [0.2.16-alpha] - 2026-12-08
 
 ### Added
