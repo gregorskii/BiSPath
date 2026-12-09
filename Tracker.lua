@@ -1062,6 +1062,53 @@ local ALT_ROWS = 2 -- alt rows live at 1001.. in the row pool, apart from Here's
 local function hidePlace()
 	for _, r in ipairs(frame.zrows or {}) do r:Hide() end
 	frame.zoneHead:Hide(); frame.zoneNone:Hide(); frame.zoneLine:Hide(); frame.hintSwitch:Hide()
+	if frame.upSwitch then frame.upSwitch:Hide() end
+end
+
+-- In a dungeon: All (everything for your spec) or Upgrades (only upgrades and
+-- your plan's picks), over its bosses. Settings keep it (hereUpOnly).
+function T.UpOnly() return BP.Settings().hereUpOnly and true or false end
+local function upSwitch()
+	if frame.upSwitch then return frame.upSwitch end
+	local sw = CreateFrame("Frame", nil, frame.body)
+	sw:SetSize(140, 20)
+	sw.segs = {}
+	local prev
+	for _, mode in ipairs({ "all", "up" }) do
+		local sb = CreateFrame("Button", nil, sw)
+		sb:SetHeight(20)
+		sb.bg = K.tex(sb, "BACKGROUND", "panelAlt")
+		sb.bg:SetAllPoints()
+		sb.label = K.text(sb, "small", "textMuted", "CENTER")
+		sb.label:SetPoint("CENTER")
+		sb.label:SetText(mode == "all" and "All" or "Upgrades")
+		sb:SetWidth(sb.label:GetStringWidth() + 20)
+		if prev then sb:SetPoint("LEFT", prev, "RIGHT", 2, 0) else sb:SetPoint("LEFT", 0, 0) end
+		sb:SetScript("OnClick", function()
+			BP.Settings().hereUpOnly = (mode == "up") or nil
+			T.Refresh()
+		end)
+		sb:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(mode == "all" and "All" or "Upgrades")
+			GameTooltip:AddLine(mode == "all" and "Everything here for your spec, upgrades first, then the rest marked no gain."
+				or "Only upgrades and your plan's picks: bosses with none are left out.", 0.7, 0.7, 0.7, true)
+			GameTooltip:Show()
+		end)
+		sb:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		sw.segs[mode] = sb
+		prev = sb
+	end
+	function sw:Sync()
+		local up = T.UpOnly()
+		for mode, sb in pairs(self.segs) do
+			local on = (mode == "up") == up
+			sb.bg:SetShown(on)
+			sb.label:SetTextColor(BP.Color(on and "text" or "textMuted"))
+		end
+	end
+	frame.upSwitch = sw
+	return sw
 end
 
 local function hidePlan()
@@ -1117,11 +1164,21 @@ local function placeSection(y)
 	if inst then
 		local ok, bosses = pcall(BP.Moments.DungeonLoot, inst)
 		if not ok or type(bosses) ~= "table" then bosses = {} end
+		-- All / Upgrades, over the bosses (hints show only upgrades anyway).
+		local upOnly = T.UpOnly()
+		if not hints then
+			local sw = upSwitch()
+			sw:Sync()
+			sw:ClearAllPoints(); sw:SetPoint("TOPLEFT", INSET, -y)
+			sw:Show()
+			y = y + 20 + 8
+		end
+		local only = hints or upOnly
 		local any, shownBoss = false, 0
 		for _, b in ipairs(bosses) do
 			local list = {}
-			for _, it in ipairs(b.items) do if it.up or not hints then list[#list + 1] = it end end
-			if #list > 0 or (b.npc and not hints) then
+			for _, it in ipairs(b.items) do if it.up or it.picked or not only then list[#list + 1] = it end end
+			if #list > 0 or (b.npc and not only) then
 				any = any or #list > 0
 				shownBoss = shownBoss + 1
 				y = bossHead(shownBoss, b, y + (shownBoss > 1 and 8 or 0), #list == 0)
@@ -1135,7 +1192,7 @@ local function placeSection(y)
 		end
 		if #bosses == 0 then
 			y = noneLine("Polestar has no loot list for " .. inst.name .. ".", y)
-		elseif hints and not any then
+		elseif only and not any then
 			y = noneLine("Nothing that drops here is " .. bar .. ".", y)
 		end
 		return y

@@ -830,6 +830,16 @@ do
 	assert(fakeRow.badge.label:GetText() == "2nd" and fakeRow.bar:IsShown(), "a 2nd-best pick (Robes of the Exalted): 2nd, lit")
 	BP.Tracker.Refresh()
 	assert(BiSPathTracker.bossHeads[1].count:GetText() == "2 upgrades", "its upgrades counted")
+	-- Upgrades only: the "no gain" ring goes, the upgrades stay.
+	S.hereUpOnly = true
+	BP.Tracker.Refresh()
+	local noGain, ups2 = 0, 0
+	for _, r in ipairs(BiSPathTracker.zrows) do
+		if r:IsShown() and r.up then if r.up.notUp then noGain = noGain + 1 else ups2 = ups2 + 1 end end
+	end
+	assert(noGain == 0 and ups2 == 2 and BiSPathTracker.upSwitch:IsShown(), "upgrades only: " .. noGain .. " no-gain rows, " .. ups2 .. " upgrades")
+	S.hereUpOnly = nil
+	BP.Tracker.Refresh()
 	M.MarkKilled("Baron Rivendare")
 	assert(M.DungeonLoot()[1].killed and BiSPathTracker.bossHeads[1].count:GetText() == "down", "a boss down says so")
 	-- Out again: back to Plan (it was opened for you); kills kept for the run back.
@@ -868,6 +878,13 @@ do
 	J.state.all = true
 	assert(#J.Search("baron") == 3, "all drops: the leather too")
 	J.state.all = false
+	-- Upgrades: only the ring that is one, not the one that's no gain.
+	J.SetShow("up")
+	local upHits = J.Search("baron")
+	assert(#upHits == 1 and upHits[1].d.id == 1004, "upgrades only: " .. #upHits)
+	assert(S.journalShow == "up", "kept")
+	J.SetShow("you")
+	assert(S.journalShow == nil and J.Show() == "you", "the default stored as nothing")
 	BP.Toggle("dungeons")
 	J.state.kind = "dungeon"; J.Render()
 	assert(J.state.sel == "strat", "the first place chosen")

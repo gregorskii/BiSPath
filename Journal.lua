@@ -234,6 +234,23 @@ function J.Drop(id, npc)
 	return d
 end
 
+-- The drops shown: "all", "you" (gear for your spec), or "up" (upgrades
+-- and your plan's picks). state.all and state.up follow it.
+function J.Show() return state.up and "up" or (state.all and "all" or "you") end
+function J.SetShow(v)
+	state.all, state.up = (v == "all"), (v == "up")
+	BP.Settings().journalShow = (v ~= "you") and v or nil
+end
+function J.Shows(d)
+	if state.up then
+		if d.fit == "up" then return true end
+		if not (BP.Moments and BP.Moments.PlanRank) then return false end
+		local _, picked = BP.Moments.PlanRank(d.id)
+		return picked and true or false
+	end
+	return state.all or d.fit ~= "no"
+end
+
 local function itemName(id)
 	local C = codex()
 	if C and C.Name then
@@ -262,7 +279,7 @@ function J.Search(q)
 				for _, id in ipairs(b.items or {}) do
 					if bossHit or itemName(id):lower():find(q, 1, true) then
 						local d = J.Drop(id, b.npcOf and b.npcOf[id] or b.npc)
-						if state.all or d.fit ~= "no" then
+						if J.Shows(d) then
 							out[#out + 1] = { inst = e, boss = b, d = d }
 							if #out >= MAX_HITS then return out end
 						end
@@ -459,6 +476,7 @@ end
 
 function J.Build(p)
 	K = BP.UIKit
+	J.SetShow(BP.Settings().journalShow or "you")
 	page = p
 	ui = {}
 	J.ui = ui -- for tests and renders
@@ -529,14 +547,16 @@ function J.Build(p)
 	right:SetPoint("TOPLEFT", LIST_W, 0); right:SetPoint("BOTTOMRIGHT", 0, 0)
 	ui.title = K.text(right, "display", "text")
 	ui.title:SetPoint("TOPLEFT", INSET + 4, -INSET - 2)
-	ui.title:SetPoint("RIGHT", -170, 0)
+	ui.title:SetPoint("RIGHT", -250, 0)
 	ui.sub = K.text(right, "small", "textDim")
 	ui.sub:SetPoint("TOPLEFT", ui.title, "BOTTOMLEFT", 0, -4)
-	ui.sub:SetPoint("RIGHT", -170, 0)
+	ui.sub:SetPoint("RIGHT", -250, 0)
 	ui.shows = {}
 	prev = nil
-	for _, k in ipairs({ { true, "All drops" }, { false, "For you" } }) do
-		local b = segment(right, k[2], function() state.all = k[1]; J.Render() end)
+	-- What a place's drops show: every one, gear for you, or only upgrades
+	-- (and your plan's picks). Kept between sessions.
+	for _, k in ipairs({ { "all", "All drops" }, { "you", "For you" }, { "up", "Upgrades" } }) do
+		local b = segment(right, k[2], function() J.SetShow(k[1]); J.Render() end)
 		if prev then b:SetPoint("RIGHT", prev, "LEFT", -2, 0) else b:SetPoint("TOPRIGHT", -INSET, -INSET) end
 		b.key = k[1]
 		ui.shows[#ui.shows + 1] = b
@@ -718,7 +738,7 @@ local function drawBoss(boss, label, y)
 	for _, id in ipairs(boss.items or {}) do
 		local d = J.Drop(id, boss.npcOf and boss.npcOf[id] or boss.npc)
 		if d.fit == "up" then ups = ups + 1 end
-		if state.all or d.fit ~= "no" then drops[#drops + 1] = d end
+		if J.Shows(d) then drops[#drops + 1] = d end
 	end
 	table.sort(drops, function(a, b)
 		local ra, rb = (a.fit == "up" and 0) or (a.fit == "spec" and 1) or 2, (b.fit == "up" and 0) or (b.fit == "spec" and 1) or 2
@@ -726,6 +746,8 @@ local function drawBoss(boss, label, y)
 		if a.fit == "up" and (a.up.pct or 1e9) ~= (b.up.pct or 1e9) then return (a.up.pct or 1e9) > (b.up.pct or 1e9) end
 		return a.id < b.id
 	end)
+	-- Upgrades only: a boss with none isn't shown at all.
+	if state.up and #drops == 0 then h:Hide() return y, ups end
 	h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("RIGHT", ui.rscroll.child, "RIGHT", 0, 0)
 	h.glyph:SetTexture(K.MEDIA .. (boss.trash and "icon-collect" or "icon-kill"))
 	h.glyph:SetVertexColor(BP.Color("textDim"))
@@ -846,7 +868,7 @@ function J.Render(keepScroll)
 	if not (page and page:IsShown()) then return end
 	if ui.detail then ui.detail:Hide() end
 	for _, b in ipairs(ui.kinds) do b:SetOn(b.key == state.kind) end
-	for _, b in ipairs(ui.shows) do b:SetOn(b.key == state.all); b:SetShown(state.kind ~= "sets") end
+	for _, b in ipairs(ui.shows) do b:SetOn(b.key == J.Show()); b:SetShown(state.kind ~= "sets") end
 	if state.kind == "sets" then
 		ui.search.hint:SetText("Sets and pieces")
 		return renderSets(keepScroll)
@@ -864,7 +886,7 @@ function J.Render(keepScroll)
 		local hits = J.Search(state.query)
 		ui.title:SetText('"' .. state.query .. '"')
 		ui.sub:SetText(#hits == 0 and "No drops match." or (#hits .. (#hits >= MAX_HITS and "+ drops" or (#hits == 1 and " drop" or " drops"))
-			.. (state.all and "" or " for you") .. ", across every dungeon and raid"))
+			.. ((J.Show() == "up" and " that are upgrades") or (state.all and "") or " for you") .. ", across every dungeon and raid"))
 		-- Hits grouped under "Place · Boss".
 		local i = 1
 		while i <= #hits do
@@ -897,6 +919,9 @@ function J.Render(keepScroll)
 			.. ((sel.entry and sel.entry < (sel.lo or 0)) and ("  ·  enter from " .. sel.entry) or "")
 			.. "  ·  " .. #(sel.rec.bosses or {}) .. " bosses"
 			.. (total > 0 and ("  ·  " .. BP.UIKit.colored("success", total .. (total == 1 and " upgrade" or " upgrades") .. " for you")) or ""))
+		if state.up and y <= 8 and #(sel.rec.bosses or {}) > 0 then
+			ui.empty:SetText("Nothing that drops in " .. sel.rec.name .. " is an upgrade for you. For you or All drops shows the rest."); ui.empty:Show(); y = 80
+		end
 		if #(sel.rec.bosses or {}) == 0 then
 			ui.empty:SetText("Polestar has no loot list for " .. sel.rec.name .. "."); ui.empty:Show(); y = 80
 		end
