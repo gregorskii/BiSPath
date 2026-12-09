@@ -6,6 +6,31 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.22-alpha] - 2026-12-09
+
+### Added
+- Darkmoon Faire dates, from the game's calendar. A Faire pick shows its
+  window in the tracker and the Plan tab ("Faire until Dec 13", or "Faire Jan
+  4" while it's closed). In the Faire's last three days its picks go first in
+  the tracker with "ride to Mulgore now", and chat gives a last-chance note
+  once a day. While it's closed, its picks wait and the tracker leads with
+  the next pick you can get.
+
+### Fixed
+- Darkmoon Faire ticket prizes were priced in gold: Orb of the Darkmoon showed
+  as 10 gold at Gelvas Grimegate, who takes only tickets. A prize there is now
+  its tickets (1,200 for the Orb and the Amulet, 50 for the Storage Box), the
+  turn-ins they take, and the gold for the cheapest turn-in's items at your
+  Auction House prices (Dense Grinding Stones, Thorium Widgets or Rugged Armor
+  Kits), or without prices, the time to make them.
+- Vendors that want something other than gold were priced in gold: Pix
+  Xizzix's Penitent's Cinch showed as 25 gold, but he takes Tarnished
+  Undermine Reals (from the bosses of level 55+ dungeons, one per boss a day).
+  BiS Path now reads a vendor's real prices when you open its window (gold,
+  tickets, Reals or items) and plans with them, counting what you hold (bags,
+  bank or the Currency tab). Until his window is read, Pix's prices are the
+  guides': 100 Reals for Penitent's Cinch, 75 for Drape of Recovery.
+
 ## [0.2.21-alpha] - 2026-12-08
 
 ### Added
