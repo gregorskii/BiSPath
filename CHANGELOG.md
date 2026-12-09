@@ -6,6 +6,19 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.20-alpha] - 2026-12-08
+
+### Fixed
+- BiS left out the best items the plan can't go after: Truefaith Vestments
+  (a Tailoring craft whose pattern is a rare drop) never ranked, so Robes of
+  the Exalted showed as a priest's BiS chest. BiS and 2nd now rank every item
+  with a source Polestar knows; the plan still picks what you can get.
+- BiS and 2nd follow the plan's own rules for what is yours to get: not
+  another faction's vendor or quest, not another class's or race's gear, not
+  PvP rank or honor gear with PvP off (a rank 13 helm sold by a vendor ranked
+  as BiS), and not a quest reward whose chain only a raid opens (the Head of
+  Onyxia's rings and necks) with raids off.
+
 ## [0.2.19-alpha] - 2026-12-08
 
 ### Changed
