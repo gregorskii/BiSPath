@@ -6,6 +6,14 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.21-alpha] - 2026-12-08
+
+### Added
+- Upgrades only, in a dungeon: the tracker's Here tab has an All / Upgrades
+  switch over the bosses, and the Dungeons tab an Upgrades choice beside For
+  you and All drops. Upgrades shows only upgrades and your plan's picks, and
+  leaves out bosses with none. Both remember your choice.
+
 ## [0.2.20-alpha] - 2026-12-08
 
 ### Fixed
