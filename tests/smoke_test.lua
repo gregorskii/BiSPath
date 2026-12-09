@@ -2055,6 +2055,51 @@ do
 end
 print("level 60 ok")
 
+-- BiS as the lists count it: the best item with any source, even one the plan
+-- can't use (Truefaith Vestments: a craft whose pattern is luck). It ranks
+-- BiS; the plan picks what it can get, which shows as 2nd or Pick.
+do
+	ENV.items[1030] = { inv = 1, req = 50, class = 4, subclass = 1, stats = { int = 200, sp = 200 } }
+	ENV.codexItems[1030] = { sources = { { type = "drop", npc = 902 } } } -- a world drop, chance unknown: no plan
+	-- Better still, a quest reward whose chain starts from a raid drop (the
+	-- Head of Onyxia's): with raids off, not BiS.
+	ENV.items[1031] = { inv = 1, req = 50, class = 4, subclass = 1, stats = { int = 300, sp = 300 } }
+	ENV.codexItems[1031] = { sources = { { type = "quest", quest = 521 } } }
+	ENV.codexItems[2101] = { sources = { { type = "drop", npc = 900, instance = "mc", chance = 100 } } }
+	local oldQ = Polestar.Codex.Quest
+	local q521 = { id = 521, title = "Victory for the Alliance", start = { item = { 2101 } }, objectives = {} }
+	Polestar.Codex.Quest = function(id) if id == 521 then return q521 end return oldQ(id) end
+	local oldChain = Polestar.Lookup.QuestChain
+	Polestar.Lookup.QuestChain = function(q, ...) if q == 521 then return { q521 } end return oldChain(q, ...) end
+	local oldRaids, oldPvp = S.content.raids, S.content.pvp
+	S.content.raids, S.content.pvp = false, false
+	BP.ClearCache(); BP.ClearChainCache()
+	local plan = ENV.drive(BP)
+	local head
+	for _, e in ipairs(plan.slots) do if e.slot.key == "head" then head = e end end
+	assert(head and head.top and head.top[1] == 1030, "the unplannable head is BiS, not the raid quest's: " .. tostring(head and head.top and head.top[1]))
+	for _, tid in ipairs(head.top) do
+		assert(tid ~= 1031, "a raid-opened quest's reward: not BiS with raids off")
+		assert(tid ~= 1011, "PvP rank gear (a vendor's, behind its rank): not BiS with PvP off")
+	end
+	assert(head.pick and head.pick.id ~= 1030, "but not the pick")
+	-- Never BiS for you: a Horde vendor's neck (you're Alliance), honor gear
+	-- and rank gear with PvP off.
+	for _, e in ipairs(plan.slots) do
+		for _, tid in ipairs(e.top or {}) do
+			assert(tid ~= 1008 and tid ~= 1021 and tid ~= 1011 and tid ~= 1012, e.slot.key .. ": not yours to get, " .. tid)
+		end
+	end
+	local rank, picked = BP.Moments.PlanRank(head.pick.id)
+	assert(picked and rank ~= 1, "the pick: not BiS (2nd or Pick)")
+	ENV.items[1030], ENV.codexItems[1030], ENV.items[1031], ENV.codexItems[1031], ENV.codexItems[2101] = nil, nil, nil, nil, nil
+	Polestar.Codex.Quest, Polestar.Lookup.QuestChain = oldQ, oldChain
+	S.content.raids, S.content.pvp = oldRaids, oldPvp
+	BP.ClearCache(); BP.ClearChainCache()
+	ENV.drive(BP)
+end
+print("list bis ok")
+
 -- The spec you plan for, everywhere: the tracker, Dungeons tab and Auction
 -- House judge with the Plan tab's spec, not FLBiS's own main line.
 do

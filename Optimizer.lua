@@ -1268,6 +1268,39 @@ local function run(progress)
 	-- 2c. Sources, best score first, until each group has its picks and alternatives.
 	phase("ask Polestar for sources")
 	local scored = {}
+	-- BiS as the lists count it, per group (the slots' `top`): the best by
+	-- score with any source Polestar knows, even one the plan can't use (a
+	-- craft whose pattern is luck: Truefaith Vestments), raids and PvP only
+	-- when on, never another class's gear. { { id, score } ... }, best first.
+	local listTop = {}
+	-- A row's kind for BiS: a quest reward whose chain only a raid opens
+	-- (the Head of Onyxia's rings and necks) is a raid's, as the plan judges it.
+	local function listKind(row)
+		local src = row.src or row
+		local k = sourceKind(src)
+		if k == "quests" and src.quest then
+			local okC, _, reps, flags = pcall(chainSeconds, src.quest)
+			if okC and flags and flags.raid then return "raids" end
+			for _, n in ipairs(okC and reps or {}) do if RAID_REP[n.faction] then return "raids" end end
+		end
+		return k
+	end
+	local function listable(rows, itemId)
+		if #rows == 0 or classLocked(rows) then return false end
+		-- PvP rank and honor gear (a vendor's, behind its rank): PvP's, all its rows.
+		if not s.content.pvp then
+			if isPvpItem(itemId) then return false end
+			for _, row in ipairs(rows) do if row.type == "pvp" then return false end end
+		end
+		for _, row in ipairs(rows) do
+			-- As the plan judges a row: the other faction's, or a race's or
+			-- class's, is no way for you; a level, standing or skill to earn is.
+			local fits = not (row.available == false and not OK_WHY[row.why]) and rowFitsCharacter(row, me)
+			local k = fits and listKind(row)
+			if k and (k ~= "raids" or s.content.raids) and (k ~= "pvp" or s.content.pvp) and not gateOnly(row, rows) then return true end
+		end
+		return false
+	end
 	local gi, groupCount = 0, 0
 	for _ in pairs(pools) do groupCount = groupCount + 1 end
 	budgetAt = debugprofilestop()
@@ -1349,6 +1382,9 @@ local function run(progress)
 					if j.bundle and (not openBundle or j.seconds < openBundle.seconds) then openBundle = j end
 				end
 			end
+			local lt = listTop[g] or {}
+			listTop[g] = lt
+			if #lt < 2 and listable(rows, e.id) then lt[#lt + 1] = { id = e.id, score = x.score } end
 			if bestAny then
 				local rec = e.rec or (scan.byId[e.id] and scan.byId[e.id].rec)
 				out[#out + 1] = { id = e.id, group = g, score = x.score, linePct = x.linePct, req = e.req, unique = e.unique, ilvl = rec and rec.ilvl or 0,
@@ -1473,15 +1509,13 @@ local function run(progress)
 		-- lists count them: any source, crafted and over your effort too, but
 		-- raids and PvP only when the plan has them on (pre-raid BiS with
 		-- raids off).
-		local top = {}
-		for _, c in ipairs(pool) do
-			local src = c.src or c.anySrc
-			local k = src and src.kind
-			if src and (k ~= "raids" or s.content.raids) and (k ~= "pvp" or s.content.pvp) then
-				top[#top + 1] = c.id
-				if #top >= 2 then break end
-			end
+		local cands = {}
+		for _, g in ipairs(slotGroups[slot.key]) do
+			for _, c in ipairs(listTop[g] or {}) do cands[#cands + 1] = c end
 		end
+		table.sort(cands, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.id < b.id end)
+		local top = {}
+		for i = 1, math.min(2, #cands) do top[i] = cands[i].id end
 		local function free(c) return not (taken[c.id] and (c.unique or c.group == "finger" or c.group == "trinket" or c.group == "w1h")) end
 		local pick, why
 		local pinId = s.pins[slot.key]
