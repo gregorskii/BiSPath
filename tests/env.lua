@@ -17,6 +17,7 @@ local function mock(name)
 		if k == "IsShown" then return function(self) return self._shown end end
 		if k == "Show" then return function(self) self._shown = true end end
 		if k == "Hide" then return function(self) self._shown = false end end
+		if k == "SetShown" then return function(self, v) self._shown = v and true or false end end
 		if k == "GetText" then return function(self) return self._text or "" end end
 		if k == "SetText" then return function(self, s) self._text = s end end
 		if k == "GetPoint" then return function() return "CENTER", nil, "CENTER", 0, 0 end end

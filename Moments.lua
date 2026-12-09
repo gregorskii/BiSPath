@@ -43,6 +43,28 @@ local function planPicks()
 end
 M.PlanPicks = planPicks
 
+-- Where an item stands in your plan: 1, a slot's pick (your BiS); 2, the
+-- first runner-up for a slot (the next best if the pick won't drop); nil
+-- otherwise. A pick you already have doesn't count.
+local rankCache = setmetatable({}, { __mode = "k" })
+function M.PlanRank(id)
+	local plan = BP.LastPlan
+	if not plan then return nil end
+	local ranks = rankCache[plan]
+	if not ranks then
+		ranks = {}
+		for _, e in ipairs(plan.slots or {}) do
+			if e.pick and not e.have then ranks[e.pick.id] = 1 end
+		end
+		for _, e in ipairs(plan.slots or {}) do
+			local alt = e.alts and e.alts[1]
+			if e.pick and alt and alt.id and not ranks[alt.id] then ranks[alt.id] = 2 end
+		end
+		rankCache[plan] = ranks
+	end
+	return ranks[id]
+end
+
 -- What an item would be for you, now or (within `ahead` levels) when you can
 -- wear it: { item, points, pct, slot, atLevel, lasts } when it is worth it
 -- (your Upgrade at least setting), else nil. Gear your class can't wear: nil.
@@ -106,7 +128,7 @@ function M.DungeonUpgrades(inst)
 	inst = inst or M.Instance()
 	if not inst then return {} end
 	local s = BP.Settings()
-	local key = tostring(inst.key) .. ":" .. level() .. ":" .. tostring(s.minUpgrade) .. ":" .. tostring(BP.EffectiveSpecMode())
+	local key = tostring(inst.key) .. ":" .. level() .. ":" .. tostring(s.minUpgrade) .. ":" .. tostring(BP.EffectiveSpecMode()) .. ":" .. tostring(BP.LastPlan)
 	if dcache.key == key then return dcache.list end
 	local picks, out, seen = planPicks(), {}, {}
 	for _, boss in ipairs(inst.bosses or {}) do
@@ -121,6 +143,7 @@ function M.DungeonUpgrades(inst)
 				end
 				if r then
 					r.boss, r.bossNpc, r.chance, r.planned = boss.name, boss.npc, chanceOf(id, boss.npc), planned and true or nil
+					r.rank = M.PlanRank(id)
 					out[#out + 1] = r
 				end
 			end
@@ -131,11 +154,11 @@ function M.DungeonUpgrades(inst)
 		local row = e.src and e.src.row
 		if not seen[id] and row and row.instance == inst.key then
 			out[#out + 1] = { item = id, pct = e.gainPct, points = e.value, slot = e.slot and e.slot.label or "", planned = true,
-				boss = row.label, chance = row.chance }
+				boss = row.label, chance = row.chance, rank = 1 }
 		end
 	end
 	table.sort(out, function(a, b)
-		if (a.planned or false) ~= (b.planned or false) then return a.planned or false end
+		if (a.rank or 9) ~= (b.rank or 9) then return (a.rank or 9) < (b.rank or 9) end
 		if BP.Zone and BP.Zone.Better then
 			return BP.Zone.Better({ lasts = a.lasts, pct = a.pct, quest = a.item }, { lasts = b.lasts, pct = b.pct, quest = b.item })
 		end
@@ -182,13 +205,14 @@ function M.DungeonLoot(inst)
 		if not BP.Usable(it, classFile, math.max(lv, req)) then return nil end
 		local score = ups[id] and 1e9 or BP.SpecScore(id)
 		if not score then return nil end
-		return { item = id, slot = LABEL[group] or group, chance = chance, atLevel = req > lv and req or nil, up = ups[id], score = score }
+		return { item = id, slot = LABEL[group] or group, chance = chance, atLevel = req > lv and req or nil, up = ups[id], score = score, rank = M.PlanRank(id) }
 	end
 	local function sorted(items)
 		table.sort(items, function(a, b)
+			-- Your BiS first, then the runner-up, then the other upgrades.
+			if (a.rank or 9) ~= (b.rank or 9) then return (a.rank or 9) < (b.rank or 9) end
 			if (a.up ~= nil) ~= (b.up ~= nil) then return a.up ~= nil end
 			if a.up and b.up then
-				if (a.up.planned or false) ~= (b.up.planned or false) then return a.up.planned or false end
 				return (a.up.pct or 1e9) > (b.up.pct or 1e9)
 			end
 			if a.score ~= b.score then return a.score > b.score end
@@ -274,13 +298,31 @@ local function onEnter()
 	local planned, bits = 0, {}
 	for _, r in ipairs(ups) do if r.planned then planned = planned + 1 end end
 	local hints = BP.Zone and BP.Zone.Hints and BP.Zone.Hints()
-	for i, r in ipairs(ups) do
-		if i > 3 then break end
-		local gain = BP.GainText({ gainPct = r.pct, newSlot = r.pct == nil, value = r.points })
-		bits[#bits + 1] = (hints and r.slot or itemName(r.item)) .. " " .. gain .. (r.boss and (" (" .. r.boss .. ")") or "")
+	-- Your BiS first, by name: where it drops and how often.
+	local bis = {}
+	for _, r in ipairs(ups) do
+		if r.rank == 1 then
+			local where = r.boss and (r.chance and string.format("%s, %.0f%%", r.boss, r.chance) or r.boss)
+			bis[#bis + 1] = (hints and r.slot or (r.slot .. " " .. itemName(r.item))) .. (where and (" (" .. where .. ")") or "")
+		end
 	end
-	BP.Note(inst.name .. ": " .. #ups .. (#ups == 1 and " upgrade drops" or " upgrades drop") .. " here"
-		.. (planned > 0 and (", " .. planned .. " on your plan") or "") .. "  ·  " .. table.concat(bits, "; "))
+	for i, r in ipairs(ups) do
+		if #bits >= 3 then break end
+		if r.rank ~= 1 then
+			local gain = BP.GainText({ gainPct = r.pct, newSlot = r.pct == nil, value = r.points })
+			bits[#bits + 1] = (hints and r.slot or itemName(r.item)) .. " " .. gain .. (r.rank == 2 and " 2nd" or "") .. (r.boss and (" (" .. r.boss .. ")") or "")
+		end
+	end
+	local head = inst.name .. ": "
+	if #bis > 0 then
+		head = head .. "your BiS " .. table.concat(bis, ", ") .. (#bis == 1 and " drops here" or " drop here")
+		local rest = #ups - #bis
+		if rest > 0 then head = head .. "  ·  " .. rest .. (rest == 1 and " more upgrade: " or " more upgrades: ") .. table.concat(bits, "; ") end
+		BP.Note(head)
+	else
+		BP.Note(head .. #ups .. (#ups == 1 and " upgrade drops" or " upgrades drop") .. " here"
+			.. (planned > 0 and (", " .. planned .. " on your plan") or "") .. "  ·  " .. table.concat(bits, "; "))
+	end
 end
 M.OnEnter = onEnter
 
@@ -294,7 +336,18 @@ function M.RollText(id)
 	if not id then return nil end
 	local pick = planPicks()[id]
 	if pick then
-		return "|c" .. BP.Hex("accent") .. "BiS Path pick|r  " .. (pick.slot and pick.slot.label or "") .. " " .. BP.GainText(pick) .. "  ·  Need"
+		return "|c" .. BP.Hex("accent") .. "BiS Path  BiS|r  " .. (pick.slot and pick.slot.label or "") .. " " .. BP.GainText(pick) .. "  ·  Need"
+	end
+	-- A slot's runner-up: the next best if its pick doesn't drop.
+	if M.PlanRank(id) == 2 then
+		for _, e in ipairs(BP.LastPlan and BP.LastPlan.slots or {}) do
+			if e.alts and e.alts[1] and e.alts[1].id == id then
+				local up = M.Judge(id, 5)
+				return "|c" .. BP.Hex("accent") .. "BiS Path|r  2nd for " .. (e.slot and e.slot.label or "its slot")
+					.. (up and ("  " .. BP.GainText({ gainPct = up.pct, newSlot = up.pct == nil, value = up.points })) or "")
+					.. "  ·  Need it unless your BiS drops"
+			end
+		end
 	end
 	local r = M.Judge(id, 5)
 	if not r then return nil end

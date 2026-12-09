@@ -783,7 +783,9 @@ do
 	assert(ups[1].item == 1009 and ups[1].planned and ups[1].boss == "Baron Rivendare", "the plan's pick first, with its boss")
 	assert(ups[2].item == 1004 and ups[2].chance == 12, "then the rest, with the drop chance")
 	local said = catchChat(M.OnEnter)
-	assert(said:find("Stratholme: 2 upgrades drop here, 1 on your plan", 1, true), "a line on the way in: " .. said)
+	assert(said:find("Stratholme: your BiS Wrist Item1009 (Baron Rivendare) drops here", 1, true)
+		and said:find("1 more upgrade: Item1004", 1, true), "a line on the way in, your BiS by name: " .. said)
+	assert(M.RollText(1009):find("BiS", 1, true) and M.RollText(1009):find("Need", 1, true), "a roll for your BiS says so")
 	BP.Tracker.Show(); BP.Tracker.Refresh()
 	assert(BP.Tracker.Tab() == "here", "going in opens the Here tab")
 	assert(BiSPathTracker.tabButtons.here.label:GetText() == "Here: Stratholme", "the Here tab is the dungeon's")
@@ -797,6 +799,18 @@ do
 	for _, r in ipairs(BiSPathTracker.zrows) do if r:IsShown() and r.up and r.up.notUp then notUp = r end end
 	assert(notUp and notUp.up.item == 1005 and notUp.gain:GetText() == "no gain", "listed, marked no gain")
 	assert(BiSPathTracker.bossHeads[1].label:GetText() == "Baron Rivendare", "under its boss")
+	-- Your BiS is tagged and lit; a slot's runner-up is tagged 2nd.
+	local M2 = BP.Moments
+	assert(M2.PlanRank(1009) == 1, "the plan's wrist pick: BiS")
+	local bis
+	for _, r in ipairs(BiSPathTracker.zrows) do if r:IsShown() and r.up and r.up.item == 1009 then bis = r end end
+	assert(bis and bis.badge:IsShown() and bis.badge.label:GetText() == "BiS" and bis.bar:IsShown(), "its row: the BiS tag and bar")
+	local altId
+	for _, e in ipairs(BP.LastPlan.slots) do if e.pick and e.alts and e.alts[1] and M2.PlanRank(e.alts[1].id) == 2 then altId = e.alts[1].id end end
+	assert(altId == nil or M2.PlanRank(altId) == 2, "a runner-up: 2nd")
+	for _, r in ipairs(BiSPathTracker.zrows) do
+		if r:IsShown() and r.up and not M2.PlanRank(r.up.item) then assert(not r.badge:IsShown() and not r.bar:IsShown(), "others: no mark") end
+	end
 	assert(BiSPathTracker.bossHeads[1].count:GetText() == "2 upgrades", "its upgrades counted")
 	M.MarkKilled("Baron Rivendare")
 	assert(M.DungeonLoot()[1].killed and BiSPathTracker.bossHeads[1].count:GetText() == "down", "a boss down says so")
@@ -899,7 +913,7 @@ do
 	local oldPlan = BP.LastPlan
 	S.minUpgrade = 0
 	BP.LastPlan = { slots = { { pick = { id = 1009 }, slot = { key = "wrist", label = "Wrist", inv = 9 }, gainPct = 12, src = { kind = "dungeons" } } } }
-	assert(M.RollText(1009):find("pick", 1, true) and M.RollText(1009):find("+12%", 1, true), "a plan pick: say Need")
+	assert(M.RollText(1009):find("BiS", 1, true) and M.RollText(1009):find("+12%", 1, true), "a plan pick: BiS, say Need")
 	assert(M.RollText(1004):find("%%"), "an upgrade: by how much")
 	assert(M.RollText(1003) == nil, "leather on a priest: nothing")
 	GetLootRollItemLink = function() return "|Hitem:1004::|h[Ring]|h" end
