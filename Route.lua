@@ -282,7 +282,7 @@ local function buildSteps(list)
 	for _, p in ipairs(list) do
 		local row = p.row
 		if not row then
-			for _, r in ipairs(PS.Lookup.Sources("item", p.id, true) or {}) do
+			for _, r in ipairs(BP.ItemSources(p.id, true)) do
 				if rowKey(r) == p.key then row = r break end
 			end
 		end

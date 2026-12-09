@@ -6,8 +6,8 @@
 -- No set data ships with BiS Path: the sets are read from the game as the
 -- loot Polestar's Codex lists is looked at (an item's set: GetItemInfo's
 -- set id; the set's name: C_Item.GetItemSetInfo), once a session, a slice a
--- frame. A piece that only a quest gives (Dungeon Set 2's upgrades) isn't in
--- any loot list, so it isn't listed.
+-- frame. Forever's Tier 0.5 pieces come from their class's chain quest
+-- (Forever.lua's map), listed under it.
 local _, ns = ...
 local BP = ns.BP
 
@@ -64,6 +64,19 @@ local function drops()
 			end
 		end
 	end
+	-- Forever's Tier 0.5 sets (Virtuous, Sorcerer's, ...): from their class's
+	-- chain quest (Forever.lua), each piece under the stage that gives it.
+	local T05 = BP.Forever and BP.Forever.T05
+	if T05 then
+		local side = (UnitFactionGroup and UnitFactionGroup("player")) == "Horde" and "H" or "A"
+		local chain = { key = "t05", name = "Tier 0.5 quest chain", kind = "dungeon" }
+		local C = Polestar and Polestar.Codex
+		for id, q in pairs(T05) do
+			local quest = q[side] or q.A or q.H
+			local okQ, rec = pcall(function() return C and C.Quest(quest) end)
+			out[#out + 1] = { id = id, inst = chain, from = { name = (okQ and rec and rec.title) or "a chain quest", quest = quest }, quest = true }
+		end
+	end
 	return out
 end
 
@@ -73,14 +86,14 @@ local function add(idx, d, sid)
 		set = { id = sid, items = {}, src = {}, places = {}, kind = "dungeon" }
 		idx.sets[sid] = set
 	end
-	local chance = BP.Moments and BP.Moments.ChanceOf and BP.Moments.ChanceOf(d.id, d.from.npc) or nil
+	local chance = (not d.quest) and BP.Moments and BP.Moments.ChanceOf and BP.Moments.ChanceOf(d.id, d.from.npc) or nil
 	local cur = set.src[d.id]
 	if not cur then
 		set.items[#set.items + 1] = d.id
 	end
 	-- A piece from several places: the likeliest drop.
 	if not cur or (chance or 0) > (cur.chance or 0) then
-		set.src[d.id] = { inst = d.inst, from = d.from, chance = chance, trash = d.trash }
+		set.src[d.id] = { inst = d.inst, from = d.from, chance = chance, trash = d.trash, quest = d.quest }
 	end
 	set.places[d.inst.name] = true
 	if d.inst.kind == "raid" then set.kind = "raid" end
@@ -309,4 +322,112 @@ function S.List()
 		return a.name < b.name
 	end)
 	return out
+end
+
+---------------------------------------------------------------------------
+-- The upgrade path of a Tier 0.5 set: how Dungeon Set 1 becomes Tier 0.5
+---------------------------------------------------------------------------
+
+-- Stage by the slot it upgrades (Forever.lua's T0.5 map, by slot): 1 wrist;
+-- 2 hands, waist; 3 feet, legs, shoulders; 4 head, chest.
+local STAGE_OF = { wrist = 1, hands = 2, waist = 2, feet = 3, legs = 3, shoulder = 3, head = 4, chest = 4 }
+
+local function count(id)
+	local n = 0
+	local Count = (C_Item and C_Item.GetItemCount) or GetItemCount
+	local ok, c = pcall(Count or function() return 0 end, id, true)
+	if ok and type(c) == "number" then n = c end
+	if n == 0 and S.Have(id) then n = 1 end
+	return n
+end
+
+local function npcPlace(ids)
+	local C = codex()
+	local id = ids and ids[1]
+	local ok, n = pcall(function() return id and C and C.Npc(id) end)
+	if not (ok and n) then return nil end
+	local zone
+	local s = n.spawns and n.spawns[1]
+	if s and s.map and BP.UIKit and BP.UIKit.zoneName then zone = BP.UIKit.zoneName(s.map) end
+	return n.name, zone
+end
+
+-- The set's upgrade stages (nil: not a Tier 0.5 set): { intro, stages = {
+-- { n, quest, title, npc, zone, from = { ids: Dungeon Set 1 pieces it takes },
+-- to = { ids: this set's pieces it gives }, mats = { { id, count, have } },
+-- chain = { done, total, step (title of the next one) }, state = "done" |
+-- "now" | "later" } }, done }. From the stage quests themselves (Polestar's
+-- Codex) and Polestar's chain progress.
+function S.Path(set)
+	local T05 = BP.Forever and BP.Forever.T05
+	if not (T05 and set) then return nil end
+	local side = (UnitFactionGroup and UnitFactionGroup("player")) == "Horde" and "H" or "A"
+	local byQuest, stages = {}, {}
+	for _, id in ipairs(set.items) do
+		local m = T05[id]
+		local q = m and (m[side] or m.A or m.H)
+		if q then
+			local g = group(id)
+			local st = byQuest[q]
+			if not st then
+				st = { n = STAGE_OF[g] or 5, quest = q, from = {}, to = {}, mats = {} }
+				byQuest[q] = st
+				stages[#stages + 1] = st
+			end
+			st.to[#st.to + 1] = id
+		end
+	end
+	if #stages == 0 then return nil end
+	table.sort(stages, function(a, b) return a.n < b.n end)
+	local C = codex()
+	local L = Polestar and Polestar.Lookup
+	local done, prevQuest = 0, nil
+	for _, st in ipairs(stages) do
+		local ok, rec = pcall(function() return C and C.Quest(st.quest) end)
+		rec = ok and rec or nil
+		st.title = rec and rec.title or ("Quest " .. st.quest)
+		st.npc, st.zone = npcPlace(rec and rec["end"] and rec["end"].npc)
+		for _, o in ipairs(rec and rec.objectives or {}) do
+			if o.type == "item" and o.id then
+				if group(o.id) then st.from[#st.from + 1] = o.id
+				else st.mats[#st.mats + 1] = { id = o.id, count = o.count or 1, have = count(o.id) } end
+			end
+		end
+		-- The side chain before it, from Polestar: only its own part (after the
+		-- stage before it, up to this one), steps done of all, the next one.
+		local okP, prog = false, nil
+		if L and L.ChainProgress then okP, prog = pcall(L.ChainProgress, st.quest) end
+		local last
+		if okP and type(prog) == "table" and type(prog.quests) == "table" then
+			local list, from, to = prog.quests, 0, #prog.quests
+			for i, e in ipairs(list) do
+				if prevQuest and e.id == prevQuest then from = i end
+				if e.id == st.quest then to = i end
+			end
+			local d, n, nextStep = 0, 0, nil
+			for i = from + 1, to - 1 do
+				local e = list[i]
+				n = n + 1
+				if e.state == "done" then d = d + 1 elseif not nextStep then nextStep = e end
+			end
+			st.chain = { done = d, total = n, step = nextStep and nextStep.title, stepWhy = nextStep and nextStep.why }
+			last = list[to]
+		end
+		prevQuest = st.quest
+		local K = Polestar and Polestar.Compat
+		local finished = (last and last.state == "done") or (K and K.IsQuestCompleted and K.IsQuestCompleted(st.quest)) or false
+		if not finished then
+			finished = true
+			for _, id in ipairs(st.to) do if not S.Have(id) then finished = false end end
+		end
+		st.finished = finished and true or false
+		if st.finished then done = done + 1 end
+	end
+	local nowSet = false
+	for _, st in ipairs(stages) do
+		if st.finished then st.state = "done"
+		elseif not nowSet then st.state, nowSet = "now", true
+		else st.state = "later" end
+	end
+	return { stages = stages, done = done }
 end

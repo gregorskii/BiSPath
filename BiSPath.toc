@@ -16,6 +16,7 @@
 Core.lua
 Pace.lua
 RepGates.lua
+Forever.lua
 Optimizer.lua
 Route.lua
 Checklist.lua

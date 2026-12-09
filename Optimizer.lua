@@ -257,10 +257,14 @@ local function chainSeconds(questId)
 			flags.quests = flags.quests + 1
 			-- A step that starts from, asks for, or kills something only a raid
 			-- has: the chain is raid content, whatever its reward quest asks.
+			-- One Forever doesn't have at all (a raid it lacks): the chain can't be done.
+			local F = BP.Forever
 			for _, id in ipairs(type(q.start) == "table" and type(q.start.item) == "table" and q.start.item or {}) do
+				if F and F.ItemGone(id) then flags.gone = true end
 				if raidOnly(id) then flags.raid = true end
 			end
 			for _, o in ipairs(q.objectives or {}) do
+				if F and ((o.type == "kill" and F.NpcGone(o.id)) or (o.type == "item" and F.ItemGone(o.id))) then flags.gone = true end
 				if (o.type == "kill" and npcInstance(o.id) == "raids") or (o.type == "item" and raidOnly(o.id)) then flags.raid = true end
 			end
 			-- Standings the chain wants: a stage's own (Brutal Politics: the
@@ -434,6 +438,55 @@ BP.PVP_VENDORS = PVP_VENDORS
 local HONOR_GEAR_SECONDS = 10 * 3600
 BP.HONOR_GEAR_SECONDS = HONOR_GEAR_SECONDS
 
+-- Forever's Premier gear: Honor and battleground marks by slot (Wowhead
+-- Forever's vendor data, Captain Dirgehammer and Captain O'Neal, 2026-12-09).
+-- inv type -> honor, marks, the mark's item. The rank 14 weapons: two-handers
+-- 22,500 and 20 Alterac Valley marks; one-handers and ranged 12,000, shields
+-- and off-hands 10,500, both with 10 Darkspear Islands marks.
+local MARK = { AV = 20560, AB = 20559, WSG = 20558, DI = 274895 }
+local MARK_NAME = { [20560] = "Alterac Valley", [20559] = "Arathi Basin", [20558] = "Warsong Gulch", [274895] = "Darkspear Islands" }
+local PREMIER = {
+	[1] = { 9000, 15, MARK.AV }, [5] = { 9350, 15, MARK.AB }, [20] = { 9350, 15, MARK.AB }, [7] = { 9000, 15, MARK.WSG },
+	[3] = { 6350, 10, MARK.AB }, [6] = { 6000, 10, MARK.AB }, [10] = { 7500, 10, MARK.WSG }, [9] = { 4500, 10, MARK.WSG },
+	[8] = { 7500, 10, MARK.DI }, [16] = { 4500, 10, MARK.AB },
+}
+local PREMIER_WEAPON = {
+	[17] = { 22500, 20, MARK.AV },
+	[13] = { 12000, 10, MARK.DI }, [21] = { 12000, 10, MARK.DI }, [15] = { 12000, 10, MARK.DI }, [25] = { 12000, 10, MARK.DI }, [26] = { 12000, 10, MARK.DI },
+	[14] = { 10500, 10, MARK.DI }, [22] = { 10500, 10, MARK.DI }, [23] = { 10500, 10, MARK.DI },
+}
+-- Rough rates, a battleground an average twenty minutes: honor an hour, and
+-- marks (3 a win, 1 a loss).
+BP.HONOR_PER_HOUR, BP.MARKS_PER_HOUR = 2500, 6
+
+local function honorHeld()
+	local CI = C_CurrencyInfo
+	if not (CI and CI.GetCurrencyInfo) then return 0 end
+	local ok, info = pcall(CI.GetCurrencyInfo, 1792)
+	return (ok and type(info) == "table" and info.quantity) or 0
+end
+
+-- A Premier piece's honor and marks, less what you hold: seconds and a note,
+-- or nil when it isn't one (its slot or name unknown).
+local function premierCost(itemId, rank14)
+	local IDB = Polestar and Polestar.ItemDB
+	local it = IDB and IDB.Get and IDB.Get(itemId)
+	local c = it and (rank14 and PREMIER_WEAPON or PREMIER)[it.inv]
+	if not c then return nil end
+	local honor, marks, mark = c[1], c[2], c[3]
+	local Count = (C_Item and C_Item.GetItemCount) or GetItemCount
+	local okM, haveMarks = pcall(Count or function() return 0 end, mark, true)
+	haveMarks = (okM and type(haveMarks) == "number") and haveMarks or 0
+	local haveHonor = honorHeld()
+	local h = math.max(0, honor - haveHonor) / BP.HONOR_PER_HOUR
+	local m = math.max(0, marks - haveMarks) / BP.MARKS_PER_HOUR
+	local note = honor .. " Honor and " .. marks .. " " .. MARK_NAME[mark] .. " marks"
+		.. ((haveHonor > 0 or haveMarks > 0) and (" (you have " .. haveHonor .. " Honor, " .. haveMarks .. " marks)") or "")
+		.. ": about " .. BP.HONOR_PER_HOUR .. " Honor and " .. BP.MARKS_PER_HOUR .. " marks an hour of battlegrounds (rough)"
+	return math.floor(math.max(h, m) * 3600) + 300, note
+end
+BP.PremierCost = premierCost
+
 -- The rank Forever's honor gear asks for: the Premier Grand Marshal's and
 -- High Warlord's weapons need rank 14; the blue Premier sets, honor alone.
 local function premierRank(itemId)
@@ -522,7 +575,10 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		if not rowFitsCharacter(row, p) then return nil end
 		local rank = premierRank(itemId)
 		local rankNeed = rank and BP.PvPNeed(rank)
-		return { kind = "pvp", seconds = rankNeed and (rankNeed.seconds + 300) or HONOR_GEAR_SECONDS, honor = true,
+		local secs, note = premierCost(itemId, rank == 14)
+		-- Behind a rank, the climb earns the honor as it goes: the climb and the trip.
+		local seconds = rankNeed and (rankNeed.seconds + 300) or secs or HONOR_GEAR_SECONDS
+		return { kind = "pvp", seconds = seconds, honor = true, honorNote = note,
 			rank = rank, rankNeed = rankNeed, row = row }
 	end
 	if pvpItem and row.type ~= "pvp" then return nil end
@@ -566,9 +622,12 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		kind, extra, group, where = questKind(src.quest)
 		-- Every quest of the chain counted, not ten minutes for each earlier one.
 		local chain, reps, flags = 0, nil, nil
+		-- A quest through content Forever lacks (an Ahn'Qiraj ring's upgrade): not a way.
+		if src.quest and BP.Forever and BP.Forever.QuestGone(src.quest) then return nil end
 		if src.quest then chain, reps, flags = chainSeconds(src.quest) end
-		-- An NPC of the chain you found hostile, standing unknown: not a plan.
-		if flags and flags.hostile then return nil end
+		-- An NPC of the chain you found hostile, standing unknown: not a plan;
+		-- nor a chain through content Forever doesn't have.
+		if flags and (flags.hostile or flags.gone) then return nil end
 		-- A step only a raid gives, or a standing only a raid earns: a raid's.
 		local raidRep = false
 		for _, n in ipairs(reps or {}) do if RAID_REP[n.faction] then raidRep = true end end
@@ -735,14 +794,32 @@ BP.TicketCost = ticketCost
 -- BiSPathDB.merchants[npc][item] = { gold (copper), cur = { { id, n, name } } }.
 local CURRENCY = {
 	[19182] = { tickets = true }, -- Darkmoon Faire Prize Ticket
-	[226404] = { secs = 600, name = "Tarnished Undermine Reals", how = "from the bosses of level 55+ dungeons, one per boss a day" },
+	[226404] = { secs = 600, name = "Tarnished Undermine Reals", how = "from the bosses of level 52+ dungeons, once per boss a day (last bosses 3)" },
+	[263439] = { secs = 60, name = "Deadwood Tribal Beads", how = "from Deadwood furbolgs in Felwood, about every other kill" },
 }
 BP.CURRENCY = CURRENCY
 -- Vendors known to want a currency, before their window is read: npc -> currency item.
-local CURRENCY_VENDORS = { [227853] = 226404 } -- Pix Xizzix, Undermine Trader
-local REALS_GUESS = 100 -- Reals a piece, unread and not in REALS (guides: 100 to 125 for his best)
--- His prices the guides agree on (Method, Mobalytics, Icy Veins, Conquest Capped), until his window is read.
-local REALS = { [272394] = 100, [272413] = 75 } -- Penitent's Cinch, Drape of Recovery
+local CURRENCY_VENDORS = { [227853] = 226404, [256629] = 263439 } -- Pix Xizzix (Reals), Dala Fairmaw (Beads)
+local REALS_GUESS = 100 -- a piece, unread and not in PRICES (guides: 100 to 125 for Pix's best)
+-- Their prices (Wowhead Forever's vendor data, 2026-12-09), until a window is read.
+local PRICES = {
+	-- Pix Xizzix, Reals: trinkets 125; belts 100; rings and cloaks 75; idols, totems, librams 50; the old relics 15.
+	[272437] = 125, [272438] = 125, [272439] = 125, [272440] = 125,
+	[272393] = 100, [272394] = 100, [272395] = 100, [272396] = 100, [272397] = 100, [272398] = 100, [272399] = 100,
+	[272401] = 100, [272402] = 100, [272403] = 100, [272404] = 100, [272405] = 100, [272410] = 100,
+	[272406] = 75, [272407] = 75, [272408] = 75, [272409] = 75, [272411] = 75, [272413] = 75, [272414] = 75, [272415] = 75,
+	[272427] = 50, [272428] = 50, [272429] = 50, [272430] = 50, [272431] = 50, [272432] = 50, [272433] = 50,
+	[272434] = 50, [272435] = 50, [272436] = 50, [228175] = 15, [228176] = 15,
+	-- Dala Fairmaw, Deadwood Tribal Beads (and Barkskin Burrow standing: Forever.lua's gates).
+	[274417] = 10, [274418] = 10, [274419] = 20, [274420] = 20, [268873] = 25,
+}
+BP.CURRENCY_PRICES = PRICES
+-- Crafted gear whose pattern costs Merchant's Favor (the supply camps:
+-- Azeroth Commerce Authority, Durotar Supply and Logistics), Favor each.
+-- Favor comes from filled supply crates, 5 to 40 a crate.
+local FAVOR_PATTERNS = { [250573] = 90, [254067] = 60, [250596] = 120, [250619] = 120 } -- Warder's Waistguard, Netherpearl Cuffs, Enriched Thorium Leggings, Legionite Glaive
+local FAVOR_SECONDS = 30
+BP.FAVOR_PATTERNS = FAVOR_PATTERNS
 function BP.MerchantPrice(npc, item)
 	local m = BP.Account().merchants
 	return m and m[npc] and m[npc][item] or nil
@@ -828,8 +905,8 @@ local function goldCost(row, itemId)
 		local curId = CURRENCY_VENDORS[src.npc]
 		local cur = curId and CURRENCY[curId]
 		if cur then
-			local known = REALS[itemId]
-			if known then return recordedCost({ gold = 0, cur = { { id = curId, n = known } } }, itemId, "the guides' price: opening his window reads his own") end
+			local known = PRICES[itemId]
+			if known then return recordedCost({ gold = 0, cur = { { id = curId, n = known } } }, itemId, "Wowhead's price: opening the vendor's window reads the real one") end
 			local have = holding(curId)
 			local need = math.max(0, REALS_GUESS - have)
 			return 0, need * cur.secs, "Costs " .. cur.name .. ", " .. cur.how
@@ -848,6 +925,21 @@ local function goldCost(row, itemId)
 		end
 		if copper == 0 and src.npc and eventNpc(src.npc) == "faire" then
 			extra, note = FAIRE_TICKETS_SECONDS, "Darkmoon Faire tickets (estimate)"
+		end
+	elseif row.type == "craft" and FAVOR_PATTERNS[itemId] then
+		-- The pattern, bought with Merchant's Favor first; then the reagents (below).
+		local n = FAVOR_PATTERNS[itemId]
+		local have = holding(nil, "Merchant's Favor")
+		extra = math.max(0, n - have) * FAVOR_SECONDS
+		note = "Pattern: " .. n .. " Merchant's Favor" .. (have > 0 and (", you have " .. have) or "")
+			.. ", from filling supply crates at a supply camp (Three Corners, or west of the Crossroads)"
+		if BP.Reagents then
+			local M = Polestar and Polestar.Materials
+			for _, r in ipairs(BP.Reagents(itemId, src.spell) or {}) do
+				local ok, price = false, nil
+				if M and M.Price then ok, price = pcall(M.Price, r.item, r.count or 1) end
+				if ok and price then copper = copper + price end
+			end
 		end
 	elseif row.type == "craft" and BP.Reagents then
 		local M = Polestar and Polestar.Materials
@@ -891,6 +983,12 @@ local function judgeRow(row, target, bl, itemId, p)
 	if row.src and row.src.npc and eventNpc(row.src.npc) == "faire" then j.kind = "faire" end
 	local copper, extra, note = goldCost(row, itemId)
 	j.gold, j.goldNote = copper, note
+	if j.honorNote then j.goldNote = j.honorNote end
+	-- Forever's Tier 1, crafted too: Malleable Essence comes only from raid loot.
+	if BP.Forever and BP.Forever.RAID_ITEMS[itemId] and j.kind ~= "raids" then
+		j.kind = "raids"
+		j.goldNote = (j.goldNote and (j.goldNote .. "; ") or "") .. "Tier 1: takes Malleable Essence of Nature, from disenchanting Hyjal Summit or Barrow Deeps loot"
+	end
 	j.seconds = j.seconds + extra
 	if j.bundle then j.bundle.base = (j.bundle.base or 0) + extra end
 	if j.group and j.kind == "quests" then
@@ -1422,7 +1520,9 @@ local function run(progress)
 		local src = row.src or row
 		local k = sourceKind(src)
 		if k == "quests" and src.quest then
+			if BP.Forever and BP.Forever.QuestGone(src.quest) then return nil end
 			local okC, _, reps, flags = pcall(chainSeconds, src.quest)
+			if okC and flags and flags.gone then return nil end
 			if okC and flags and flags.raid then return "raids" end
 			for _, n in ipairs(okC and reps or {}) do if RAID_REP[n.faction] then return "raids" end end
 		end
@@ -1430,6 +1530,8 @@ local function run(progress)
 	end
 	local function listable(rows, itemId)
 		if #rows == 0 or classLocked(rows) then return false end
+		-- Forever's Tier 1 (crafted too): raid content.
+		if BP.Forever and BP.Forever.RAID_ITEMS[itemId] and not s.content.raids then return false end
 		-- PvP rank and honor gear (a vendor's, behind its rank): PvP's, all its rows.
 		if not s.content.pvp then
 			if isPvpItem(itemId) then return false end
@@ -1492,7 +1594,7 @@ local function run(progress)
 				count("source lookups (cached)")
 			else
 				local t = debugprofilestop()
-				rows = PS.Lookup.Sources("item", e.id, true) or {}
+				rows = BP.ItemSources(e.id, true)
 				local ms = debugprofilestop() - t
 				cache.rows[e.id] = rows
 				count("source lookups")

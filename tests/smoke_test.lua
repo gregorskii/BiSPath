@@ -2205,7 +2205,7 @@ do
 	local pl = Polestar.Lookup.PlayerInfo()
 	local pix = { type = "vendor", src = { type = "vendor", npc = 227853, cost = 250000 }, effort = 60, available = true, price = 250000 }
 	local j = BP.JudgeSource(pix, 60, bl, 272394, pl)
-	assert(j and (j.gold or 0) == 0 and j.goldNote:find("100 Tarnished Undermine Reals", 1, true) and j.goldNote:find("guides", 1, true),
+	assert(j and (j.gold or 0) == 0 and j.goldNote:find("100 Tarnished Undermine Reals", 1, true) and j.goldNote:find("Wowhead", 1, true),
 		"unread: the guides' 100 Reals, not 25 gold: " .. tostring(j and j.goldNote))
 	-- His window, read: 50 Reals.
 	UnitGUID = function(u) if u == "npc" then return "Creature-0-1-2-3-227853-0000" end end
@@ -2237,4 +2237,115 @@ do
 	UnitGUID, GetMerchantNumItems, GetMerchantItemID, C_MerchantFrame, GetMerchantItemCostInfo, GetMerchantItemCostItem = nil, nil, nil, nil, nil, nil
 end
 print("vendor prices ok")
+
+-- Forever's truth over Polestar's data (Forever.lua): T0.5 pieces from their
+-- chain quest, not a 100 gold "vendor"; raids and world bosses Forever lacks
+-- out; Darkmoon Cards out; missing reputation gates in.
+do
+	local F, C = BP.Forever, Polestar.Codex
+	local oldItem, oldNpc = C.Item, C.Npc
+	local recs = {
+		[226947] = { sources = { { type = "vendor", npc = 230319, cost = 1000000 }, { type = "vendor", npc = 230317, cost = 1000000 } } },
+		[16901] = { sources = { { type = "drop", npc = 11502, instance = "molten-core", chance = 15 }, { type = "quest", quest = 501 } } },
+		[19288] = { sources = { { type = "vendor", npc = 14828 } } },
+		[23125] = { sources = { { type = "drop", npc = 14890, chance = 16 } } },
+		[272958] = { sources = { { type = "vendor", npc = 263570, cost = 143833 } } },
+	}
+	C.Item = function(id) return recs[id] or oldItem(id) end
+	local t05 = F.Patch(226947)
+	assert(#t05.sources == 2 and t05.sources[1].type == "quest" and t05.sources[1].quest == 84199 and t05.sources[2].quest == 84206,
+		"Virtuous Crown: the priest's Saving the Best for Last, both sides")
+	local mc = F.Patch(16901)
+	assert(#mc.sources == 1 and mc.sources[1].type == "quest", "Molten Core's drop out, the quest kept")
+	assert(#F.Patch(19288).sources == 0 and F.Patch(19288).bpGone == "item", "Darkmoon Card: no source in Forever yet")
+	assert(#F.Patch(23125).sources == 0, "a world boss (Taerar): not spawned")
+	local g = F.Patch(272958)
+	assert(#g.sources == 2 and g.sources[2].type == "rep" and g.sources[2].faction == 2798 and g.sources[2].standing == 8,
+		"Darkspear Shoulderguards: Exalted with the Darkspear Raiders")
+	assert(F.Patch(226947) == t05, "patched once, kept")
+	assert(F.InstanceGone("molten-core") and not F.InstanceGone("strat"), "instances Forever lacks")
+	-- Classic and Season of Discovery leftovers (real ids: Classic ends below 200000).
+	F.CLASSIC_MAX = 200000
+	assert(F.GoneFor(240020, { type = "vendor", npc = 11036 }) and not F.GoneFor(12345, { type = "vendor", npc = 11036 }), "Leonid: SoD stock out, Argent Dawn wares kept")
+	assert(F.GoneFor(240040, { type = "vendor", npc = 240248 }), "the Scarlet Quartermaster: Season of Discovery")
+	assert(F.GoneFor(21200, { type = "rep", faction = 910 }), "Brood of Nozdormu: Ahn'Qiraj")
+	assert(F.GoneFor(16437, { type = "pvp", rank = 10 }) and not F.GoneFor(272656, { type = "pvp", rank = 10 }), "Classic PvP rank gear out, Forever's Premier kept")
+	F.CLASSIC_MAX = 0
+	assert(F.ItemGone(23125) and F.ItemGone(19288) and not F.ItemGone(16901) and not F.ItemGone(226947), "gone: every source was content Forever lacks")
+	-- A quest chain through it (the Head of Nefarian's): not planned.
+	recs[2200] = { sources = { { type = "drop", npc = 11583, instance = "blackwing-lair", chance = 100 } } }
+	local oldQuest, oldChain = Polestar.Codex.Quest, Polestar.Lookup.QuestChain
+	local q530 = { id = 530, title = "The Lord of Blackrock", start = { item = { 2200 } }, objectives = {} }
+	Polestar.Codex.Quest = function(id) if id == 530 then return q530 end return oldQuest(id) end
+	Polestar.Lookup.QuestChain = function(q, ...) if q == 530 then return { q530 } end return oldChain(q, ...) end
+	BP.ClearChainCache()
+	local bl2 = { boss = {}, dungeon = {}, item = {} }
+	assert(BP.JudgeSource({ type = "quest", src = { type = "quest", quest = 530 }, effort = 1200, available = true }, 60, bl2, 19366, Polestar.Lookup.PlayerInfo()) == nil,
+		"a chain that starts from a Blackwing Lair drop: not in Forever")
+	-- Upgrades of an item from content Forever lacks, quest after quest: gone too.
+	recs[2201] = { sources = { { type = "quest", quest = 531 } } } -- the first ring: needs 2200 (Blackwing Lair)
+	recs[2202] = { sources = { { type = "quest", quest = 532 } } } -- its upgrade: needs the first ring
+	local q531 = { id = 531, objectives = { { type = "item", id = 2200 } } }
+	local q532 = { id = 532, objectives = { { type = "item", id = 2201 } } }
+	Polestar.Codex.Quest = function(id) if id == 531 then return q531 elseif id == 532 then return q532 end return oldQuest(id) end
+	F.Forget()
+	assert(F.ItemGone(2201) and F.ItemGone(2202) and F.QuestGone(532), "an upgrade chain back to Blackwing Lair: gone")
+	local q533 = { id = 533, repFaction = 910, repStanding = 5, objectives = {} }
+	local prevQ = Polestar.Codex.Quest
+	Polestar.Codex.Quest = function(id) if id == 533 then return q533 end return prevQ(id) end
+	assert(F.QuestGone(533), "a quest wanting Brood of Nozdormu standing: gone")
+	assert(F.RAID_ITEMS[280904] and F.RAID_ITEMS[273913] and F.RAID_ITEMS[273915], "Tier 1 pieces, set and crafted copies: raid content")
+	Polestar.Codex.Quest, Polestar.Lookup.QuestChain = oldQuest, oldChain
+	BP.ClearChainCache()
+	-- A pattern bought with Merchant's Favor: its Favor counted.
+	local bl = { boss = {}, dungeon = {}, item = {} }
+	local j = BP.JudgeSource({ type = "craft", src = { type = "craft", spell = 1, skillLine = 164, skill = 300 }, effort = 600, available = true }, 60, bl, 250573, Polestar.Lookup.PlayerInfo())
+	assert(j and j.goldNote and j.goldNote:find("90 Merchant's Favor", 1, true) and j.seconds >= 90 * 30, "Warder's Waistguard: 90 Merchant's Favor, " .. tostring(j and j.goldNote))
+	C.Item, C.Npc = oldItem, oldNpc
+end
+print("forever ok")
+
+-- Premier PvP gear: its Honor and battleground marks by slot, less what you hold.
+do
+	ENV.items[1040] = { inv = 1, req = 55, class = 4, subclass = 1, stats = { int = 10 } }
+	local secs, note = BP.PremierCost(1040)
+	assert(secs == math.floor(9000 / 2500 * 3600) + 300 and note:find("9000 Honor and 15 Alterac Valley marks", 1, true), "head: 9000 Honor, 15 AV marks: " .. tostring(note))
+	C_CurrencyInfo = { GetCurrencyInfo = function(id) if id == 1792 then return { quantity = 9000 } end end }
+	secs, note = BP.PremierCost(1040)
+	assert(secs == math.floor(15 / 6 * 3600) + 300 and note:find("you have 9000 Honor", 1, true), "honor held: the marks are left, " .. tostring(note))
+	C_CurrencyInfo = nil
+	assert(BP.PremierCost(1040, true) == nil, "a head isn't a rank 14 weapon")
+	ENV.items[1040] = nil
+end
+print("premier ok")
+
+-- A Tier 0.5 set's upgrade path: stages in order, what each takes and gives,
+-- its own part of the side chain, and where it stands.
+do
+	local P = Polestar
+	ENV.items[226970] = { inv = 9, req = 0, class = 4, subclass = 4, stats = { str = 10 } } -- Soulforge Bracers
+	ENV.items[226975] = { inv = 10, req = 0, class = 4, subclass = 4, stats = { str = 10 } } -- Soulforge Gauntlets
+	ENV.items[16722] = { inv = 9, req = 52, class = 4, subclass = 4, stats = { str = 5 } } -- Lightforge Bracers
+	ENV.items[16724] = { inv = 10, req = 52, class = 4, subclass = 4, stats = { str = 5 } } -- Lightforge Gauntlets
+	local oldQ, oldProg = P.Codex.Quest, P.Lookup.ChainProgress
+	local Q = {
+		[84150] = { title = "An Earnest Proposition", ["end"] = { npc = { 230319 } }, objectives = { { type = "item", id = 16722, count = 1 }, { type = "item", id = 21150, count = 15 } } },
+		[84166] = { title = "Just Compensation", ["end"] = { npc = { 230319 } }, objectives = { { type = "item", id = 16724, count = 1 } } },
+	}
+	P.Codex.Quest = function(id) return Q[id] or oldQ(id) end
+	P.Lookup.ChainProgress = function(q)
+		if q == 84150 then return { quests = { { id = 84150, state = "done" } } } end
+		if q == 84166 then return { quests = { { id = 84150, state = "done" }, { id = 1, title = "A Supernatural Device", state = "done" }, { id = 2, title = "Return to Deliana", state = "open" }, { id = 84166, state = "open" } } } end
+	end
+	local path = BP.Sets.Path({ items = { 226975, 226970 } })
+	assert(path and #path.stages == 2 and path.stages[1].n == 1 and path.stages[1].title == "An Earnest Proposition", "two stages, in order")
+	local s1, s2 = path.stages[1], path.stages[2]
+	assert(s1.from[1] == 16722 and s1.to[1] == 226970 and s1.mats[1].id == 21150 and s1.mats[1].count == 15, "stage 1: Lightforge Bracers and 15 samples -> Soulforge Bracers")
+	assert(s1.state == "done" and s2.state == "now" and path.done == 1, "stage 1 done, stage 2 next")
+	assert(s2.chain.total == 2 and s2.chain.done == 1 and s2.chain.step == "Return to Deliana", "stage 2's own side chain: 1 of 2, next Return to Deliana")
+	assert(BP.Sets.Path({ items = { 1004 } }) == nil, "not a Tier 0.5 set: no path")
+	P.Codex.Quest, P.Lookup.ChainProgress = oldQ, oldProg
+	ENV.items[226970], ENV.items[226975], ENV.items[16722], ENV.items[16724] = nil, nil, nil, nil
+end
+print("upgrade path ok")
 print("harness ok")

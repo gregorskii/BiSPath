@@ -899,7 +899,7 @@ function T.ZoneGuide(z)
 	if L and L.Guide then
 		local source
 		if L.Sources then
-			local okS, rows = pcall(L.Sources, "item", z.item)
+			local okS, rows = pcall(BP.ItemSources, z.item)
 			for _, r in ipairs(okS and type(rows) == "table" and rows or {}) do
 				local src = r.src or {}
 				if (z.quest and r.type == "quest" and src.quest == z.quest) or (z.bossNpc and r.type == "drop" and src.npc == z.bossNpc) then source = r; break end

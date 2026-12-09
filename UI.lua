@@ -477,6 +477,7 @@ end
 ---------------------------------------------------------------------------
 
 local Refresh -- forward
+local layoutCard -- forward (the settings card's groups)
 
 -- One effort's option for a slot, in brief: "Item  (82%, ~45m, +12%)".
 local function tierText(entry, o)
@@ -632,9 +633,11 @@ local function makeRow(parent, i)
 	r.go:SetSize(24, 24)
 	r.go:SetPoint("RIGHT", -280, 0)
 	r.go.icon = r.go:CreateTexture(nil, "ARTWORK")
-	r.go.icon:SetAllPoints()
+	r.go.icon:SetSize(16, 16)
+	r.go.icon:SetPoint("CENTER")
 	r.go.icon:SetTexture(MEDIA .. "icon-goto")
-	r.go.icon:SetVertexColor(BP.Color("place"))
+	-- Quiet until pointed at: a bright pin on every row drew the eye from the items.
+	r.go.icon:SetVertexColor(BP.Color("textMuted"))
 	local goHl = r.go:CreateTexture(nil, "HIGHLIGHT")
 	goHl:SetPoint("TOPLEFT", -3, 3); goHl:SetPoint("BOTTOMRIGHT", 3, -3)
 	goHl:SetColorTexture(1, 1, 1, 0.12)
@@ -643,6 +646,7 @@ local function makeRow(parent, i)
 		if e and BP.GoTo then BP.GoTo(e) end
 	end)
 	r.go:SetScript("OnEnter", function(self)
+		self.icon:SetVertexColor(BP.Color("place"))
 		local e = self:GetParent().entry
 		local place = e and BP.NextPlaceText and BP.NextPlaceText(e)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -651,7 +655,7 @@ local function makeRow(parent, i)
 		GameTooltip:AddLine("Points Polestar's arrow there.", 0.6, 0.6, 0.6, true)
 		GameTooltip:Show()
 	end)
-	r.go:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	r.go:SetScript("OnLeave", function(self) self.icon:SetVertexColor(BP.Color("textMuted")); GameTooltip:Hide() end)
 	r.gain = text(r, "number", "success", "RIGHT")
 	r.gain:SetPoint("RIGHT", -10, 0)
 	r.gain:SetWidth(52)
@@ -861,20 +865,22 @@ local function fillRow(r, e)
 		for _, v in ipairs(e.pick.linePct) do parts[#parts + 1] = tostring(math.floor(v * 100 + 0.5)) end
 		pctText = table.concat(parts, " · ")
 	end
-	r.pct:Set(pctText, pct >= BP.Settings().minPct and "success" or "warning")
+	-- Plain coloured figures: a filled chip per column made every row a block of colour.
+	r.pct:Set(pctText, pct >= BP.Settings().minPct and "success" or "warning", 0)
 	if e.src then
 		local secs = BP.PickSeconds(e)
 		local tier = BP.EffortTier(secs)
-		local label = (e.added and not e.marginal) and ("+" .. BP.EffortText(secs):gsub("^~", "") .. " shared") or (BP.EFFORT_LABEL[tier] .. "  " .. BP.EffortText(secs))
+		-- The time, coloured by its effort (the tooltip names it).
+		local label = (e.added and not e.marginal) and ("+" .. BP.EffortText(secs):gsub("^~", "") .. " shared") or BP.EffortText(secs)
 		-- A grind first (reputation, PvP rank, skill-ups) or anything long: our estimate.
 		if not (e.added and not e.marginal) and BP.IsEstimate(e.src, secs) then
-			label = BP.EffortText(secs) .. " (estimated)"
+			label = BP.EffortText(secs) .. " est."
 		end
 		-- A raid drop: raids lock for the week, so its time is weeks of runs.
 		if e.src.weeks and e.src.weeks > 1 then
-			r.effort:Set("~" .. e.src.weeks .. " weeks (estimated)", e.src.weeks <= 4 and "warning" or "danger")
+			r.effort:Set("~" .. e.src.weeks .. " weeks est.", e.src.weeks <= 4 and "warning" or "danger", 0.08)
 		else
-			r.effort:Set(label, tier == "low" and "success" or tier == "medium" and "warning" or "danger")
+			r.effort:Set(label, tier == "low" and "success" or tier == "medium" and "warning" or "danger", 0.08)
 		end
 	end
 	if e.have then
@@ -884,7 +890,7 @@ local function fillRow(r, e)
 	end
 	if e.why == "wish" then r.flag:SetText(inlineIcon("star", 14, "accent"))
 	elseif e.why == "pinned" then r.flag:SetText(inlineIcon("lock", 13, "accent"))
-	elseif e.order then r.flag:SetText(colored("textMuted", "#" .. e.order)) end
+	end
 	local later = plan and plan.limited and e.order == nil and not e.have
 	r:SetAlpha((later or e.small) and 0.45 or 1)
 	if later then r.effort:Set(e.overGold and "Over budget" or "Another day", "textMuted") end
@@ -948,28 +954,189 @@ local function standingLabel(v)
 	return tostring(v or "")
 end
 
+-- The Checklist page, in the Dungeons tab's look: a strip of totals, then
+-- sections (a glyph, the title, a count at the right, a hairline) of
+-- two-line rows (a framed icon or a glyph in the gutter, the name over a
+-- muted line, values at the right). Pooled: drawn again on every change.
+local G_INSET, G_GUTTER, G_TEXT, G_ROW, G_HEAD = 16, 16, 58, 40, 32
+
+local function guideWash(t, a) t:SetColorTexture(1, 1, 1, a); return t end
+
+local function guideHead(page)
+	page.headN = (page.headN or 0) + 1
+	page.heads = page.heads or {}
+	local h = page.heads[page.headN]
+	if not h then
+		local child = page.scroll.child
+		h = CreateFrame("Frame", nil, child)
+		h:SetHeight(G_HEAD)
+		h.glyph = h:CreateTexture(nil, "ARTWORK")
+		h.glyph:SetSize(14, 14); h.glyph:SetPoint("LEFT", G_GUTTER + 2, 0)
+		h.label = text(h, "label", "text")
+		h.label:SetPoint("LEFT", G_TEXT - 18, 0)
+		h.count = text(h, "number", "textMuted", "RIGHT")
+		h.count:SetPoint("RIGHT", -G_INSET, 0)
+		h.rule = guideWash(h:CreateTexture(nil, "ARTWORK"), 0.08)
+		h.rule:SetHeight(1)
+		h.rule:SetPoint("BOTTOMLEFT", G_INSET, 0); h.rule:SetPoint("BOTTOMRIGHT", -G_INSET, 0)
+		page.heads[page.headN] = h
+	end
+	return h
+end
+
+local function guideRow(page)
+	page.rowN = (page.rowN or 0) + 1
+	page.grows = page.grows or {}
+	local r = page.grows[page.rowN]
+	if not r then
+		local child = page.scroll.child
+		r = CreateFrame("Button", nil, child)
+		r:SetHeight(G_ROW)
+		r.hl = guideWash(r:CreateTexture(nil, "HIGHLIGHT"), 0.05)
+		r.hl:SetAllPoints()
+		-- A tick box (shopping rows), then the icon (framed) or a glyph.
+		r.box = CreateFrame("Frame", nil, r)
+		r.box:SetSize(14, 14); r.box:SetPoint("LEFT", G_INSET - 2, 0)
+		r.boxBg = tex(r.box, "BACKGROUND", "panelAlt"); r.boxBg:SetAllPoints()
+		BP.Border(r.box, 1, 1, 1, 0.25)
+		r.check = r.box:CreateTexture(nil, "ARTWORK")
+		r.check:SetSize(12, 12); r.check:SetPoint("CENTER"); r.check:SetTexture(MEDIA .. "check")
+		r.frame = CreateFrame("Frame", nil, r)
+		r.frame:SetSize(28, 28)
+		r.icon = r.frame:CreateTexture(nil, "ARTWORK")
+		r.icon:SetPoint("TOPLEFT", 1, -1); r.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+		r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		r.glyph = r:CreateTexture(nil, "ARTWORK")
+		r.glyph:SetSize(16, 16)
+		r.name = text(r, "body", "text")
+		r.name:SetWordWrap(false)
+		r.sub = text(r, "small", "textMuted")
+		r.sub:SetWordWrap(false)
+		r.right = text(r, "number", "textDim", "RIGHT")
+		r.right:SetPoint("RIGHT", -G_INSET, 0)
+		r.mid = text(r, "small", "textMuted", "RIGHT")
+		r.mid:SetPoint("RIGHT", -(G_INSET + 110), 0)
+		r.search = pill(r, "Search", function(self)
+			local m = self:GetParent().mat
+			local M = Polestar and Polestar.Materials
+			if m and M and M.Search then M.Search(m.item, m.left) end
+		end, 60)
+		r.search:SetHeight(20)
+		r.search:SetPoint("RIGHT", -(G_INSET + 210), 0)
+		r:RegisterForClicks("LeftButtonUp")
+		r:SetScript("OnClick", function(self) if self.onClick then self.onClick(self) end end)
+		r:SetScript("OnEnter", function(self)
+			if not self.tip then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			self.tip(GameTooltip)
+			GameTooltip:Show()
+		end)
+		r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		page.grows[page.rowN] = r
+	end
+	r.onClick, r.tip, r.mat = nil, nil, nil
+	r.box:Hide(); r.frame:Hide(); r.glyph:Hide(); r.search:Hide()
+	r.right:SetText(""); r.mid:SetText(""); r.sub:SetText("")
+	r:SetAlpha(1)
+	return r
+end
+
+-- A row's leading picture: an item (framed in its quality's colour), or a glyph.
+local function rowItem(r, id, ticked)
+	local x = G_GUTTER
+	if r.box:IsShown() then x = G_INSET + 20 end
+	r.frame:ClearAllPoints(); r.frame:SetPoint("LEFT", x, 0)
+	r.icon:SetTexture(itemIcon(id))
+	r.icon:SetDesaturated(ticked and true or false)
+	local qr, qg, qb = itemColor(id)
+	BP.Border(r.frame, qr, qg, qb, ticked and 0.3 or 0.8)
+	r.frame:Show()
+	r.name:ClearAllPoints(); r.name:SetPoint("TOPLEFT", r.frame, "TOPRIGHT", 12, 1); r.name:SetPoint("RIGHT", -(G_INSET + 230), 0)
+	r.sub:ClearAllPoints(); r.sub:SetPoint("BOTTOMLEFT", r.frame, "BOTTOMRIGHT", 12, -1); r.sub:SetPoint("RIGHT", -(G_INSET + 230), 0)
+end
+local function rowGlyph(r, glyph, color)
+	r.glyph:ClearAllPoints(); r.glyph:SetPoint("LEFT", G_GUTTER + 6, 0)
+	r.glyph:SetTexture(MEDIA .. glyph); r.glyph:SetVertexColor(BP.Color(color or "textDim"))
+	r.glyph:Show()
+	r.name:ClearAllPoints(); r.name:SetPoint("TOPLEFT", G_TEXT - 18, -5); r.name:SetPoint("RIGHT", -(G_INSET + 230), 0)
+	r.sub:ClearAllPoints(); r.sub:SetPoint("BOTTOMLEFT", G_TEXT - 18, 6); r.sub:SetPoint("RIGHT", -(G_INSET + 230), 0)
+end
+
+-- The strip of totals: a tile each (a big number over its caption).
+local function guideTiles(page, y, tiles)
+	page.tiles = page.tiles or {}
+	local child = page.scroll.child
+	local w = (page.scroll:GetWidth() or 600) - 2 * G_INSET
+	local n = #tiles
+	local tw = (w - (n - 1) * 8) / n
+	for i, t in ipairs(tiles) do
+		local tile = page.tiles[i]
+		if not tile then
+			tile = CreateFrame("Frame", nil, child)
+			tile:SetHeight(58)
+			tile.bg = tex(tile, "BACKGROUND", "panelAlt"); tile.bg:SetAllPoints()
+			tile.value = text(tile, "display", "text")
+			tile.value:SetPoint("TOPLEFT", 12, -10)
+			tile.caption = text(tile, "small", "textMuted")
+			tile.caption:SetPoint("BOTTOMLEFT", 12, 9)
+			page.tiles[i] = tile
+		end
+		tile:ClearAllPoints(); tile:SetPoint("TOPLEFT", G_INSET + (i - 1) * (tw + 8), y); tile:SetWidth(tw)
+		tile.value:SetText(t[1]); tile.value:SetTextColor(BP.Color(t[3] or "text"))
+		tile.caption:SetText(t[2])
+		tile:Show()
+	end
+	for i = n + 1, #page.tiles do page.tiles[i]:Hide() end
+	return y - 58 - 10
+end
+
 local function renderGuide(page)
 	local child = page.scroll.child
 	for _, r in ipairs(page.regions or {}) do r:Hide() end
-	for _, r in ipairs(page.shop or {}) do r:Hide() end
-	page.regions = {}
+	for _, r in ipairs(page.grows or {}) do r:Hide() end
+	for _, h in ipairs(page.heads or {}) do h:Hide() end
+	for _, t in ipairs(page.tiles or {}) do t:Hide() end
+	if page.auctionator then page.auctionator:Hide() end
+	page.regions, page.rowN, page.headN = {}, 0, 0
 	local width = page.scroll:GetWidth() - 16
-	local y = -4
+	local y = -G_INSET
 	local function add(role, color, s, indent, gap)
 		local fs = child:CreateFontString(nil, "OVERLAY")
 		BP.Font(fs, role)
 		fs:SetTextColor(BP.Color(color))
 		fs:SetJustifyH("LEFT")
 		fs:SetWordWrap(true)
-		fs:SetWidth(width - (indent or 0))
-		fs:SetPoint("TOPLEFT", indent or 0, y - (gap or 0))
+		fs:SetWidth(width - (indent or 0) - G_INSET)
+		fs:SetPoint("TOPLEFT", G_INSET + (indent or 0), y - (gap or 0))
 		fs:SetText(s)
 		y = y - (gap or 0) - fs:GetStringHeight() - 4
 		page.regions[#page.regions + 1] = fs
 		return fs
 	end
-	local function section(title) add("title", "accent", title, 0, 14) end
-	local function line(s, indent) return add("note", "textDim", s, 8 + (indent or 0), 1) end
+	local function head(glyph, title, count, countColor)
+		y = y - 10
+		local h = guideHead(page)
+		h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, y); h:SetPoint("RIGHT", child, "RIGHT", 0, 0)
+		h.glyph:SetTexture(MEDIA .. glyph); h.glyph:SetVertexColor(BP.Color("textDim"))
+		h.label:SetText(title)
+		h.count:SetText(count or ""); h.count:SetTextColor(BP.Color(countColor or "textMuted"))
+		h:Show()
+		y = y - G_HEAD - 2
+	end
+	local function place(r)
+		r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, y); r:SetPoint("RIGHT", child, "RIGHT", 0, 0)
+		-- No second line: the name centred on the row.
+		if (r.sub:GetText() or "") == "" then
+			local _, rel, p2, x = r.name:GetPoint(1)
+			if rel then
+				r.name:ClearAllPoints()
+				r.name:SetPoint("LEFT", rel, (p2 == "TOPRIGHT" and "RIGHT") or "LEFT", x or 0, 0)
+				r.name:SetPoint("RIGHT", -(G_INSET + 230), 0)
+			end
+		end
+		r:Show()
+		y = y - G_ROW
+	end
 
 	-------------------------------------------------------------------
 	-- The plan's checklist
@@ -982,119 +1149,37 @@ local function renderGuide(page)
 		add("note", "textDim", "Every slot is already as good as these choices allow. Try a higher target level, more effort or more kinds of content.", 0, 4)
 	else
 		local cash = data.money
-		add("display", "text", "Checklist", 0, 4)
-		add("note", "textMuted", string.format("%d items  ·  %s  ·  level %d  ·  %s", #data.items, BP.EffortText(plan.seconds or data.seconds), plan.target, BP.PlanEffortText(plan)), 0, 0)
-
-		section("Money")
 		local total = cash.vendor + cash.ah
-		line(colored("text", "Known so far: ") .. money(total))
-		if cash.vendor > 0 then line("Vendors: " .. money(cash.vendor), 12) end
-		if cash.ah > 0 then line("Auction House: " .. money(cash.ah) .. colored("textMuted", "  (Polestar's prices from your searches or Auctionator)"), 12) end
-		if cash.unpriced > 0 then
-			line(colored("warning", cash.unpriced .. (cash.unpriced == 1 and " item has" or " items have") .. " no price yet") .. colored("textMuted", ": search them once at the Auction House and Polestar remembers the price."), 12)
+		add("display", "text", "Checklist", 0, 0)
+		add("note", "textMuted", string.format("Everything your plan takes, level %d  ·  %s", plan.target, BP.PlanEffortText(plan)), 0, 0)
+		y = y - 10
+		-- Reputations, one a faction and standing (the plan can name one twice).
+		local reps, seenRep = {}, {}
+		for _, r in ipairs(data.reps) do
+			local k = tostring(r.faction or r.name) .. ":" .. tostring(r.standing)
+			if not seenRep[k] then seenRep[k] = { r = r, items = {} }; reps[#reps + 1] = seenRep[k] end
+			local items = seenRep[k].items
+			local dup = false
+			for _, id in ipairs(items) do if id == r.id then dup = true end end
+			if not dup then items[#items + 1] = r.id end
 		end
-		if total == 0 and cash.unpriced == 0 then line(colored("success", "No gold needed beyond repairs.")) end
+		y = guideTiles(page, y, {
+			{ tostring(#data.items), #data.items == 1 and "item to get" or "items to get" },
+			{ BP.EffortText(plan.seconds or data.seconds), "of play, about" },
+			{ total > 0 and money(total) or "none", cash.unpriced > 0 and (cash.unpriced .. " not priced yet") or "gold, known so far", total > 0 and "text" or "success" },
+			{ tostring(#reps), #reps == 1 and "reputation to earn" or "reputations to earn" },
+		})
 
-		-- The shopping list: one section per way of getting things, rows you
+		-- The shopping list: a section a way of getting things, rows you
 		-- can tick, ticked by themselves once your bags, bank and mail hold enough.
 		BP.RefreshMaterials(data)
 		local M = Polestar and Polestar.Materials
 		local ahOpen = M and M.CanSearch and pcall(M.CanSearch) and M.CanSearch()
 		local LISTS = {
-			{ key = "ah", title = "Auction House", empty = nil, hint = "Nothing drops or sells these: buy them, or gather or craft them yourself." },
-			{ key = "vendor", title = "Vendors", hint = nil },
-			{ key = "loot", title = "Picked up along the way", hint = "These drop while you do the quests and runs: no need to buy them." },
+			{ key = "ah", title = "Auction House", glyph = "icon-buy", hint = "Nothing drops or sells these: buy them, or gather or craft them yourself." },
+			{ key = "vendor", title = "Vendors", glyph = "icon-vendor" },
+			{ key = "loot", title = "Picked up along the way", glyph = "icon-collect", hint = "These drop while you do the quests and runs: no need to buy them." },
 		}
-		page.shopN = 0
-		local function shopRow(mat, listKey)
-			page.shopN = page.shopN + 1
-			page.shop = page.shop or {}
-			local r = page.shop[page.shopN]
-			if not r then
-				r = CreateFrame("Button", nil, child)
-				r:SetHeight(26)
-				r.hl = r:CreateTexture(nil, "HIGHLIGHT")
-				r.hl:SetAllPoints()
-				r.hl:SetColorTexture(1, 1, 1, 0.05)
-				r.box = CreateFrame("Frame", nil, r)
-				r.box:SetSize(14, 14)
-				r.box:SetPoint("LEFT", 4, 0)
-				r.boxBg = tex(r.box, "BACKGROUND", "panelAlt")
-				r.boxBg:SetAllPoints()
-				BP.Border(r.box, 1, 1, 1, 0.25)
-				r.check = r.box:CreateTexture(nil, "ARTWORK")
-				r.check:SetSize(12, 12)
-				r.check:SetPoint("CENTER")
-				r.check:SetTexture(MEDIA .. "check")
-				r.icon = r:CreateTexture(nil, "ARTWORK")
-				r.icon:SetSize(18, 18)
-				r.icon:SetPoint("LEFT", r.box, "RIGHT", 8, 0)
-				r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-				r.name = text(r, "body", "text")
-				r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
-				r.name:SetPoint("RIGHT", -210, 0)
-				r.price = text(r, "small", "textDim", "RIGHT")
-				r.price:SetPoint("RIGHT", -64, 0)
-				r.price:SetWidth(90)
-				r.count = text(r, "number", "warning", "RIGHT")
-				r.count:SetPoint("RIGHT", r.price, "LEFT", -8, 0)
-				r.count:SetWidth(54)
-				r.search = pill(r, "Search", function(self)
-					local m = self:GetParent().mat
-					if m and M and M.Search then M.Search(m.item, m.left) end
-				end, 56)
-				r.search:SetHeight(20)
-				r.search:SetPoint("RIGHT", 0, 0)
-				r:RegisterForClicks("LeftButtonUp")
-				r:SetScript("OnClick", function(self)
-					local m = self.mat
-					if not m then return end
-					if IsModifiedClick("CHATLINK") then
-						local _, link = (C_Item and C_Item.GetItemInfo or GetItemInfo)(m.item)
-						if link then ChatEdit_InsertLink(link) end
-						return
-					end
-					local s2 = BP.Settings()
-					s2.shopDone = s2.shopDone or {}
-					s2.shopDone[m.item] = (not s2.shopDone[m.item]) or nil
-					renderGuide(page)
-				end)
-				r:SetScript("OnEnter", function(self)
-					local m = self.mat
-					if not m then return end
-					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-					GameTooltip:SetItemByID(m.item)
-					GameTooltip:AddLine(" ")
-					GameTooltip:AddDoubleLine("You hold", string.format("%d of %d", math.min(m.have, m.count), m.count), 0.7, 0.7, 0.7, 1, 1, 1)
-					if m.ahEach then GameTooltip:AddDoubleLine("Auction House", money(m.ahEach) .. " each", 0.7, 0.7, 0.7, 1, 1, 1) end
-					GameTooltip:AddLine(m.ticked and "Ticked by hand: click to untick" or "Click to tick it off by hand", 0.6, 0.6, 0.6)
-					GameTooltip:Show(); BP.Compare(GameTooltip)
-				end)
-				r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-				page.shop[page.shopN] = r
-			end
-			r.mat = mat
-			r:ClearAllPoints()
-			r:SetPoint("TOPLEFT", 0, y)
-			r:SetPoint("RIGHT", child, "RIGHT", -6, 0)
-			r.check:SetShown(mat.done)
-			r.check:SetVertexColor(BP.Color("success"))
-			r.icon:SetTexture(itemIcon(mat.item))
-			r.icon:SetDesaturated(mat.done)
-			r.name:SetText(mat.name or itemName(mat.item))
-			r.name:SetTextColor(BP.Color(mat.done and "textMuted" or "text"))
-			r.count:SetText(string.format("%d / %d", math.min(mat.have, mat.count), mat.count))
-			r.count:SetTextColor(BP.Color(mat.done and "success" or "warning"))
-			local priceText = ""
-			if mat.cost and mat.cost > 0 and not mat.done then priceText = money(mat.cost)
-			elseif listKey == "loot" and mat.ahEach and not mat.done then priceText = colored("textMuted", "or " .. money(mat.ahEach * mat.left))
-			elseif not mat.done and listKey ~= "loot" then priceText = colored("textMuted", "no price yet") end
-			r.price:SetText(priceText)
-			r.search:SetShown(listKey ~= "vendor" and not mat.done and ahOpen and true or false)
-			r:Show()
-			y = y - 26
-		end
-
 		local any = false
 		for _, list in ipairs(LISTS) do
 			local mats, left, cost = {}, 0, 0
@@ -1106,10 +1191,9 @@ local function renderGuide(page)
 			end
 			if #mats > 0 then
 				any = true
-				local summary = (left == 0) and colored("success", "all set")
-					or (left .. " of " .. #mats .. " to get" .. ((cost > 0 and list.key ~= "loot") and ("  ·  " .. money(cost)) or ""))
-				add("title", "accent", list.title, 0, 14)
-				add("small", "textMuted", summary .. (list.hint and ("   " .. list.hint) or ""), 0, 0)
+				head(list.glyph, list.title, (left == 0) and "all set" or (left .. " of " .. #mats .. " to get" .. ((cost > 0 and list.key ~= "loot") and ("  ·  " .. money(cost)) or "")),
+					left == 0 and "success" or "textMuted")
+				if list.hint then add("small", "textMuted", list.hint, G_TEXT - G_INSET - 18, 2); y = y - 4 end
 				if list.key == "ah" and left > 0 and M and M.ToAuctionator and Auctionator then
 					local b = page.auctionator
 					if not b then
@@ -1123,50 +1207,93 @@ local function renderGuide(page)
 						end)
 						page.auctionator = b
 					end
-					b:ClearAllPoints()
-					b:SetPoint("TOPLEFT", 0, y - 2)
-					b:Show()
-					page.regions[#page.regions + 1] = b
+					b:ClearAllPoints(); b:SetPoint("TOPLEFT", G_TEXT - 18, y - 2); b:Show()
 					y = y - 30
 				end
-				y = y - 2
-				for _, m in ipairs(mats) do shopRow(m, list.key) end
+				for _, m in ipairs(mats) do
+					local r = guideRow(page)
+					r.mat = m
+					r.box:Show()
+					r.check:SetShown(m.done); r.check:SetVertexColor(BP.Color("success"))
+					rowItem(r, m.item, m.done)
+					r.name:SetText(m.name or itemName(m.item))
+					r.name:SetTextColor(BP.Color(m.done and "textMuted" or "text"))
+					local sub
+					if m.cost and m.cost > 0 and not m.done then sub = money(m.cost)
+					elseif list.key == "loot" and m.ahEach and not m.done then sub = "or " .. money(m.ahEach * m.left) .. " at the Auction House"
+					elseif not m.done and list.key ~= "loot" then sub = "no price yet: search it once at the Auction House" end
+					r.sub:SetText(sub or (m.done and "in your bags" or ""))
+					r.right:SetText(string.format("%d / %d", math.min(m.have, m.count), m.count))
+					r.right:SetTextColor(BP.Color(m.done and "success" or "warning"))
+					r.search:SetShown(list.key ~= "vendor" and not m.done and ahOpen and true or false)
+					r.onClick = function(self)
+						if IsModifiedClick("CHATLINK") then
+							local _, link = (C_Item and C_Item.GetItemInfo or GetItemInfo)(self.mat.item)
+							if link then ChatEdit_InsertLink(link) end
+							return
+						end
+						local s2 = BP.Settings()
+						s2.shopDone = s2.shopDone or {}
+						s2.shopDone[self.mat.item] = (not s2.shopDone[self.mat.item]) or nil
+						renderGuide(page)
+					end
+					r.tip = function(tt)
+						tt:SetItemByID(m.item)
+						tt:AddLine(" ")
+						tt:AddDoubleLine("You hold", string.format("%d of %d", math.min(m.have, m.count), m.count), 0.7, 0.7, 0.7, 1, 1, 1)
+						if m.ahEach then tt:AddDoubleLine("Auction House", money(m.ahEach) .. " each", 0.7, 0.7, 0.7, 1, 1, 1) end
+						tt:AddLine(m.ticked and "Ticked by hand: click to untick" or "Click to tick it off by hand", 0.6, 0.6, 0.6)
+					end
+					r:SetAlpha(m.done and 0.75 or 1)
+					place(r)
+				end
 			end
 		end
 		if not any then
-			section("Shopping list")
-			line("Nothing to buy or gather: the quests and drops cover it.")
+			head("icon-buy", "Shopping list", "nothing to buy", "success")
+			add("small", "textMuted", "Nothing to buy or gather: the quests and drops cover it.", G_TEXT - G_INSET - 18, 4)
 		end
-		for i = page.shopN + 1, #(page.shop or {}) do page.shop[i]:Hide() end
 
-		if #data.reps > 0 then
-			section("Reputation")
-			for _, r in ipairs(data.reps) do
-				local cur = ""
-				if r.faction and GetFactionInfoByID then
-					local _, _, standing = GetFactionInfoByID(r.faction)
-					if standing then cur = colored("textMuted", "  (you: " .. standingLabel(standing) .. ")") end
+		if #reps > 0 then
+			head("icon-rep", "Reputation", #reps .. (#reps == 1 and " faction" or " factions"))
+			for _, e in ipairs(reps) do
+				local rp = e.r
+				local r = guideRow(page)
+				rowGlyph(r, "icon-rep", "accent")
+				local cur
+				if rp.faction and GetFactionInfoByID then
+					local _, _, standing = GetFactionInfoByID(rp.faction)
+					if standing then cur = standingLabel(standing) end
 				end
-				local _, guideTitle = BP.RepGuide(r.faction, r.name)
-				line(colored("text", (r.name or "?") .. ": " .. standingLabel(r.standing)) .. cur .. colored("textMuted", "  for ") .. itemName(r.id)
-					.. (r.stage and colored("textMuted", " (" .. r.stage .. ")") or "")
-					.. (guideTitle and colored("textMuted", "  ·  Polestar: \"" .. guideTitle .. "\"") or ""))
+				local _, guideTitle = BP.RepGuide(rp.faction, rp.name)
+				r.name:SetText(rp.name or "?")
+				local names = {}
+				for _, id in ipairs(e.items) do names[#names + 1] = itemName(id) end
+				r.sub:SetText("for " .. table.concat(names, ", ") .. (rp.stage and (" (" .. rp.stage .. ")") or "")
+					.. (guideTitle and ("  ·  Polestar: \"" .. guideTitle .. "\"") or ""))
+				r.right:SetText((cur and (cur .. "  ›  ") or "") .. standingLabel(rp.standing))
+				r.right:SetTextColor(BP.Color("accent"))
+				place(r)
 			end
 		end
 		local WAR = { centaur = "Desolace's centaur clans", pirates = "The Bloodsail Buccaneers and the goblin towns" }
 		for _, c in ipairs(plan.conflicts or {}) do
-			line(colored("warning", (WAR[c.war] or c.war) .. ": ") .. "planned for the " .. c.keep:gsub("^%l", string.upper)
-				.. colored("textMuted", "; picks needing the " .. c.drop:gsub("^%l", string.upper) .. " were changed (you can only climb with one side)."))
+			add("small", "warning", (WAR[c.war] or c.war) .. ": planned for the " .. c.keep:gsub("^%l", string.upper)
+				.. "; picks needing the " .. c.drop:gsub("^%l", string.upper) .. " were changed (you can only climb with one side).", G_TEXT - G_INSET - 18, 4)
 		end
 
 		local profs = {}
 		for _, p in pairs(data.profs) do profs[#profs + 1] = p end
 		if #profs > 0 then
-			section("Professions")
+			head("icon-craft", "Professions", #profs .. (#profs == 1 and " profession" or " professions"))
 			for _, p in ipairs(profs) do
 				local mine = p.name and BP.HasProfession(p.name)
-				local tail = mine and colored("success", "  yours") or colored("textMuted", "  not yours: ask a crafter, or buy the item on the Auction House")
-				line(colored("text", (p.name or "?") .. (p.level > 0 and (" " .. p.level) or "")) .. tail)
+				local r = guideRow(page)
+				rowGlyph(r, "icon-skill", mine and "success" or "textDim")
+				r.name:SetText((p.name or "?") .. (p.level > 0 and (" " .. p.level) or ""))
+				r.sub:SetText(mine and "yours" or "not yours: ask a crafter, or buy the item on the Auction House")
+				r.right:SetText(mine and "yours" or "a crafter"); r.right:SetTextColor(BP.Color(mine and "success" or "textMuted"))
+				place(r)
 			end
 		end
 
@@ -1174,45 +1301,63 @@ local function renderGuide(page)
 		for _, g in pairs(data.groups) do groups[#groups + 1] = g end
 		table.sort(groups, function(a, b) return a.name < b.name end)
 		if plan.bundles and #plan.bundles > 0 then
-			section("Bundled runs")
+			head("layers", "Bundled runs", "time saved by doing them together")
 			for _, b in ipairs(plan.bundles) do
 				local names = {}
 				for _, en in ipairs(b.members) do names[#names + 1] = itemName(en.pick.id) end
-				local unit = b.kills and "kills" or "runs"
-				line(colored("text", b.name or "?") .. colored("textMuted", string.format("  ·  %d items  ·  ~%d %s together (~%d one by one)  ·  ", #b.members, math.ceil(b.runs), unit, math.ceil(b.runsAlone)))
-					.. colored("success", BP.EffortText(b.seconds)) .. colored("textMuted", " instead of " .. BP.EffortText(b.alone)))
-				line(colored("textMuted", table.concat(names, ", ")), 12)
+				local r = guideRow(page)
+				rowGlyph(r, "icon-dungeon", "npc")
+				r.name:SetText(b.name or "?")
+				r.sub:SetText(#b.members .. " items: " .. table.concat(names, ", "))
+				r.mid:SetText(string.format("~%d %s together, ~%d apart", math.ceil(b.runs), b.kills and "kills" or "runs", math.ceil(b.runsAlone)))
+				r.right:SetText(BP.EffortText(b.seconds) .. "  not " .. BP.EffortText(b.alone))
+				r.right:SetTextColor(BP.Color("success"))
+				place(r)
 			end
 		end
 		if #groups > 0 or #data.elites > 0 then
-			section("Groups to find")
+			head("icon-group", "Groups to find", (#groups + #data.elites) .. " to group for")
 			for _, g in ipairs(groups) do
 				local names = {}
 				for _, id in ipairs(g.items) do names[#names + 1] = itemName(id) end
-				local kind = g.kind == "raid" and colored("danger", "raid") or colored("npc", "dungeon")
-				line(colored("text", g.name) .. "  " .. kind .. colored("textMuted", "  ·  " .. table.concat(names, ", ")))
+				local r = guideRow(page)
+				rowGlyph(r, g.kind == "raid" and "icon-elite" or "icon-dungeon", g.kind == "raid" and "danger" or "npc")
+				r.name:SetText(g.name)
+				r.sub:SetText(table.concat(names, ", "))
+				r.right:SetText(g.kind == "raid" and "raid" or "dungeon")
+				r.right:SetTextColor(BP.Color(g.kind == "raid" and "danger" or "npc"))
+				place(r)
 			end
 			local seenElite = {}
 			for _, el in ipairs(data.elites) do
 				local k = el.id .. tostring(el.title)
 				if not seenElite[k] then
 					seenElite[k] = true
-					line(colored("warning", "Elite: ") .. tostring(el.title or "?") .. colored("textMuted", "  for ") .. itemName(el.id))
+					local r = guideRow(page)
+					rowGlyph(r, "icon-kill", "warning")
+					r.name:SetText(tostring(el.title or "?"))
+					r.sub:SetText("for " .. itemName(el.id))
+					r.right:SetText("elite"); r.right:SetTextColor(BP.Color("warning"))
+					place(r)
 				end
 			end
 		end
 
-		section("Items")
-		local KIND = { quests = "icon-accept", dungeons = "icon-dungeon", raids = "icon-elite", farming = "icon-kill", crafting = "icon-craft", vendors = "icon-vendor", pvp = "flag" }
+		head("star", "Items", #data.items .. (#data.items == 1 and " pick" or " picks"))
+		local KIND = { quests = "Quest", dungeons = "Dungeon", raids = "Raid", farming = "Farm", crafting = "Craft", vendors = "Vendor", pvp = "PvP", faire = "Faire" }
 		for _, it in ipairs(data.items) do
-			local bits = { BP.EffortText(it.seconds) }
+			local bits = { it.slot }
+			if KIND[it.kind] then bits[#bits + 1] = KIND[it.kind] end
 			if it.quests > 0 then bits[#bits + 1] = it.quests .. (it.quests == 1 and " quest" or " quests") end
 			if it.steps > 0 then bits[#bits + 1] = it.steps .. (it.steps == 1 and " step" or " steps") end
 			if it.learn then bits[#bits + 1] = "learn " .. it.learn end
-			local kindIcon = KIND[it.kind] and (BP.InlineIcon(KIND[it.kind], 12, "textDim") .. " ") or ""
-			local s = icon(it.id, 16) .. " " .. colored("text", itemName(it.id)) .. colored("textMuted", "  " .. it.slot) .. "\n" .. kindIcon .. colored("textMuted", table.concat(bits, "  ·  "))
-			if it.failed then s = s .. colored("warning", "  ·  Polestar has no guide (" .. tostring(it.failed) .. ")") end
-			line(s)
+			local r = guideRow(page)
+			rowItem(r, it.id, false)
+			r.name:SetText(itemName(it.id)); r.name:SetTextColor(itemColor(it.id))
+			r.sub:SetText(table.concat(bits, "  ·  ") .. (it.failed and ("  ·  Polestar has no guide (" .. tostring(it.failed) .. ")") or ""))
+			r.right:SetText(BP.EffortText(it.seconds)); r.right:SetTextColor(BP.Color("textDim"))
+			r.tip = function(tt) tt:SetItemByID(it.id) end
+			place(r)
 		end
 	end
 
@@ -1708,6 +1853,118 @@ local function subtitle()
 	return base
 end
 
+-- More options as short words: "any time · any gold · wishes".
+local function optionBits(s)
+	local bits = {}
+	bits[#bits + 1] = s.session and (s.session .. " h") or "any time"
+	bits[#bits + 1] = (s.goldBudget == 0 and "no gold") or (s.goldBudget and (s.goldBudget .. "g")) or "any gold"
+	if s.useWishLists then bits[#bits + 1] = "wishes" end
+	if s.hideHave then bits[#bits + 1] = "upgrades only" end
+	if s.preferIlvl then bits[#bits + 1] = "higher ilvl" end
+	if (s.minUpgrade or 0) > 0 then bits[#bits + 1] = "+" .. s.minUpgrade .. "% or more" end
+	if s.order == "fastest" then bits[#bits + 1] = "fastest first" elseif s.order == "impact" then bits[#bits + 1] = "biggest first" end
+	return bits
+end
+
+-- The folded settings: what the plan on screen was made with ("Level 60 ·
+-- Holy · High effort"), then where time goes and the options, and a note
+-- when the settings have changed since.
+function BP.SettingsSummary(p)
+	local s = BP.Settings()
+	local spec
+	if p.specMode == "sets" then spec = "Two sets"
+	elseif p.lines and p.lines[1] then
+		local names = {}
+		for _, l in ipairs(p.lines) do names[#names + 1] = l.label end
+		spec = table.concat(names, " + ") .. (#p.lines > 1 and " (hybrid)" or "")
+	end
+	local title = "Level " .. tostring(p.target or BP.TargetLevel())
+		.. (spec and ("  ·  " .. spec) or "") .. "  ·  " .. (BP.PlanEffortText and BP.PlanEffortText(p) or BP.EFFORT_LABEL[p.effort or s.effort] or "")
+	local where = {}
+	for _, c in ipairs(BP.CONTENT) do if s.content[c.key] then where[#where + 1] = c.label end end
+	local line = (#where > 0 and table.concat(where, ", ") or "nothing chosen") .. "  ·  " .. table.concat(optionBits(s), " · ")
+	local changed = (p.target and p.target ~= BP.TargetLevel()) or (p.effort and p.effort ~= s.effort)
+		or (p.specMode and BP.EffectiveSpecMode and p.specMode ~= BP.EffectiveSpecMode())
+	if changed then title = title .. "   " .. colored("accent", "settings changed: Optimize to use them") end
+	return title, line
+end
+
+-- The settings as groups, a caption over a row of pills, laid left to right
+-- and wrapped at the card's width: side by side in a wide window, stacked in
+-- a narrow one. Then More options and the buttons along the foot. Folded
+-- (a plan to show), the card is the two-line summary instead.
+local GROUP_GAP, ROW_GAP, CAP_H, PILL_H = 36, 14, 16, 24
+function layoutCard()
+	local card, body, s = controls.card, controls.body, BP.Settings()
+	local folded = not body:IsShown()
+	if folded then
+		card:SetHeight(56)
+		controls.go:ClearAllPoints()
+		controls.go:SetPoint("RIGHT", card, "TOPRIGHT", -14, -28)
+		return
+	end
+	local cw = card:GetWidth()
+	if not cw or cw < 100 then cw = ((frame and frame:GetWidth()) or W) - 2 * PAD end
+	local function row(list, first, gap)
+		local out = {}
+		for i, w in ipairs(list) do if w:IsShown() then out[#out + 1] = { w, #out == 0 and 0 or (i == 1 and first or gap) } end end
+		return out
+	end
+	local function keyed(t, keys) local out = {} for _, k in ipairs(keys) do out[#out + 1] = t[k] end return out end
+	local targets = { controls.minus, controls.level, controls.levelPlus }
+	for _, t in ipairs(BP.TARGETS) do targets[#targets + 1] = controls.targets[t.key] end
+	local tItems = {}
+	for i, w in ipairs(targets) do
+		if w:IsShown() then tItems[#tItems + 1] = { w, i == 1 and 0 or i <= 3 and 4 or i == 4 and 12 or 6 } end
+	end
+	local spec = { controls.specMenu }
+	if not (controls.specMenu and controls.specMenu:IsShown()) then
+		spec = {}
+		for _, b in ipairs(controls.specPills) do spec[#spec + 1] = b end
+		spec[#spec + 1] = controls.specHybrid; spec[#spec + 1] = controls.specSets
+	end
+	local caps = controls.caps
+	local groups = {
+		{ caps.target, tItems },
+		{ caps.spec, row(spec, 0, 6) },
+		{ caps.effort, row(keyed(controls.effort, BP.EFFORTS), 0, 6), controls.effortHint },
+		{ caps.content, row((function() local o = {} for _, c in ipairs(BP.CONTENT) do o[#o + 1] = controls.content[c.key] end return o end)(), 0, 6) },
+	}
+	if s.showMore then
+		groups[#groups + 1] = { caps.session, row(keyed(controls.session, { 0, 1, 2, 4 }), 0, 6) }
+		groups[#groups + 1] = { caps.gold, row(keyed(controls.gold, { 0, 100, 300, -1 }), 0, 6) }
+		groups[#groups + 1] = { caps.order, row(keyed(controls.order, { "value", "fastest", "impact" }), 0, 6) }
+		groups[#groups + 1] = { caps.minUp, row(keyed(controls.minUp, { 0, 5, 10, 20 }), 0, 6) }
+		groups[#groups + 1] = { caps.prefs, row({ controls.wish, controls.hide, controls.ilvl }, 0, 6) }
+	end
+	local LEFT, x, y = 16, 16, 14
+	for _, g in ipairs(groups) do
+		local cap, items, extra = g[1], g[2], g[3]
+		local iw = 0
+		for _, it in ipairs(items) do iw = iw + it[2] + it[1]:GetWidth() end
+		local capW = cap:GetStringWidth() + (extra and (extra:GetStringWidth() + 8) or 0)
+		local gw = math.max(capW, iw)
+		if x > LEFT and x + gw > cw - LEFT then x = LEFT; y = y + CAP_H + PILL_H + ROW_GAP + 6 end
+		cap:ClearAllPoints()
+		cap:SetPoint("TOPLEFT", body, "TOPLEFT", x, -y)
+		local ix = x
+		for _, it in ipairs(items) do
+			ix = ix + it[2]
+			it[1]:ClearAllPoints()
+			it[1]:SetPoint("LEFT", body, "TOPLEFT", ix, -(y + CAP_H + 6 + PILL_H / 2))
+			ix = ix + it[1]:GetWidth()
+		end
+		x = x + gw + GROUP_GAP
+	end
+	-- The foot: More options and its summary, the buttons at the right.
+	local foot = y + CAP_H + 6 + PILL_H + 22
+	controls.more:ClearAllPoints()
+	controls.more:SetPoint("LEFT", body, "TOPLEFT", LEFT - 2, -foot)
+	controls.go:ClearAllPoints()
+	controls.go:SetPoint("RIGHT", card, "TOPRIGHT", -14, -foot)
+	card:SetHeight(foot + 26)
+end
+
 local function syncControls()
 	local s = BP.Settings()
 	-- The tracker's zone list follows Upgrade at least and the spec at once.
@@ -1732,7 +1989,7 @@ local function syncControls()
 	end
 	for _, e in ipairs(BP.EFFORTS) do controls.effort[e]:SetOn(s.effort == e) end
 	local hours = BP.EFFORT_HOURS[s.effort]
-	controls.effortHint:SetText(hours == math.huge and "anything, however long" or ("up to ~" .. hours .. " h per item"))
+	controls.effortHint:SetText(hours == math.huge and "·  anything, however long" or ("·  up to ~" .. hours .. " h per item"))
 	for _, c in ipairs(BP.CONTENT) do controls.content[c.key]:SetOn(s.content[c.key]) end
 	controls.wish:SetOn(s.useWishLists)
 	controls.hide:SetOn(s.hideHave)
@@ -1742,24 +1999,25 @@ local function syncControls()
 	-- More options: shown or folded, with what is set while folded.
 	local open = s.showMore and true or false
 	for _, w in ipairs(controls.advanced) do w:SetShown(open) end
-	controls.card:SetHeight(open and 348 or 196)
+	-- With a plan to show, the settings fold to two lines until Edit.
+	local folded = plan ~= nil and not s.planOpen
+	controls.body:SetShown(not folded)
+	controls.fold:SetShown(plan ~= nil)
+	controls.fold.label:SetText(folded and "Edit" or "Done")
+	controls.moreSummary:ClearAllPoints()
+	controls.moreSummary:SetPoint("LEFT", controls.more, "RIGHT", 12, 0)
+	controls.moreSummary:SetPoint("RIGHT", plan ~= nil and controls.fold or controls.saved, "LEFT", -12, 0)
+	controls.foldTitle:SetShown(folded); controls.foldLine:SetShown(folded)
+	if folded then
+		local title, line = BP.SettingsSummary(plan)
+		controls.foldTitle:SetText(title)
+		controls.foldLine:SetText(line)
+	end
 	for k, b in pairs(controls.order) do b:SetOn((s.order or "value") == k) end
 	for k, b in pairs(controls.minUp) do b:SetOn((s.minUpgrade or 0) == k) end
 	controls.more.label:SetText(open and "Fewer options" or "More options")
 	controls.more:SetWidth(controls.more.label:GetStringWidth() + 6)
-	if open then
-		controls.moreSummary:SetText("")
-	else
-		local bits = {}
-		bits[#bits + 1] = s.session and (s.session .. " h") or "any time"
-		bits[#bits + 1] = (s.goldBudget == 0 and "no gold") or (s.goldBudget and (s.goldBudget .. "g")) or "any gold"
-		if s.useWishLists then bits[#bits + 1] = "wishes" end
-		if s.hideHave then bits[#bits + 1] = "upgrades" end
-		if s.preferIlvl then bits[#bits + 1] = "ilvl" end
-		if (s.minUpgrade or 0) > 0 then bits[#bits + 1] = "+" .. s.minUpgrade .. "% or more" end
-		if s.order == "fastest" then bits[#bits + 1] = "fastest first" elseif s.order == "impact" then bits[#bits + 1] = "biggest first" end
-		controls.moreSummary:SetText(table.concat(bits, " · "))
-	end
+	controls.moreSummary:SetText(open and "" or table.concat(optionBits(s), " · "))
 	-- The spec pills: your FLBiS spec lines (exact), then your class's other
 	-- specs (by FLBiS's weights alone), Hybrid (one set good for every FLBiS
 	-- line) and Two sets (a set for your main spec and one for another).
@@ -1819,10 +2077,10 @@ local function syncControls()
 	for i = 1, #specs do need = need + controls.specPills[i]:GetWidth() + 6 end
 	if controls.specHybrid:IsShown() then need = need + controls.specHybrid:GetWidth() + 6 end
 	if controls.specSets:IsShown() then need = need + controls.specSets:GetWidth() + 6 end
-	local cr, ar = card:GetRight(), controls.specAnchor:GetRight()
-	local fits = not (cr and ar) or (ar + 10 + need <= cr - 12)
+	local cw = card:GetWidth() or 0
+	local fits = cw < 100 or need <= cw - 28
 	if not controls.specMenu then
-		controls.specMenu = pill(card, "", function(self)
+		controls.specMenu = pill(controls.body, "", function(self)
 			local items = {}
 			for _, sp in ipairs(BP.AllSpecs()) do
 				items[#items + 1] = { text = (sp.spec or sp.label) .. (sp.weightsOnly and "  (weights only)" or ""), func = function() s.specMode = sp.key; syncControls() end }
@@ -1850,6 +2108,7 @@ local function syncControls()
 		controls.specMenu:SetOn(true)
 		controls.specMenu:Show()
 	end
+	layoutCard()
 	frame.subtitle:SetText(subtitle())
 	local n = 0
 	for _ in pairs(s.skips) do n = n + 1 end
@@ -1859,7 +2118,7 @@ end
 -- Low, Medium and High side by side above the plan (BP.TierTotals): what
 -- each would take, every slot at that effort, and Custom while slots are set
 -- by hand. Clicking an effort sets every slot to it. Returns the list's next y.
-local COMPARE_H = 68 -- (three lines of text with room below at the game's font size)
+local COMPARE_H = 52 -- (two lines of text with room below at the game's font size)
 local COMPARE_SLOT_W = 80
 ---------------------------------------------------------------------------
 -- Reputation to earn: one line per faction, above the picks it unlocks
@@ -2236,22 +2495,34 @@ function BP.UI_RepLines() return repLines end
 
 local function repStrip(list, y)
 	local reps = BP.RepSummary(plan)
-	if controls.repHead then controls.repHead:Hide() end
+	if controls.repHead then controls.repHead:Hide(); controls.repGlyph:Hide(); controls.repRule:Hide() end
 	for _, l in ipairs(repLines) do l:Hide() end
 	if #reps == 0 then return y end
 	if not controls.repHead then
-		controls.repHead = text(list, "caption", "textMuted")
+		-- A section head as the Dungeons tab's: a glyph, the title, a hairline.
+		controls.repHead = text(list, "label", "text")
+		controls.repGlyph = list:CreateTexture(nil, "ARTWORK")
+		controls.repGlyph:SetSize(14, 14)
+		controls.repGlyph:SetTexture(MEDIA .. "icon-rep")
+		controls.repGlyph:SetVertexColor(BP.Color("textDim"))
+		controls.repRule = tex(list, "ARTWORK", "text", 0.08)
+		controls.repRule:SetHeight(1)
 	end
 	controls.repHead:ClearAllPoints()
-	controls.repHead:SetPoint("TOPLEFT", 10, -(y + 8))
+	controls.repGlyph:ClearAllPoints()
+	controls.repGlyph:SetPoint("TOPLEFT", 10, -(y + 8))
+	controls.repHead:SetPoint("LEFT", controls.repGlyph, "RIGHT", 8, 0)
+	controls.repRule:ClearAllPoints()
+	controls.repRule:SetPoint("TOPLEFT", 10, -(y + 26)); controls.repRule:SetPoint("RIGHT", list, "RIGHT", -10, 0)
+	controls.repGlyph:Show(); controls.repRule:Show()
 	local has = {}
 	for _, f in ipairs(reps) do has[f.pvp and "PVP RANK" or f.prof and "SKILL" or "REPUTATION"] = true end
 	local kinds = {}
 	for _, k in ipairs({ "REPUTATION", "PVP RANK", "SKILL" }) do if has[k] then kinds[#kinds + 1] = k end end
 	local title = #kinds > 1 and (table.concat(kinds, ", ", 1, #kinds - 1) .. " AND " .. kinds[#kinds]) or kinds[1]
-	controls.repHead:SetText("GRIND FIRST: " .. title .. "  ·  " .. colored("textMuted", "earned once, shared by every pick it unlocks"))
+	controls.repHead:SetText("Grind first: " .. title:lower() .. "  " .. colored("textMuted", "earned once, shared by every pick it unlocks"))
 	controls.repHead:Show()
-	y = y + 26
+	y = y + 32
 	local STAND = BP.RepGates and BP.RepGates.STANDING_NAME or {}
 	for i, f in ipairs(reps) do
 		local l = repLines[i]
@@ -2421,10 +2692,11 @@ local function compareStrip(list, y)
 		b:SetSize(w, COMPARE_H - 8)
 		b.title:SetText(b.key == "custom" and "Custom" or BP.EFFORT_LABEL[b.key])
 		b.title:SetTextColor(BP.Color(on and "accent" or "text"))
-		b.line1:SetText(string.format("%d picks  ·  %s", t.count, BP.EffortText(t.seconds)))
-		local bits = { t.avgPct and string.format("avg +%d%%", math.floor(t.avgPct + 0.5)) or string.format("+%.0f gain", t.value) }
+		local bits = { string.format("%d picks", t.count), BP.EffortText(t.seconds),
+			t.avgPct and string.format("avg +%d%%", math.floor(t.avgPct + 0.5)) or string.format("+%.0f gain", t.value) }
 		if t.gold > 0 then bits[#bits + 1] = BP.Money(t.gold) end
-		b.line2:SetText(table.concat(bits, "  ·  "))
+		b.line1:SetText(table.concat(bits, "  ·  "))
+		b.line2:SetText("")
 		local r, g, bb = BP.Color(on and "accent" or "panelAlt")
 		b.bg:SetColorTexture(r, g, bb, on and 0.16 or 1)
 		BP.Border(b, r, g, bb, on and 0.7 or 0.12)
@@ -2446,7 +2718,7 @@ local function compareStrip(list, y)
 		c.toggle:SetScript("OnLeave", function(self) self.label:SetTextColor(BP.Color("accent")) end)
 	end
 	c.toggle.label:SetText(inlineIcon(grid and "chevron-left" or "chevron-right", 9, "accent") .. "  "
-		.. (grid and "Back to the plan" or "Compare every slot at each effort  ·  click one to use it"))
+		.. (grid and "Back to the plan" or "Every slot at each effort"))
 	c.toggle:ClearAllPoints()
 	c.toggle:SetPoint("TOPLEFT", 0, -y); c.toggle:SetPoint("TOPRIGHT", 0, -y)
 	c.toggle:Show()
@@ -2568,6 +2840,7 @@ function Refresh()
 	local list = pages.plan.scroll.child
 	for _, r in ipairs(rows) do r:Hide() end
 	if not plan then
+		controls.listHead:Hide()
 		if controls.compare then controls.compare:Hide(); if controls.compare.toggle then controls.compare.toggle:Hide() end end
 		for _, r in ipairs(compareRows) do r:Hide() end
 		pages.plan.empty:Show()
@@ -2591,7 +2864,7 @@ function Refresh()
 	y = compareStrip(list, y)
 	-- Every slot at each effort, instead of the plan's rows.
 	local grid = s.compareView and controls.compare and controls.compare:IsShown()
-	for _, h in ipairs(controls.headCaps or {}) do h:SetShown(not grid) end
+	controls.listHead:Hide()
 	if grid then
 		if setsBar then setsBar:Hide() end
 		if controls.gearWarn then controls.gearWarn:Hide() end
@@ -2607,6 +2880,10 @@ function Refresh()
 	y = setsLine(list, y)
 	y = wrongGearLine(list, y)
 	y = repStrip(list, y)
+	controls.listHead:ClearAllPoints()
+	controls.listHead:SetPoint("TOPLEFT", 0, -y); controls.listHead:SetPoint("TOPRIGHT", 0, -y)
+	controls.listHead:Show()
+	y = y + 26
 	-- Picks left out (under Upgrade at least, or outdone by gear you equipped)
 	-- fold into one line at the foot of the list.
 	local leftOut = 0
@@ -2683,6 +2960,9 @@ function BP.RunOptimize()
 	-- Asked while one runs (a quick swap back): run again once it ends, with the newest settings.
 	if BP.IsOptimizing() then rerun = true return end
 	controls.go:SetBusy(true, "Optimizing…")
+	-- The settings fold away again: the picks are what comes next.
+	BP.Settings().planOpen = nil
+	if plan then syncControls() end
 	controls.bar:Show()
 	controls.barFill:SetWidth(1)
 	local st = BP.Settings()
@@ -2946,6 +3226,7 @@ local function build()
 	frame:SetScript("OnSizeChanged", function()
 		if pages.guide and pages.guide:IsShown() then renderGuide(pages.guide) end
 		if pages.plan and pages.plan.scroll then pages.plan.scroll:UpdateThumb() end
+		if controls.body and controls.body:IsShown() then layoutCard() end
 	end)
 	frame:SetFrameStrata("HIGH")
 	frame:SetToplevel(true)
@@ -2956,7 +3237,11 @@ local function build()
 	if pos.point then frame:SetPoint(pos.point, UIParent, pos.rel or pos.point, pos.x or 0, pos.y or 0) else frame:SetPoint("CENTER") end
 	tinsert(UISpecialFrames, "BiSPathFrame")
 
-	local bg = tex(frame, "BACKGROUND", "bg")
+	-- Solid: the theme's ground is see-through, and the world and the quest
+	-- tracker behind showed through the rows.
+	local bg = frame:CreateTexture(nil, "BACKGROUND")
+	local br, bgc, bb = BP.Color("bg")
+	bg:SetColorTexture(br, bgc, bb, 0.98)
 	bg:SetAllPoints()
 	BP.Border(frame, 1, 1, 1, 0.12)
 
@@ -3079,25 +3364,31 @@ local function build()
 	local cbg = tex(card, "BACKGROUND", "panel")
 	cbg:SetAllPoints()
 	BP.Border(card, 1, 1, 1, 0.08)
+	-- The settings themselves: folded away to one summary line once there is a
+	-- plan (controls.fold), so the picks get the room.
+	local body = CreateFrame("Frame", nil, card)
+	body:SetAllPoints()
+	controls.body = body
 
 	local s = BP.Settings()
 	local LABEL_X, CTRL_X = 14, 130
 
-	local c1 = caption(card, "Target level")
+	local c1 = caption(body, "Target level")
 	c1:SetPoint("TOPLEFT", LABEL_X, -18)
-	local minus = pill(card, "-", function() BP.SetTargetLevel(BP.TargetLevel() - 1); syncControls() end, 26)
+	local minus = pill(body, "-", function() BP.SetTargetLevel(BP.TargetLevel() - 1); syncControls() end, 26)
 	minus:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -22)
-	controls.level = text(card, "title", "text", "CENTER")
+	controls.level = text(body, "title", "text", "CENTER")
 	controls.level:SetWidth(36)
 	controls.level:SetPoint("LEFT", minus, "RIGHT", 4, 0)
-	local plus = pill(card, "+", function() BP.SetTargetLevel(BP.TargetLevel() + 1); syncControls() end, 26)
+	local plus = pill(body, "+", function() BP.SetTargetLevel(BP.TargetLevel() + 1); syncControls() end, 26)
 	plus:SetPoint("LEFT", controls.level, "RIGHT", 4, 0)
 	-- The presets: My level, +5 levels, Pre-raid 60, Raid BiS 60.
 	controls.levelPlus = plus
+	controls.minus = minus
 	controls.targets = {}
 	local prevT = plus
 	for _, t in ipairs(BP.TARGETS) do
-		local b = pill(card, t.label, function(self)
+		local b = pill(body, t.label, function(self)
 			if self.inactive then return end
 			BP.SetTarget(t.key); syncControls()
 		end)
@@ -3117,15 +3408,15 @@ local function build()
 		prevT = b
 	end
 	-- Spec: its own row. One pill per spec, then Hybrid and Two sets: built in syncControls.
-	local c6 = caption(card, "Spec")
+	local c6 = caption(body, "Spec")
 	c6:SetPoint("TOPLEFT", LABEL_X, -56)
-	local specAnchor = CreateFrame("Frame", nil, card)
+	local specAnchor = CreateFrame("Frame", nil, body)
 	specAnchor:SetSize(1, 1)
 	specAnchor:SetPoint("LEFT", card, "TOPLEFT", CTRL_X - 11, -60)
 	controls.specAnchor = specAnchor
 	controls.card = card
 	controls.specPills = {}
-	controls.specHybrid = pill(card, "Hybrid", function() s.specMode = "both"; syncControls() end, 60)
+	controls.specHybrid = pill(body, "Hybrid", function() s.specMode = "both"; syncControls() end, 60)
 	controls.specHybrid:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
 		GameTooltip:AddLine("Hybrid: one set")
@@ -3133,7 +3424,7 @@ local function build()
 		GameTooltip:Show()
 	end)
 	controls.specHybrid:SetScript("OnLeave", function() GameTooltip:Hide() end)
-	controls.specSets = pill(card, "Two sets", function()
+	controls.specSets = pill(body, "Two sets", function()
 		s.specMode = "sets"
 		s.setB = s.setB or BP.DefaultSetB()
 		syncControls()
@@ -3147,12 +3438,12 @@ local function build()
 	end)
 	controls.specSets:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
-	local c2 = caption(card, "Effort")
+	local c2 = caption(body, "Effort")
 	c2:SetPoint("TOPLEFT", LABEL_X, -94)
 	controls.effort = {}
 	local prev
 	for _, e in ipairs(BP.EFFORTS) do
-		local b = pill(card, BP.EFFORT_LABEL[e], function() BP.ApplyEffort(e); syncControls() end, 74)
+		local b = pill(body, BP.EFFORT_LABEL[e], function() BP.ApplyEffort(e); syncControls() end, 74)
 		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -98) end
 		b.tooltip = function(tt)
 			local preset = BP.EFFORT_PRESETS[e] or {}
@@ -3166,15 +3457,16 @@ local function build()
 		controls.effort[e] = b
 		prev = b
 	end
-	controls.effortHint = text(card, "small", "textMuted")
-	controls.effortHint:SetPoint("LEFT", prev, "RIGHT", 12, 0)
+	-- What the effort means, beside its caption.
+	controls.effortHint = text(body, "caption", "textMuted")
+	controls.effortHint:SetPoint("LEFT", c2, "RIGHT", 8, 0)
 
-	local c3 = caption(card, "Spend time in")
+	local c3 = caption(body, "Spend time in")
 	c3:SetPoint("TOPLEFT", LABEL_X, -132)
 	controls.content = {}
 	prev = nil
 	for _, c in ipairs(BP.CONTENT) do
-		local b = pill(card, c.label, function() s.content[c.key] = not s.content[c.key]; syncControls() end)
+		local b = pill(body, c.label, function() s.content[c.key] = not s.content[c.key]; syncControls() end)
 		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -136) end
 		controls.content[c.key] = b
 		prev = b
@@ -3199,17 +3491,17 @@ local function build()
 	end
 
 	-- More options: a toggle, and a line saying what is set while they are folded.
-	controls.more = CreateFrame("Button", nil, card)
+	controls.more = CreateFrame("Button", nil, body)
 	controls.more:SetHeight(22)
 	controls.more:SetPoint("LEFT", card, "TOPLEFT", LABEL_X - 2, -174)
 	controls.more.label = text(controls.more, "label", "accent")
 	controls.more.label:SetPoint("LEFT", 2, 0)
 	controls.more:SetScript("OnClick", function() s.showMore = not s.showMore; syncControls() end)
-	controls.moreSummary = text(card, "small", "textMuted")
+	controls.moreSummary = text(body, "small", "textMuted")
 	controls.moreSummary:SetPoint("LEFT", controls.more, "RIGHT", 12, 0)
 	controls.advanced = {}
 
-	local c9 = caption(card, "Order")
+	local c9 = caption(body, "Order")
 	c9:SetPoint("TOPLEFT", LABEL_X, -246)
 	controls.advanced[#controls.advanced + 1] = c9
 	controls.order = {}
@@ -3217,7 +3509,7 @@ local function build()
 	for _, o in ipairs({ { "value", "Best value", "Most gain per hour: the default. A big upgrade can come first even if it takes a while." },
 		{ "fastest", "Fastest", "The quickest picks first, counting the trip from where you are: upgrades early and often." },
 		{ "impact", "Biggest gain", "The largest upgrades first, however long they take." } }) do
-		local b = pill(card, o[2], function() s.order = o[1]; syncControls() end)
+		local b = pill(body, o[2], function() s.order = o[1]; syncControls() end)
 		if prevO then b:SetPoint("LEFT", prevO, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -250) end
 		b.tooltip = function(tt) tt:AddLine("Order: " .. o[2]); tt:AddLine(o[3], 0.7, 0.7, 0.7, true) end
 		controls.order[o[1]] = b
@@ -3225,13 +3517,13 @@ local function build()
 		prevO = b
 	end
 
-	local c10 = caption(card, "Upgrade at least")
+	local c10 = caption(body, "Upgrade at least")
 	c10:SetPoint("TOPLEFT", LABEL_X, -284)
 	controls.advanced[#controls.advanced + 1] = c10
 	controls.minUp = {}
 	local prevM
 	for _, pctv in ipairs({ 0, 5, 10, 20 }) do
-		local b = pill(card, pctv == 0 and "Any" or ("+" .. pctv .. "%"), function() s.minUpgrade = pctv; syncControls() end, pctv == 0 and 44 or 52)
+		local b = pill(body, pctv == 0 and "Any" or ("+" .. pctv .. "%"), function() s.minUpgrade = pctv; syncControls() end, pctv == 0 and 44 or 52)
 		if prevM then b:SetPoint("LEFT", prevM, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -288) end
 		b.tooltip = function(tt)
 			tt:AddLine(pctv == 0 and "Any upgrade" or ("Upgrades of " .. pctv .. "% or more"))
@@ -3242,34 +3534,34 @@ local function build()
 		prevM = b
 	end
 
-	local c4 = caption(card, "Preferences")
+	local c4 = caption(body, "Preferences")
 	c4:SetPoint("TOPLEFT", LABEL_X, -322)
-	controls.wish = pill(card, "Use FLBiS wish lists", function() s.useWishLists = not s.useWishLists; syncControls() end)
+	controls.wish = pill(body, "Use FLBiS wish lists", function() s.useWishLists = not s.useWishLists; syncControls() end)
 	controls.wish:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -326)
-	controls.hide = pill(card, "Only show upgrades", function() s.hideHave = not s.hideHave; syncControls(); Refresh() end)
+	controls.hide = pill(body, "Only show upgrades", function() s.hideHave = not s.hideHave; syncControls(); Refresh() end)
 	controls.hide:SetPoint("LEFT", controls.wish, "RIGHT", 6, 0)
 	for _, w in ipairs({ c4, controls.wish, controls.hide }) do controls.advanced[#controls.advanced + 1] = w end
 
-	local c5 = caption(card, "Time tonight")
+	local c5 = caption(body, "Time tonight")
 	c5:SetPoint("TOPLEFT", LABEL_X, -208)
 	controls.advanced[#controls.advanced + 1] = c5
 	controls.session = {}
 	prev = nil
 	for _, h in ipairs({ 0, 1, 2, 4 }) do
-		local b = pill(card, h == 0 and "Any" or (h .. " h"), function() s.session = (h > 0) and h or nil; syncControls() end, h == 0 and 44 or 40)
+		local b = pill(body, h == 0 and "Any" or (h .. " h"), function() s.session = (h > 0) and h or nil; syncControls() end, h == 0 and 44 or 40)
 		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -212) end
 		controls.session[h] = b
 		controls.advanced[#controls.advanced + 1] = b
 		prev = b
 	end
-	local c7 = caption(card, "Gold")
+	local c7 = caption(body, "Gold")
 	c7:SetPoint("LEFT", prev, "RIGHT", 22, 0)
 	controls.advanced[#controls.advanced + 1] = c7
 	controls.gold = {}
 	prev = nil -- the first gold pill sits after the caption
 	for _, g in ipairs({ 0, 100, 300, -1 }) do
 		local label = (g == 0 and "None") or (g < 0 and "Any") or (g .. "g")
-		local b = pill(card, label, function() s.goldBudget = (g >= 0) and g or nil; syncControls() end, 50)
+		local b = pill(body, label, function() s.goldBudget = (g >= 0) and g or nil; syncControls() end, 50)
 		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", c7, "RIGHT", 10, 0) end
 		controls.advanced[#controls.advanced + 1] = b
 		b.tooltip = function(tt)
@@ -3282,9 +3574,10 @@ local function build()
 		prev = b
 	end
 
-	controls.ilvl = pill(card, "Prefer higher item level", function() s.preferIlvl = not s.preferIlvl; syncControls() end)
+	controls.ilvl = pill(body, "Prefer higher item level", function() s.preferIlvl = not s.preferIlvl; syncControls() end)
 	controls.ilvl:SetPoint("LEFT", controls.hide, "RIGHT", 6, 0)
 	controls.advanced[#controls.advanced + 1] = controls.ilvl
+	controls.caps = { target = c1, spec = c6, effort = c2, content = c3, order = c9, minUp = c10, prefs = c4, session = c5, gold = c7 }
 	controls.ilvl.tooltip = function(tt)
 		tt:AddLine("Prefer higher item level")
 		tt:AddLine("Picks go by Forever Leveling BiS's score for your spec. With this on, when two items are within 2% of each other, the one with the higher item level wins (a little more armour, longer useful).", 0.7, 0.7, 0.7, true)
@@ -3316,8 +3609,28 @@ local function build()
 		tt:AddLine("Saved plans")
 		tt:AddLine("Keep this plan under a name, with its pins, and show it again later with no Optimize: good for raid gear, which doesn't change as you level.", 0.7, 0.7, 0.7, true)
 	end
-	-- The summary stops before the buttons (it is cut short with "..." if need be).
-	controls.moreSummary:SetPoint("RIGHT", controls.saved, "LEFT", -12, 0)
+	-- Fold the settings away (Edit) or back (Done): there only with a plan to show.
+	controls.fold = pill(card, "Edit", function()
+		s.planOpen = not s.planOpen or nil
+		syncControls()
+	end, 72)
+	controls.fold:SetHeight(28)
+	controls.fold:SetPoint("RIGHT", controls.saved, "LEFT", -8, 0)
+	controls.fold.tooltip = function(tt)
+		tt:AddLine(s.planOpen and "Fold the settings" or "Change the settings")
+		tt:AddLine("Target level, spec, effort and where you like to spend your time. Optimize folds them again.", 0.7, 0.7, 0.7, true)
+	end
+	-- Folded: what the plan was made with, on two lines.
+	controls.foldTitle = text(card, "label", "text")
+	controls.foldTitle:SetPoint("TOPLEFT", 16, -11)
+	controls.foldTitle:SetPoint("RIGHT", controls.fold, "LEFT", -16, 0)
+	controls.foldTitle:SetWordWrap(false)
+	controls.foldLine = text(card, "small", "textMuted")
+	controls.foldLine:SetPoint("TOPLEFT", controls.foldTitle, "BOTTOMLEFT", 0, -5)
+	controls.foldLine:SetPoint("RIGHT", controls.fold, "LEFT", -16, 0)
+	controls.foldLine:SetWordWrap(false)
+	-- The summary stops before the buttons (it is cut short with "..." if need be;
+	-- syncControls anchors it).
 	controls.moreSummary:SetWordWrap(false)
 	controls.clear.tooltip = function(tt)
 		tt:AddLine("Clear plan")
@@ -3342,23 +3655,23 @@ local function build()
 	rs:SetAllPoints(controls.resetSkips)
 	rs:SetScript("OnClick", function() wipe(s.skips); BP.RunOptimize() end)
 
-	-- Results list.
-	local listHead = CreateFrame("Frame", nil, p)
-	listHead:SetPoint("TOPLEFT", card, "BOTTOMLEFT", 0, -28)
-	listHead:SetPoint("TOPRIGHT", card, "BOTTOMRIGHT", 0, -28)
-	listHead:SetHeight(20)
-	local h1 = caption(listHead, "Slot"); h1:SetPoint("LEFT", 10, 0)
-	local h2 = caption(listHead, "Pick"); h2:SetPoint("LEFT", 116, 0)
-	local h3 = caption(listHead, "Gain"); h3:SetPoint("RIGHT", -10, 0)
-	local h4 = caption(listHead, "Effort"); h4:SetPoint("CENTER", listHead, "RIGHT", -126, 0)
-	local h5 = caption(listHead, "Of best"); h5:SetPoint("CENTER", listHead, "RIGHT", -219, 0)
-	controls.headCaps = { h2, h3, h4, h5 }
+	-- Results list: the column heads ride in the list, right above the rows
+	-- (Refresh places them under the effort cards and the grind first).
+	p.scroll = scrollArea(p)
+	p.scroll:SetPoint("TOPLEFT", card, "BOTTOMLEFT", 0, -26)
+	p.scroll:SetPoint("BOTTOMRIGHT", -PAD, 58)
+	local listHead = CreateFrame("Frame", nil, p.scroll.child)
+	listHead:SetHeight(22)
+	controls.listHead = listHead
+	-- Column headings as the Dungeons tab writes them: Label, sentence case.
+	local function colHead(s2) local fs = text(listHead, "label", "textMuted"); fs:SetText(s2); return fs end
+	local h1 = colHead("Slot"); h1:SetPoint("LEFT", 10, 0)
+	local h2 = colHead("Pick"); h2:SetPoint("LEFT", 116, 0)
+	local h3 = colHead("Gain"); h3:SetPoint("RIGHT", -10, 0)
+	local h4 = colHead("Effort"); h4:SetPoint("CENTER", listHead, "RIGHT", -126, 0)
+	local h5 = colHead("Of best"); h5:SetPoint("CENTER", listHead, "RIGHT", -219, 0)
 	local lhair = tex(listHead, "ARTWORK", "text", 0.08)
 	lhair:SetPoint("BOTTOMLEFT"); lhair:SetPoint("BOTTOMRIGHT"); lhair:SetHeight(1)
-
-	p.scroll = scrollArea(p)
-	p.scroll:SetPoint("TOPLEFT", listHead, "BOTTOMLEFT", 0, -2)
-	p.scroll:SetPoint("BOTTOMRIGHT", -PAD, 58)
 	p.empty = text(p, "note", "textMuted", "CENTER")
 	p.empty:SetPoint("TOP", p.scroll, "TOP", 0, -40)
 	p.empty:SetPoint("LEFT", p.scroll, "LEFT", 40, 0)

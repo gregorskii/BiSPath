@@ -213,10 +213,12 @@ ForeverLevelingBiSDB = { chars = { Me = { wish = { { 1005 } }, blacklist = { ite
 local ENV = {}
 function ENV.load()
 	local ns = {}
-	for _, f in ipairs({ "Core.lua", "Pace.lua", "RepGates.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "Zone.lua", "Moments.lua", "Events.lua", "Journal.lua", "Sets.lua", "Alts.lua", "AuctionUpgrades.lua", "UI.lua", "Tracker.lua" }) do
+	for _, f in ipairs({ "Core.lua", "Pace.lua", "RepGates.lua", "Forever.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "Zone.lua", "Moments.lua", "Events.lua", "Journal.lua", "Sets.lua", "Alts.lua", "AuctionUpgrades.lua", "UI.lua", "Tracker.lua" }) do
 		local chunk = assert(loadfile(root .. "/" .. f))
 		chunk("BiSPath", ns)
 	end
+	-- The stand-in items have small ids: not Classic's leftovers here.
+	ns.BP.Forever.CLASSIC_MAX = 0
 	for _, f in ipairs(frames) do
 		local h = f._scripts.OnEvent
 		if h then h(f, "ADDON_LOADED", "BiSPath"); h(f, "PLAYER_LOGIN") end

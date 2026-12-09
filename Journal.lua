@@ -24,6 +24,7 @@ local DROP_H, COL_FIT, COL_CHANCE, CHEV_W = 42, 120, 90, 20 -- a drop's row; its
 local MAX_HITS = 200 -- search rows shown at most
 
 local function codex() return Polestar and Polestar.Codex end
+local function Sets_Have(id) return BP.Sets and BP.Sets.Have(id) end
 local function level() return UnitLevel("player") or 1 end
 
 -- A wash (hover, selected, divider): ink at the look's alpha.
@@ -80,7 +81,8 @@ function J.Instances(kind)
 	local out, lv = {}, level()
 	C.Each("instance", function(key)
 		local r = C.Instance(key)
-		if r and ((kind == "raid") == (r.kind == "raid")) then
+		-- (raids Forever doesn't have: Molten Core, Blackwing Lair, ... left out)
+		if r and ((kind == "raid") == (r.kind == "raid")) and not (BP.Forever and BP.Forever.InstanceGone(key)) then
 			-- The Codex's levels: the least to go in, then the range it's for
 			-- (as Polestar's Lookup shows it).
 			local L = r.levels
@@ -767,6 +769,282 @@ local function drawBoss(boss, label, y)
 	return y + 10, ups
 end
 
+-- The upgrade path of a Tier 0.5 set (Sets.Path): an intro, then a card a
+-- stage: the Dungeon Set 1 pieces it takes -> the Tier 0.5 pieces it gives,
+-- its status and Guide me, and a checklist (the side chain before it, each
+-- piece and material to bring with your count, the turn-in).
+local ICON, LINE_H, PAIR_H, CARD_X = 28, 18, 40, 40 -- a pair row; the card's text edge (after the timeline gutter)
+local DISC = 24
+
+-- One side of an "X turns into Y" row: the item's icon in its quality's
+-- frame, its name in that colour, a line under it.
+local function makeSide(parent, isFrom)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetHeight(ICON)
+	b.frame = CreateFrame("Frame", nil, b)
+	b.frame:SetSize(ICON, ICON); b.frame:SetPoint("LEFT", 0, 0)
+	b.icon = b.frame:CreateTexture(nil, "ARTWORK")
+	b.icon:SetPoint("TOPLEFT", 1, -1); b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+	b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	b.tick = b.frame:CreateTexture(nil, "OVERLAY")
+	b.tick:SetSize(14, 14); b.tick:SetPoint("BOTTOMRIGHT", 4, -4)
+	b.tick:SetTexture(K.MEDIA .. "check")
+	b.tick:SetVertexColor(BP.Color("success"))
+	b.name = K.text(b, "body", "text")
+	b.name:SetPoint("TOPLEFT", b.frame, "TOPRIGHT", 10, 1); b.name:SetPoint("RIGHT", b, "RIGHT", 0, 0)
+	b.name:SetWordWrap(false)
+	b.sub = K.text(b, "small", "textMuted")
+	b.sub:SetPoint("BOTTOMLEFT", b.frame, "BOTTOMRIGHT", 10, -1); b.sub:SetPoint("RIGHT", b, "RIGHT", 0, 0)
+	b.sub:SetWordWrap(false)
+	b.isFrom = isFrom
+	b:SetScript("OnEnter", function(self)
+		if not self.id then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetItemByID(self.id)
+		GameTooltip:AddLine(" ")
+		if self.isFrom then
+			GameTooltip:AddLine(self.have and "Yours: you hand it in at this stage (it's used up)." or "Handed in at this stage. Click: where it drops.", 0.7, 0.7, 0.7, true)
+		else
+			GameTooltip:AddLine("What this stage gives you.", 0.7, 0.7, 0.7, true)
+		end
+		GameTooltip:Show(); BP.Compare(GameTooltip)
+	end)
+	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	b:SetScript("OnClick", function(self)
+		if not (self.isFrom and self.id) then return end
+		-- Where it drops: the Dungeons tab's search for it.
+		state.kind, state.query, state.open = "dungeon", itemName(self.id), nil
+		if ui.search then ui.search:SetText(state.query) end
+		J.Render()
+	end)
+	return b
+end
+
+local function fillSide(b, id, sub, have)
+	b.id, b.have = id, have
+	b.icon:SetTexture(K.itemIcon(id))
+	local qr, qg, qb = K.itemColor(id)
+	BP.Border(b.frame, qr, qg, qb, 0.85)
+	b.name:SetText(itemName(id))
+	b.name:SetTextColor(legible(K.itemColor(id)))
+	b.sub:SetText(sub)
+	b.tick:SetShown(have and true or false)
+	b:Show()
+end
+
+local function makeStage(parent)
+	local c = CreateFrame("Frame", nil, parent)
+	-- The timeline: a disc with the stage's number, a line down to the next.
+	c.line = K.tex(c, "BACKGROUND", "text")
+	c.line:SetWidth(2); c.line:SetAlpha(0.12)
+	c.line:SetPoint("TOP", c, "TOPLEFT", DISC / 2 + 2, -(DISC + 4)); c.line:SetPoint("BOTTOM", c, "BOTTOMLEFT", DISC / 2 + 2, -8)
+	c.disc = c:CreateTexture(nil, "ARTWORK")
+	c.disc:SetSize(DISC, DISC); c.disc:SetPoint("TOPLEFT", 2, -2)
+	c.disc:SetTexture(K.MEDIA .. "disc-32")
+	c.num = K.text(c, "label", "text", "CENTER")
+	c.num:SetPoint("CENTER", c.disc, "CENTER", 0, 0)
+	c.numTick = c:CreateTexture(nil, "OVERLAY")
+	c.numTick:SetSize(14, 14); c.numTick:SetPoint("CENTER", c.disc, "CENTER")
+	c.numTick:SetTexture(K.MEDIA .. "check")
+	-- The card.
+	c.card = CreateFrame("Frame", nil, c)
+	c.card:SetPoint("TOPLEFT", CARD_X - 8, 0); c.card:SetPoint("BOTTOMRIGHT", 0, 0)
+	c.bg = K.tex(c.card, "BACKGROUND", "panelAlt")
+	c.bg:SetAllPoints()
+	c.edge = K.tex(c.card, "ARTWORK", "accent")
+	c.edge:SetWidth(2); c.edge:SetPoint("TOPLEFT"); c.edge:SetPoint("BOTTOMLEFT")
+	c.title = K.text(c.card, "label", "text")
+	c.title:SetPoint("TOPLEFT", 14, -9)
+	c.where = K.text(c.card, "small", "textMuted")
+	c.where:SetPoint("TOPLEFT", c.title, "BOTTOMLEFT", 0, -3)
+	c.status = CreateFrame("Frame", nil, c.card)
+	c.status:SetHeight(18); c.status:SetPoint("TOPRIGHT", -12, -10)
+	c.status.bg = c.status:CreateTexture(nil, "BACKGROUND"); c.status.bg:SetAllPoints()
+	c.status.label = K.text(c.status, "small", "text", "CENTER"); c.status.label:SetPoint("CENTER")
+	c.guide = K.pill(c.card, "Guide me", function(self)
+		local L = Polestar and Polestar.Lookup
+		if L and L.Guide and self.quest then
+			local gid = L.Guide("quest", self.quest)
+			if not gid then BP.Print("Polestar has no guide for this stage.") end
+		end
+	end)
+	c.guide:SetHeight(22); c.guide:SetWidth(c.guide.label:GetStringWidth() + 26)
+	c.guide:SetPoint("RIGHT", c.status, "LEFT", -8, 0)
+	c.guide.tooltip = function(tt)
+		tt:AddLine("Guide me")
+		tt:AddLine("Polestar's guide to this stage, the side chain before it too, in a tab of its own.", 0.7, 0.7, 0.7, true)
+	end
+	c.rule = K.tex(c.card, "ARTWORK", "text"); c.rule:SetHeight(1); c.rule:SetAlpha(0.07)
+	c.pairs, c.lines = {}, {}
+	return c
+end
+
+local function pairRow(c, i)
+	local r = c.pairs[i]
+	if not r then
+		r = CreateFrame("Frame", nil, c.card)
+		r:SetHeight(ICON)
+		r.from = makeSide(r, true)
+		r.to = makeSide(r, false)
+		r.arrow = r:CreateTexture(nil, "ARTWORK")
+		r.arrow:SetSize(16, 16); r.arrow:SetPoint("CENTER", r, "CENTER", 0, 0)
+		r.arrow:SetTexture(K.MEDIA .. "chevron-right")
+		r.arrow:SetVertexColor(BP.Color("accent"))
+		r.from:SetPoint("LEFT", r, "LEFT", 0, 0); r.from:SetPoint("RIGHT", r.arrow, "LEFT", -12, 0)
+		r.to:SetPoint("LEFT", r.arrow, "RIGHT", 12, 0); r.to:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+		c.pairs[i] = r
+	end
+	return r
+end
+
+local function stageLine(c, i)
+	local l = c.lines[i]
+	if not l then
+		l = CreateFrame("Frame", nil, c.card)
+		l:SetHeight(LINE_H)
+		l.glyph = l:CreateTexture(nil, "ARTWORK")
+		l.glyph:SetSize(12, 12); l.glyph:SetPoint("LEFT", 0, 0)
+		l.text = K.text(l, "small", "textDim")
+		l.text:SetPoint("LEFT", 20, 0)
+		l.count = K.text(l, "number", "textMuted", "RIGHT")
+		l.count:SetPoint("RIGHT", 0, 0)
+		l.text:SetPoint("RIGHT", l.count, "LEFT", -8, 0)
+		l.text:SetWordWrap(false)
+		c.lines[i] = l
+	end
+	return l
+end
+
+local STATUS = { done = { "Done", "success" }, now = { "Next", "accent" }, later = { "Later", "textMuted" } }
+
+-- Draws the path at y; returns the new y.
+function J.DrawPath(path, y)
+	local body = ui.rscroll.child
+	local p = ui.pathIntro
+	if not p then
+		p = CreateFrame("Frame", nil, body)
+		p.head = K.text(p, "label", "text")
+		p.head:SetPoint("TOPLEFT", 0, 0)
+		p.count = K.text(p, "small", "textMuted", "RIGHT")
+		p.count:SetPoint("TOPRIGHT", 0, 0)
+		p.text = K.text(p, "note", "textDim")
+		p.text:SetWordWrap(true)
+		p.segs = {}
+		ui.pathIntro = p
+		ui.stages = pool(body, makeStage)
+	end
+	local w = math.max(300, (ui.rscroll:GetWidth() or 0) - 2 * INSET)
+	p:ClearAllPoints(); p:SetPoint("TOPLEFT", INSET, -y); p:SetWidth(w)
+	p.head:SetText("How Tier 0.5 works")
+	p.count:SetText(path.done .. " of " .. #path.stages .. " stages done")
+	-- The progress strip: a segment a stage.
+	local n = #path.stages
+	local segW = (w - (n - 1) * 4) / n
+	for i, st in ipairs(path.stages) do
+		local seg = p.segs[i]
+		if not seg then seg = p:CreateTexture(nil, "ARTWORK"); p.segs[i] = seg end
+		seg:ClearAllPoints(); seg:SetSize(segW, 4)
+		seg:SetPoint("TOPLEFT", (i - 1) * (segW + 4), -22)
+		local col = st.state == "done" and "success" or st.state == "now" and "accent" or "text"
+		local r, g, b = BP.Color(col)
+		seg:SetColorTexture(r, g, b, st.state == "later" and 0.12 or 0.9)
+		seg:Show()
+	end
+	for i = n + 1, #p.segs do p.segs[i]:Hide() end
+	p.text:ClearAllPoints(); p.text:SetPoint("TOPLEFT", 0, -36); p.text:SetWidth(w)
+	p.text:SetText("You don't loot Tier 0.5. You trade your Dungeon Set 1 pieces for it, a few at a time, from level 58: "
+		.. "each stage below turns the pieces on the left into the ones on the right, after a short side chain. "
+		.. "The pieces you hand in are used up. Guide me walks a stage step by step.")
+	local ph = 36 + p.text:GetStringHeight()
+	p:SetHeight(ph); p:Show()
+	y = y + ph + 16
+	for si, st in ipairs(path.stages) do
+		local c = ui.stages:Next()
+		c:ClearAllPoints(); c:SetPoint("TOPLEFT", INSET, -y); c:SetPoint("RIGHT", body, "RIGHT", -INSET, 0)
+		local stat = STATUS[st.state] or STATUS.later
+		-- The disc: done a tick, else the number; the next one in the accent.
+		local dr, dg, db = BP.Color(st.state == "done" and "success" or st.state == "now" and "accent" or "panelAlt")
+		c.disc:SetVertexColor(dr, dg, db, st.state == "later" and 1 or 0.9)
+		c.num:SetText(st.n <= 4 and tostring(st.n) or "?")
+		c.num:SetShown(st.state ~= "done")
+		c.num:SetTextColor(BP.Color(st.state == "now" and "bg" or "textDim"))
+		c.numTick:SetShown(st.state == "done")
+		c.numTick:SetVertexColor(BP.Color("bg"))
+		c.line:SetShown(si < #path.stages)
+		c.title:SetText(st.title)
+		local chain = st.chain and st.chain.total > 0 and ("side chain " .. st.chain.done .. "/" .. st.chain.total) or nil
+		c.where:SetText(table.concat({ st.npc or "", st.zone or "", chain or "" }, "  ·  "):gsub("^[%s·]+", ""):gsub("[%s·]+$", ""))
+		local sr, sg, sb = BP.Color(stat[2])
+		c.status.bg:SetColorTexture(sr, sg, sb, 0.16)
+		c.status.label:SetText(stat[1]); c.status.label:SetTextColor(sr, sg, sb)
+		c.status:SetWidth(c.status.label:GetStringWidth() + 16)
+		c.edge:SetShown(st.state == "now")
+		c.guide.quest = st.quest
+		c.guide:SetShown(st.state ~= "done")
+		c.card:SetAlpha(st.state == "later" and 0.8 or 1)
+		-- X turns into Y: a row a slot, its Dungeon Set 1 piece -> its Tier 0.5 piece.
+		local fromOf = {}
+		for _, id in ipairs(st.from) do
+			local it = Polestar and Polestar.ItemDB and Polestar.ItemDB.Get and Polestar.ItemDB.Get(id)
+			local g = it and BP.INV_GROUP[it.inv]
+			if g then fromOf[g] = id end
+		end
+		local py = 46
+		for _, r in ipairs(c.pairs) do r:Hide() end
+		for i, to in ipairs(st.to) do
+			local it = Polestar and Polestar.ItemDB and Polestar.ItemDB.Get and Polestar.ItemDB.Get(to)
+			local g = it and BP.INV_GROUP[it.inv]
+			local from = g and fromOf[g]
+			local r = pairRow(c, i)
+			r:ClearAllPoints(); r:SetPoint("TOPLEFT", 14, -py); r:SetPoint("RIGHT", c.card, "RIGHT", -14, 0)
+			if from then
+				local have = Sets_Have and Sets_Have(from)
+				fillSide(r.from, from, have and "Dungeon Set 1  ·  yours" or "Dungeon Set 1", have)
+			else
+				r.from:Hide()
+			end
+			local got = Sets_Have and Sets_Have(to)
+			fillSide(r.to, to, (BP.GROUP_LABEL and BP.GROUP_LABEL[g] or g or "") .. (got and "  ·  yours" or ""), got)
+			r.arrow:SetShown(from ~= nil)
+			r:Show()
+			py = py + PAIR_H
+		end
+		-- The checklist: the side chain, the materials (your count), the turn-in.
+		c.rule:ClearAllPoints(); c.rule:SetPoint("TOPLEFT", 14, -(py + 2)); c.rule:SetPoint("RIGHT", c.card, "RIGHT", -14, 0)
+		local items = {}
+		if st.chain and st.chain.total > 0 then
+			local lead = st.chain.done >= st.chain.total
+			items[#items + 1] = { lead or st.state == "done", "Side chain" .. ((not lead and st.chain.step) and ("  ·  next: " .. st.chain.step) or ""), st.chain.done .. "/" .. st.chain.total }
+		end
+		for _, m in ipairs(st.mats) do
+			items[#items + 1] = { m.have >= m.count, itemName(m.id), math.min(m.have, m.count) .. "/" .. m.count }
+		end
+		for _, id in ipairs(st.from) do
+			local have = Sets_Have and Sets_Have(id)
+			items[#items + 1] = { have, "Bring " .. itemName(id), have and "1/1" or "0/1" }
+		end
+		items[#items + 1] = { st.state == "done", "Turn in to " .. (st.npc or "the quest giver") .. (st.zone and (", " .. st.zone) or ""), "" }
+		local ly = py + 10
+		for _, l in ipairs(c.lines) do l:Hide() end
+		for i, it in ipairs(items) do
+			local l = stageLine(c, i)
+			l:ClearAllPoints(); l:SetPoint("TOPLEFT", 14, -ly); l:SetPoint("RIGHT", c.card, "RIGHT", -14, 0)
+			l.glyph:SetTexture(K.MEDIA .. (it[1] and "check" or "ring"))
+			l.glyph:SetVertexColor(BP.Color(it[1] and "success" or "textMuted"))
+			l.text:SetText(it[2])
+			l.text:SetTextColor(BP.Color(it[1] and "textMuted" or "textDim"))
+			l.count:SetText(it[3])
+			l.count:SetTextColor(BP.Color(it[1] and "success" or "textMuted"))
+			l:Show()
+			ly = ly + LINE_H
+		end
+		local h = ly + 10
+		c:SetHeight(h)
+		y = y + h + 12
+	end
+	return y + 4
+end
+
 -- Sets: your dungeon and raid sets on the left (the search well filters
 -- them by set or piece), the chosen one's pieces on the right: where each
 -- drops, how often, have or pinned, and opened, Pin to its slot.
@@ -776,6 +1054,7 @@ local function renderSets(keepScroll)
 	ui.places:Reset(); ui.groups:Reset(); ui.heads:Reset(); ui.drops:Reset(); ui.empty:Hide()
 	ui.shownSet = nil
 	ui.pinAll:Hide()
+	if ui.pathIntro then ui.pathIntro:Hide(); ui.stages:Reset() end
 	if not (Sets and Sets.Ready()) then
 		ui.title:SetText("Sets")
 		ui.sub:SetText("")
@@ -830,10 +1109,17 @@ local function renderSets(keepScroll)
 		ui.shownSet = sel
 		ui.pinAll:Show()
 		ui.title:SetText(sel.name)
-		local lv = (sel.req == sel.hi) and ("level " .. sel.req) or ("levels " .. sel.req .. "–" .. sel.hi)
-		ui.sub:SetText((sel.kind == "raid" and "Raid set" or "Dungeon set") .. "  ·  " .. lv
+		local isChain = false
+		for _, src in pairs(sel.src) do if src.quest then isChain = true end end
+		local lv = isChain and "from level 58" or ((sel.req == sel.hi) and ("level " .. sel.req) or ("levels " .. sel.req .. "–" .. sel.hi))
+		ui.sub:SetText((isChain and "Tier 0.5 set" or sel.kind == "raid" and "Raid set" or "Dungeon set") .. "  ·  " .. lv
 			.. "  ·  " .. sel.have .. " of " .. #sel.items .. " yours"
 			.. (sel.pinned > 0 and ("  ·  " .. BP.UIKit.colored("accent", sel.pinned .. " pinned")) or ""))
+		-- A Tier 0.5 set: how it's made first, stage by stage.
+		local path = Sets.Path and Sets.Path(sel)
+		ui.pinAll.label:SetText(path and "Plan the upgrade" or "Pin missing pieces")
+		ui.pinAll:SetWidth(ui.pinAll.label:GetStringWidth() + 32)
+		if path then y = J.DrawPath(path, y) end
 		local h = ui.heads:Next()
 		h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("RIGHT", body, "RIGHT", 0, 0)
 		h.glyph:SetTexture(K.MEDIA .. (sel.kind == "raid" and "icon-elite" or "icon-dungeon"))
@@ -849,7 +1135,8 @@ local function renderSets(keepScroll)
 			local r = ui.drops:Next()
 			r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", body, "RIGHT", 0, 0)
 			fillDrop(r, d, src.from)
-			r.sub:SetText((d.slot or "") .. "  ·  " .. src.inst.name .. "  ·  " .. (src.trash and (src.from.name .. " (trash)") or src.from.name))
+			r.sub:SetText((d.slot or "") .. "  ·  " .. (src.quest and ("Quest: " .. src.from.name)
+				or (src.inst.name .. "  ·  " .. (src.trash and (src.from.name .. " (trash)") or src.from.name))))
 			if Sets.Have(id) then
 				r.fit:SetText("yours"); r.fit:SetTextColor(BP.Color("success"))
 			elseif Sets.Pinned(id) then
