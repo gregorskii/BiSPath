@@ -1987,6 +1987,77 @@ function BP.ShowSet(i)
 	if Refresh then Refresh() end
 end
 
+-- A saved plan (BP.SavePlanAs) shown as the plan, its pins back, with no
+-- Optimize: the tracker, checklist and route follow it, as for a set.
+function BP.LoadSavedPlan(name)
+	local p = BP.RestoreSaved(name)
+	if not p then BP.Print("No saved plan called " .. tostring(name) .. ".") return false end
+	plan = p
+	BP.LastPlan = p
+	pcall(BP.SavePlan, p)
+	if BP.ClearGuideDefs then BP.ClearGuideDefs() end
+	if BP.ClearChecklist then BP.ClearChecklist() end
+	BP.Fire("PLAN")
+	if BP.Settings().route and BP.BuildRoute then pcall(BP.BuildRoute, p) end
+	BP.Print("Showing your saved plan " .. name .. ". Optimize makes a new one; this one stays saved.")
+	if Refresh then Refresh() end
+	return true
+end
+
+local function askPlanName()
+	local suggestion = (BP.TargetLevel() >= 60 and "Raid BiS" or ("Level " .. BP.TargetLevel()))
+	if not (StaticPopupDialogs and StaticPopup_Show) then
+		BP.SavePlanAs(suggestion, plan)
+		BP.Print("Plan saved as " .. suggestion .. ".")
+		return
+	end
+	StaticPopupDialogs.BISPATH_SAVEPLAN = StaticPopupDialogs.BISPATH_SAVEPLAN or {
+		text = "BiS Path: save this plan as",
+		button1 = SAVE or "Save", button2 = CANCEL or "Cancel",
+		hasEditBox = 1, maxLetters = 32,
+		OnShow = function(self, data)
+			local box = self.editBox or self.EditBox or (self.GetEditBox and self:GetEditBox())
+			if box then box:SetText(data or ""); box:HighlightText(); box:SetFocus() end
+		end,
+		OnAccept = function(self)
+			local box = self.editBox or self.EditBox or (self.GetEditBox and self:GetEditBox())
+			local name = box and box:GetText()
+			if BP.SavePlanAs(name, BP.LastPlan) then BP.Print("Plan saved as " .. name:gsub("^%s+", ""):gsub("%s+$", "") .. ".") end
+		end,
+		EditBoxOnEnterPressed = function(box)
+			local dlg = box:GetParent()
+			StaticPopupDialogs.BISPATH_SAVEPLAN.OnAccept(dlg)
+			dlg:Hide()
+		end,
+		EditBoxOnEscapePressed = function(box) box:GetParent():Hide() end,
+		timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
+	}
+	StaticPopup_Show("BISPATH_SAVEPLAN", nil, nil, suggestion)
+end
+
+-- The Saved plans menu: each saved plan (click: show it), save this one, delete.
+local function savedMenu(anchor)
+	local items = { { text = "Saved plans", header = true } }
+	local list = BP.SavedPlans()
+	for _, sp in ipairs(list) do
+		items[#items + 1] = { text = sp.name .. (sp.target and ("   ·  level " .. sp.target) or ""),
+			color = (plan and plan.savedName == sp.name) and "accent" or nil,
+			func = function() BP.LoadSavedPlan(sp.name) end }
+	end
+	if #list == 0 then items[#items + 1] = { text = "None yet", header = true } end
+	items[#items + 1] = { text = "Save this plan…", func = function()
+		if not plan then BP.Print("No plan to save: press Optimize first.") return end
+		askPlanName()
+	end }
+	for _, sp in ipairs(list) do
+		items[#items + 1] = { text = "Delete " .. sp.name, color = "danger", func = function()
+			BP.DeleteSavedPlan(sp.name)
+			BP.Print("Deleted the saved plan " .. sp.name .. ".")
+		end }
+	end
+	showMenu(anchor, items)
+end
+
 local setsBar
 local function setsLine(list, y)
 	local s = BP.Settings()
@@ -2665,6 +2736,12 @@ end
 
 local FADE_TIP = "Faded, the tracker comes back while the mouse is over it."
 local SETTINGS = {
+	{ head = "Planning", sub = "What the plan aims for as you level." },
+	{ label = "Plan for level 60 from", desc = "From this level, My level and +5 levels plan for 60: no gear you'd replace a level or two later. Pinning a set's piece plans for 60 too.",
+		choices = { { 55, "55" }, { 57, "57" }, { 58, "58" }, { false, "Off" } }, default = 57,
+		bind = { function() return BP.SixtyFrom() or false end,
+			function(v) if v == 57 then BP.Settings().sixtyFrom = nil else BP.Settings().sixtyFrom = v end end },
+		after = function() if BP.SyncControls then BP.SyncControls() end end },
 	{ head = "Tracker", sub = "The small window that walks you to your next pick." },
 	{ label = "Upgrades where you are", desc = "The tracker's \"In <zone>\" list: quests here whose reward is an upgrade; inside a dungeon, what drops there.",
 		choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("zoneUpgrades") } },
@@ -3207,8 +3284,16 @@ local function build()
 	controls.clear = pill(card, "Clear plan", function() BP.ClearPlan() end, 96)
 	controls.clear:SetHeight(28)
 	controls.clear:SetPoint("RIGHT", controls.go, "LEFT", -8, 0)
+	-- Saved plans: keep this plan under a name (Raid BiS), show one again.
+	controls.saved = pill(card, "Saved plans", function(self) savedMenu(self) end, 108)
+	controls.saved:SetHeight(28)
+	controls.saved:SetPoint("RIGHT", controls.clear, "LEFT", -8, 0)
+	controls.saved.tooltip = function(tt)
+		tt:AddLine("Saved plans")
+		tt:AddLine("Keep this plan under a name, with its pins, and show it again later with no Optimize: good for raid gear, which doesn't change as you level.", 0.7, 0.7, 0.7, true)
+	end
 	-- The summary stops before the buttons (it is cut short with "..." if need be).
-	controls.moreSummary:SetPoint("RIGHT", controls.clear, "LEFT", -12, 0)
+	controls.moreSummary:SetPoint("RIGHT", controls.saved, "LEFT", -12, 0)
 	controls.moreSummary:SetWordWrap(false)
 	controls.clear.tooltip = function(tt)
 		tt:AddLine("Clear plan")
@@ -3352,15 +3437,19 @@ end
 function BP.ResetSettings(everything)
 	-- Cleared in place: the window's buttons hold this very table.
 	local t = BP.Settings()
-	local keepPlan, keepRoute, keepPace = t.plan, t.route, t.pace
+	local keepPlan, keepRoute, keepPace, keepSaved = t.plan, t.route, t.pace, t.savedPlans
 	for k in pairs(t) do t[k] = nil end
 	if not everything then t.plan, t.route = keepPlan, keepRoute end
 	t.pace = keepPace -- what you've timed is yours; "Forget my pace" clears it
+	t.savedPlans = keepSaved -- named plans too: each has its own Delete
 	BP.Settings()
 	if everything then BP.ClearPlan(true) end
 	if frame then syncControls(); Refresh() end
 	BP.Print(everything and "Everything reset: settings back to their defaults, plan cleared." or "Settings back to their defaults.")
 end
+
+-- The Plan tab's buttons redrawn after a setting changed elsewhere (Sets' level 60).
+function BP.SyncControls() if frame then syncControls() end end
 
 function BP.Toggle(tab)
 	-- A frame is shown as soon as it is made: the first call opens it, never

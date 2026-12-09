@@ -547,22 +547,27 @@ local GEAR = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 }
 function M.GearScore()
 	local FLB = BP.FLB()
 	if not (FLB and FLB.ScoreItem and GetInventoryItemLink) then return nil end
-	local lines = { false }
-	local mode = BP.EffectiveSpecMode()
-	local one = tonumber(mode:match("^line:(%d+)$"))
-	if one then lines = { one ~= 1 and one or false }
-	elseif mode == "both" then
-		lines = {}
-		for _, l in ipairs(BP.SpecLines()) do lines[#lines + 1] = l.index ~= 1 and l.index or false end
-		if #lines == 0 then lines = { false } end
-	end
+	-- The plan's spec lines (BP.PlanLines): a spec FLBiS has no line for, by its weights.
+	local lines = BP.PlanLines and BP.PlanLines() or { false }
+	local IDB = Polestar and Polestar.ItemDB
 	local total = 0
 	for _, idx in ipairs(lines) do
+		local w
+		if type(idx) == "table" then
+			local _, classFile = UnitClass("player")
+			local okW, got = pcall(FLB.GetWeights or function() end, classFile, idx.weights, level())
+			w = okW and type(got) == "table" and got or {}
+		end
 		for _, inv in ipairs(GEAR) do
 			local link = GetInventoryItemLink("player", inv)
 			if link then
-				local ok, sc = pcall(FLB.ScoreItem, link, inv == 17, idx or nil)
-				if ok and type(sc) == "number" then total = total + sc end
+				if w then
+					local rec = IDB and IDB.Get and IDB.Get(tonumber(link:match("item:(%d+)")) or 0)
+					if rec and BP.RoughScore then total = total + BP.RoughScore(rec, w) end
+				else
+					local ok, sc = pcall(FLB.ScoreItem, link, inv == 17, idx or nil)
+					if ok and type(sc) == "number" then total = total + sc end
+				end
 			end
 		end
 	end

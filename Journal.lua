@@ -330,7 +330,8 @@ local function makePlace(parent)
 	r.range = K.text(r, "number", "textMuted", "RIGHT")
 	r.range:SetPoint("RIGHT", -INSET, 0)
 	r:SetScript("OnClick", function(self)
-		state.sel, state.open = self.key, nil
+		if state.kind == "sets" then state.set = self.key else state.sel = self.key end
+		state.open = nil
 		J.Render()
 	end)
 	return r
@@ -496,9 +497,9 @@ function J.Build(p)
 
 	ui.kinds = {}
 	local prev
-	for _, k in ipairs({ { "dungeon", "Dungeons" }, { "raid", "Raids" } }) do
+	for _, k in ipairs({ { "dungeon", "Dungeons" }, { "raid", "Raids" }, { "sets", "Sets" } }) do
 		local b = segment(left, k[2], function()
-			state.kind, state.sel = k[1], nil
+			state.kind, state.sel, state.open = k[1], nil, nil
 			J.Render()
 		end)
 		if prev then b:SetPoint("LEFT", prev, "RIGHT", 2, 0) else b:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -10) end
@@ -535,6 +536,23 @@ function J.Build(p)
 		ui.shows[#ui.shows + 1] = b
 		prev = b
 	end
+	-- Sets: every piece you don't have, pinned for the plan at once.
+	ui.pinAll = K.pill(right, "Pin missing pieces", function()
+		local set = ui.shownSet
+		if not (set and BP.Sets) then return end
+		local n = BP.Sets.PinMissing(set)
+		BP.Print(n > 0 and ("Pinned " .. n .. (n == 1 and " piece" or " pieces") .. " of " .. set.name .. ". Optimizing your plan around them.")
+			or ("Every piece of " .. set.name .. " is yours or pinned already."))
+		J.Render(true)
+	end)
+	ui.pinAll:SetHeight(26)
+	ui.pinAll:SetWidth(ui.pinAll.label:GetStringWidth() + 32)
+	ui.pinAll:SetPoint("TOPRIGHT", -INSET, -INSET)
+	ui.pinAll.tooltip = function(tt)
+		tt:AddLine("Pin missing pieces")
+		tt:AddLine("Pins each piece you don't have to its slot, then optimizes for level 60 (Pre-raid for a dungeon set, Raid BiS for a raid set): the plan, tracker and route go after them. Unpin one in its row.", 0.7, 0.7, 0.7, true)
+	end
+	ui.pinAll:Hide()
 	-- Column headings, fixed over the list: what the two numbers are.
 	local cols = CreateFrame("Frame", nil, right)
 	cols:SetPoint("TOPLEFT", 0, -64); cols:SetPoint("TOPRIGHT", 0, -64)
@@ -628,9 +646,31 @@ function J.Details(d, from, y)
 		end)
 		p.link:SetHeight(26)
 		p.link:SetWidth(p.link.label:GetStringWidth() + 32)
+		-- A set's piece: pinned to its slot, Optimize plans for it.
+		p.pin = K.pill(p, "Pin", function()
+			local o, Sets = ui.detail.open, BP.Sets
+			if not (o and Sets) then return end
+			if Sets.Pinned(o.d.id) then
+				Sets.Unpin(o.d.id)
+			else
+				Sets.Pin(o.d.id, false, ui.shownSet and ui.shownSet.kind)
+			end
+			J.Render(true)
+		end)
+		p.pin:SetHeight(26)
+		p.pin.tooltip = function(tt)
+			tt:AddLine("Pin to its slot")
+			tt:AddLine("Optimize then plans this piece for its slot (over the best by score), and the tracker and route go after it. A plan for a lower level goes to level 60: Pre-raid for a dungeon set, Raid BiS for a raid set.", 0.7, 0.7, 0.7, true)
+		end
 		ui.detail = p
 	end
 	p.open = { d = d, from = from }
+	local isSet = state.kind == "sets" and BP.Sets and BP.Sets.SlotKey(d.id)
+	if isSet then
+		p.pin.label:SetText(BP.Sets.Pinned(d.id) and "Unpin" or ("Pin to " .. BP.Sets.SlotLabel(isSet)))
+		p.pin:SetWidth(p.pin.label:GetStringWidth() + 32)
+	end
+	p.pin:SetShown(isSet and true or false)
 	local x = GUTTER + 30 + 12 -- the drop's name edge
 	local paneW = math.max(ui.rscroll:GetWidth() or 0, ui.rscroll.child:GetWidth() or 0)
 	local w = math.max(240, paneW - x - INSET - 8)
@@ -655,7 +695,12 @@ function J.Details(d, from, y)
 	p.from:ClearAllPoints(); p.from:SetPoint("TOPLEFT", 0, -(h1 + 3))
 	local th = h1 + 3 + p.from:GetStringHeight()
 	p.guide:ClearAllPoints(); p.guide:SetPoint("TOPLEFT", 0, -(th + 10))
-	p.link:ClearAllPoints(); p.link:SetPoint("LEFT", p.guide, "RIGHT", 8, 0)
+	if isSet then
+		p.pin:ClearAllPoints(); p.pin:SetPoint("LEFT", p.guide, "RIGHT", 8, 0)
+		p.link:ClearAllPoints(); p.link:SetPoint("LEFT", p.pin, "RIGHT", 8, 0)
+	else
+		p.link:ClearAllPoints(); p.link:SetPoint("LEFT", p.guide, "RIGHT", 8, 0)
+	end
 	p:SetHeight(th + 10 + 26)
 	p:Show()
 	return y + th + 10 + 26 + 14
@@ -694,11 +739,114 @@ local function drawBoss(boss, label, y)
 	return y + 10, ups
 end
 
+-- Sets: your dungeon and raid sets on the left (the search well filters
+-- them by set or piece), the chosen one's pieces on the right: where each
+-- drops, how often, have or pinned, and opened, Pin to its slot.
+local function renderSets(keepScroll)
+	local Sets = BP.Sets
+	local body = ui.rscroll.child
+	ui.places:Reset(); ui.groups:Reset(); ui.heads:Reset(); ui.drops:Reset(); ui.empty:Hide()
+	ui.shownSet = nil
+	ui.pinAll:Hide()
+	if not (Sets and Sets.Ready()) then
+		ui.title:SetText("Sets")
+		ui.sub:SetText("")
+		ui.empty:SetText("Reading the dungeon and raid loot for sets…"); ui.empty:Show()
+		body:SetHeight(80); ui.lscroll.child:SetHeight(1)
+		if Sets then Sets.Build(function() J.Render() end) end
+		return
+	end
+	local q = state.query and state.query:lower()
+	local list = {}
+	for _, set in ipairs(Sets.List()) do
+		local hit = not q or set.name:lower():find(q, 1, true)
+		if not hit then
+			for _, id in ipairs(set.items) do if itemName(id):lower():find(q, 1, true) then hit = true; break end end
+		end
+		if hit then list[#list + 1] = set end
+	end
+	local sel
+	for _, set in ipairs(list) do if set.id == state.set then sel = set end end
+	sel = sel or list[1]
+	state.set = sel and sel.id or nil
+	-- The list, under Dungeon sets / Raid sets.
+	local y, lastKind = 4, nil
+	local lbody = ui.lscroll.child
+	for _, set in ipairs(list) do
+		if set.kind ~= lastKind then
+			local g = ui.groups:Next()
+			g:SetText(set.kind == "raid" and "Raid sets" or "Dungeon sets")
+			g:ClearAllPoints(); g:SetPoint("TOPLEFT", INSET, -y - 6)
+			y = y + 26
+			lastKind = set.kind
+		end
+		local r = ui.places:Next()
+		r.key = set.id
+		r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", lbody, "RIGHT", 0, 0)
+		local on = sel and set.id == sel.id
+		r.sel:SetShown(on); r.bar:SetShown(on)
+		r.name:SetText(set.name)
+		r.name:SetTextColor(BP.Color(on and "text" or "textDim"))
+		r.range:SetText(set.have .. "/" .. #set.items)
+		y = y + 28
+	end
+	lbody:SetHeight(math.max(1, y + 8))
+	ui.lscroll:UpdateThumb()
+	y = 8
+	if not sel then
+		ui.title:SetText("Sets")
+		ui.sub:SetText("")
+		ui.empty:SetText(q and "No set or piece matches." or "No dungeon or raid set you wear drops in Polestar's loot lists.")
+		ui.empty:Show(); y = 80
+	else
+		ui.shownSet = sel
+		ui.pinAll:Show()
+		ui.title:SetText(sel.name)
+		local lv = (sel.req == sel.hi) and ("level " .. sel.req) or ("levels " .. sel.req .. "–" .. sel.hi)
+		ui.sub:SetText((sel.kind == "raid" and "Raid set" or "Dungeon set") .. "  ·  " .. lv
+			.. "  ·  " .. sel.have .. " of " .. #sel.items .. " yours"
+			.. (sel.pinned > 0 and ("  ·  " .. BP.UIKit.colored("accent", sel.pinned .. " pinned")) or ""))
+		local h = ui.heads:Next()
+		h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+		h.glyph:SetTexture(K.MEDIA .. (sel.kind == "raid" and "icon-elite" or "icon-dungeon"))
+		h.glyph:SetVertexColor(BP.Color("textDim"))
+		h.label:SetText(table.concat(sel.places, ", "))
+		h.label:SetTextColor(BP.Color("place"))
+		h.count:SetText(#sel.items .. " pieces")
+		h.count:SetTextColor(BP.Color("textMuted"))
+		y = y + HEAD_H + 2
+		for _, id in ipairs(sel.items) do
+			local src = sel.src[id]
+			local d = J.Drop(id, src.from.npc)
+			local r = ui.drops:Next()
+			r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", body, "RIGHT", 0, 0)
+			fillDrop(r, d, src.from)
+			r.sub:SetText((d.slot or "") .. "  ·  " .. src.inst.name .. "  ·  " .. (src.trash and (src.from.name .. " (trash)") or src.from.name))
+			if Sets.Have(id) then
+				r.fit:SetText("yours"); r.fit:SetTextColor(BP.Color("success"))
+			elseif Sets.Pinned(id) then
+				r.fit:SetText("pinned"); r.fit:SetTextColor(BP.Color("accent"))
+			end
+			y = y + DROP_H
+			if state.open == d.id .. ":" .. tostring(src.from.npc) then y = J.Details(d, src.from, y) end
+		end
+	end
+	body:SetHeight(math.max(1, y))
+	if not keepScroll then ui.rscroll:SetVerticalScroll(0) end
+	ui.rscroll:UpdateThumb()
+end
+
 function J.Render(keepScroll)
 	if not (page and page:IsShown()) then return end
 	if ui.detail then ui.detail:Hide() end
 	for _, b in ipairs(ui.kinds) do b:SetOn(b.key == state.kind) end
-	for _, b in ipairs(ui.shows) do b:SetOn(b.key == state.all) end
+	for _, b in ipairs(ui.shows) do b:SetOn(b.key == state.all); b:SetShown(state.kind ~= "sets") end
+	if state.kind == "sets" then
+		ui.search.hint:SetText("Sets and pieces")
+		return renderSets(keepScroll)
+	end
+	ui.search.hint:SetText("Items, bosses, places")
+	ui.pinAll:Hide()
 	local list = J.Instances(state.kind)
 	local sel = chosen(list)
 	drawList(list, state.query and nil or sel)

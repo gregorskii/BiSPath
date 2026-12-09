@@ -1889,6 +1889,12 @@ do
 	local j = BP.JudgeSource({ type = "quest", src = { type = "quest", quest = 520 }, effort = 1200, available = true }, 60, bl, 3000, pl)
 	assert(j and j.kind == "raids", "a chain that starts from a raid drop is raid content: " .. tostring(j and j.kind))
 	assert(BP.RaidOnly(2100) and not BP.RaidOnly(1004), "raid-only items")
+	-- A world boss (Taerar: a boss with no instance) is a raid, not farming.
+	local oldNpc = C.Npc
+	C.Npc = function(id) if id == 14890 then return { name = "Taerar", level = 63, boss = true, elite = true } end return oldNpc(id) end
+	local wb = BP.JudgeSource({ type = "drop", src = { type = "drop", npc = 14890, chance = 8 }, effort = 3600, available = true, chance = 8 }, 60, bl, 3005, pl)
+	assert(wb and wb.kind == "raids", "a world boss's drop: raid content, " .. tostring(wb and wb.kind))
+	C.Npc = oldNpc
 	-- A craft whose pattern is a luck drop: no plan.
 	local K = Polestar.Compat
 	K.GetSkillRank = function(line) if line == 165 then return 150, 300 end end
@@ -1921,4 +1927,109 @@ do
 	BP.ClearChainCache()
 end
 print("grinds ok")
+
+-- Sets: read from the game (each drop's set id and the set's name), your
+-- class's only, pieces in slot order; Pin missing pins each to its slot.
+do
+	local P, J, Sets = Polestar, BP.Journal, BP.Sets
+	local oldInst, oldEach = P.Codex.Instance, P.Codex.Each
+	local strat = { key = "strat", kind = "dungeon", name = "Stratholme", map = 329, levels = { 45, 55, 60 },
+		bosses = { { name = "Baron Rivendare", npc = 901, items = { 1004, 1009, 1005, 1010, 1003 } } } }
+	P.Codex.Instance = function(k) if k == "strat" then return strat end return oldInst(k) end
+	P.Codex.Each = function(kind, fn) if kind == "instance" then fn("strat") return end return oldEach(kind, fn) end
+	local SET = { [1004] = 77, [1009] = 77, [1005] = 79, [1010] = 79, [1003] = 78 }
+	C_Item.GetItemInfo = function(id)
+		return "Item" .. id, "link", 3, 60, 50, "Armor", "Cloth", 1, "", 1, 0, 4, 1, 1, 0, SET[id] or nil, false
+	end
+	C_Item.GetItemSetInfo = function(sid) return ({ [77] = "Vestments of Testing", [79] = "Mage's Things" })[sid] end
+	C_TooltipInfo = { GetItemByID = function(id) return { lines = { { leftText = (id == 1005 or id == 1010) and "Classes: Mage" or "Item" } } } end }
+	ITEM_CLASSES_ALLOWED = "Classes: %s"
+	J.ForgetTrash(); Sets.Forget(); Sets.Build()
+	assert(Sets.Ready(), "built")
+	local list = Sets.List()
+	assert(#list == 1 and list[1].name == "Vestments of Testing" and list[1].kind == "dungeon",
+		"the priest's set only: not the Mage's (its tooltip), not one leather piece: " .. #list)
+	local set = list[1]
+	assert(set.items[1] == 1009 and set.items[2] == 1004, "pieces in paper doll order: wrist, then ring")
+	assert(Sets.SlotKey(1009) == "wrist" and Sets.SlotKey(1004) == "finger1", "each piece's slot")
+	wipe(S.pins)
+	BP.Toggle("dungeons")
+	J.state.kind, J.state.open = "sets", nil
+	J.Render()
+	assert(J.ui.shownSet and J.ui.shownSet.id == 77 and J.ui.pinAll:IsShown(), "the set shown, with Pin missing pieces")
+	local row = J.ui.drops.items[1]
+	assert(row:IsShown() and row.d.id == 1009, "its first piece")
+	row._scripts.OnClick(row)
+	assert(J.ui.detail.pin:IsShown() and J.ui.detail.pin.label:GetText() == "Pin to Wrist", "opened: Pin to its slot")
+	J.ui.detail.pin._scripts.OnClick(J.ui.detail.pin)
+	assert(S.pins.wrist == 1009 and Sets.Pinned(1009), "pinned to the wrist")
+	assert(Sets.PinMissing(set) == 1 and S.pins.finger1 == 1004, "Pin missing: the ring too, the wrist already pinned")
+	J.Render()
+	assert(J.ui.drops.items[1].fit:GetText() == "pinned", "a pinned piece says so")
+	Sets.Unpin(1009)
+	assert(S.pins.wrist == nil, "unpinned")
+	wipe(S.pins)
+	J.state.kind, J.state.open = "dungeon", nil
+	BP.Toggle("plan")
+	C_Item.GetItemInfo, C_Item.GetItemSetInfo, C_TooltipInfo, ITEM_CLASSES_ALLOWED = nil, nil, nil, nil
+	P.Codex.Instance, P.Codex.Each = oldInst, oldEach
+	Sets.Forget(); J.ForgetTrash()
+end
+print("sets ok")
+
+-- Saved plans: kept by name with their pins; shown again with no Optimize.
+do
+	local p = assert(BP.LastPlan, "a plan to save")
+	S.pins.wrist = 1009
+	assert(BP.SavePlanAs("  Raid BiS ", p) and BP.SavedPlans()[1].name == "Raid BiS", "saved, its name trimmed")
+	assert(BP.SavePlanAs("Raid BiS", p) and #BP.SavedPlans() == 1, "the same name replaces it")
+	wipe(S.pins)
+	BP.LastPlan = nil
+	assert(BP.LoadSavedPlan("Raid BiS"), "loaded")
+	assert(BP.LastPlan and BP.LastPlan.savedName == "Raid BiS" and #BP.LastPlan.slots == #p.slots, "its plan shown")
+	assert(S.pins.wrist == 1009, "its pins back")
+	BP.ResetSettings()
+	assert(#BP.SavedPlans() == 1, "a settings reset keeps saved plans")
+	BP.DeleteSavedPlan("Raid BiS")
+	assert(#BP.SavedPlans() == 0 and not BP.LoadSavedPlan("Raid BiS"), "deleted")
+end
+print("saved plans ok")
+
+-- Near 60: My level and +5 levels plan for 60 from the level chosen (57 by default).
+do
+	local oldLevel = UnitLevel
+	UnitLevel = function() return 57 end
+	BP.SetTarget("now")
+	assert(BP.TargetLevel() == 60, "at 57, My level plans for 60")
+	S.sixtyFrom = 58
+	assert(BP.TargetLevel() == 57, "from 58: still 57")
+	S.sixtyFrom = false
+	BP.SetTarget("next5")
+	assert(BP.TargetLevel() == 60 and BP.SixtyFrom() == nil, "off: +5 levels as before")
+	UnitLevel = function() return 52 end
+	assert(BP.TargetLevel() == 57, "off: 52 + 5")
+	-- A set's piece above the plan's level: the plan goes to 60.
+	S.sixtyFrom = nil
+	BP.SetTarget("now")
+	assert(BP.Sets.Force60(1002, "raid") == "Raid BiS 60" and BP.TargetMode() == "bis" and BP.TargetLevel() == 60, "a raid piece: Raid BiS")
+	assert(BP.Sets.Force60(1002, "raid") == nil, "already at 60: no change")
+	UnitLevel = oldLevel
+	BP.SetTarget("now")
+end
+print("level 60 ok")
+
+-- The spec you plan for, everywhere: the tracker, Dungeons tab and Auction
+-- House judge with the Plan tab's spec, not FLBiS's own main line.
+do
+	local oldMode = S.specMode
+	S.specMode = "line:2"
+	assert(BP.UpgradeOf(1004) == 1.5, "FLBiS's second line (shadow): its gain")
+	S.specMode = "spec:discipline" -- a spec FLBiS has no line for: its weights
+	local pts, pct = BP.UpgradeOf(1004)
+	assert(pts and pts > 0 and pct == nil, "by its weights over an empty slot: " .. tostring(pts))
+	assert(BP.SpecScore(1004) and BP.SpecScore(1004) > 0, "its score by the weights")
+	S.specMode = oldMode
+	assert(BP.UpgradeOf(1004) == 3.5, "back to the main line")
+end
+print("plan spec ok")
 print("harness ok")

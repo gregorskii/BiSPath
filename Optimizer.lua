@@ -56,6 +56,7 @@ local function rough(rec, w)
 	end
 	return t
 end
+BP.RoughScore = rough -- (Zone.lua: a spec FLBiS hasn't a line for, by its weights)
 
 ---------------------------------------------------------------------------
 -- Sources: content kind and effort
@@ -70,10 +71,13 @@ local function instanceKind(key)
 	return inst.kind == "raid" and "raids" or "dungeons", inst
 end
 
+-- A boss out in the world (Taerar, Azuregos, Lord Kazzak): a raid's work,
+-- not a mob to farm.
 local function npcInstance(npcId)
 	local C = codex()
 	local npc = npcId and C and C.Npc(npcId)
 	if npc and npc.instance then return instanceKind(npc.instance) end
+	if npc and npc.boss then return "raids" end
 end
 
 -- An item you only get in a raid: every source of it a raid drop (the Eye of
@@ -1779,7 +1783,7 @@ local function tierData(tiers)
 end
 
 local PLAN_FIELDS = { "target", "effort", "spec", "setup", "classFile", "exact", "specMode", "session", "sessionSeconds", "sessionValue",
-	"sessionCount", "goldBudget", "goldSpent", "noGold", "limited", "goldAll", "seconds", "alone", "order", "minUpgrade" }
+	"sessionCount", "goldBudget", "goldSpent", "noGold", "limited", "goldAll", "seconds", "alone", "order", "minUpgrade", "savedName" }
 
 -- A plan as saved data (BP.SavePlan, and each of Two sets' plans).
 local function planData(plan)
@@ -1812,6 +1816,46 @@ end
 function BP.SavePlan(plan)
 	if not plan then BP.Settings().plan = nil return end
 	BP.Settings().plan = planData(plan)
+end
+
+-- Saved plans: a plan kept under a name with the pins it was made with
+-- ("Raid BiS"), shown again with no Optimize: raid gear doesn't change as
+-- you level. { name, at, target, data (planData), pins }, newest first.
+function BP.SavedPlans()
+	local s = BP.Settings()
+	if type(s.savedPlans) ~= "table" then s.savedPlans = {} end
+	return s.savedPlans
+end
+
+-- `plan` (the one shown) kept as `name`, in place of one of that name.
+function BP.SavePlanAs(name, plan)
+	if not (plan and type(name) == "string" and name:match("%S")) then return false end
+	name = name:gsub("^%s+", ""):gsub("%s+$", "")
+	local list = BP.SavedPlans()
+	for i = #list, 1, -1 do if list[i].name == name then table.remove(list, i) end end
+	table.insert(list, 1, { name = name, at = time and time() or 0, target = plan.target,
+		data = planData(plan), pins = BP.DataCopy(BP.Settings().pins) })
+	return true
+end
+
+function BP.DeleteSavedPlan(name)
+	local list = BP.SavedPlans()
+	for i = #list, 1, -1 do if list[i].name == name then table.remove(list, i) end end
+end
+
+-- A saved plan as a plan, its pins put back; nil when there's none of that name.
+function BP.RestoreSaved(name)
+	for _, sp in ipairs(BP.SavedPlans()) do
+		if sp.name == name then
+			local ok, p = pcall(BP.RestorePlan, sp.data)
+			if not (ok and p) then return nil end
+			local pins = BP.Settings().pins
+			wipe(pins)
+			for k, v in pairs(sp.pins or {}) do pins[k] = v end
+			p.savedName = name
+			return p
+		end
+	end
 end
 
 -- Two sets: both sets' plans, kept so switching between them needs no Optimize.

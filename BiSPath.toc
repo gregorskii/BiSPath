@@ -22,6 +22,7 @@ Checklist.lua
 Zone.lua
 Moments.lua
 Journal.lua
+Sets.lua
 Alts.lua
 AuctionUpgrades.lua
 UI.lua

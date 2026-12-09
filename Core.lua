@@ -181,10 +181,21 @@ function BP.TargetMode()
 	return "now"
 end
 
+-- The level from which My level and +5 levels plan for 60, or nil (off).
+function BP.SixtyFrom()
+	local v = BP.Settings().sixtyFrom
+	if v == false then return nil end
+	return tonumber(v) or 57
+end
+
 function BP.TargetLevel()
 	local s = BP.Settings()
 	local mine = UnitLevel("player") or 60
 	local mode = BP.TargetMode()
+	-- Near 60, gear capped below it is soon replaced: My level and +5 levels
+	-- plan for 60 from the level you chose (Settings: Plan for level 60 from).
+	local from = BP.SixtyFrom()
+	if (mode == "now" or mode == "next5") and from and mine >= from then return 60 end
 	if mode == "now" then return mine end
 	if mode == "next5" then return math.min(60, mine + 5) end
 	if mode == "prebis" or mode == "bis" then return 60 end

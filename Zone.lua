@@ -19,11 +19,15 @@ BP.GROUP_LABEL = LABEL
 
 local function codex() return Polestar and Polestar.Codex end
 
--- The spec lines the plan is for (Settings' Spec): nil is Forever Leveling
--- BiS's main line.
+-- The spec lines the plan is for (Settings' Spec): false is Forever Leveling
+-- BiS's main line, a number another of its lines, and { weights = spec } a
+-- spec not set up in FLBiS, judged by its weights alone (as the plan does):
+-- the tracker, Dungeons tab and Auction House follow the spec you plan for,
+-- not FLBiS's own.
 local function lineIndexes()
-	-- (A spec not set up in FLBiS has no line to ask: the main line stands in.)
 	local mode = BP.EffectiveSpecMode()
+	local wspec = mode:match("^spec:(.+)$")
+	if wspec then return { { weights = wspec } } end
 	local one = tonumber(mode:match("^line:(%d+)$"))
 	if one then return { one == 1 and false or one } end
 	if mode == "both" then
@@ -33,6 +37,55 @@ local function lineIndexes()
 	end
 	return { false }
 end
+BP.PlanLines = lineIndexes
+
+local function itemRec(id)
+	local IDB = Polestar and Polestar.ItemDB
+	return IDB and IDB.Get and IDB.Get(id) or nil
+end
+
+-- A spec's weights at your level (FLBiS's), cached per spec and level.
+local wcache = {}
+local function weightsOf(spec)
+	local lv = UnitLevel("player") or 60
+	local k = spec .. ":" .. lv
+	if wcache[k] == nil then
+		local FLB = BP.FLB()
+		local _, classFile = UnitClass("player")
+		local ok, w = pcall(FLB and FLB.GetWeights or function() end, classFile, spec, lv)
+		wcache[k] = (ok and type(w) == "table") and w or false
+	end
+	return wcache[k] or nil
+end
+
+-- The inventory slots an item would replace (the weaker ring or trinket;
+-- a two-hander both hands).
+local REPLACES = { finger = { 11, 12 }, trinket = { 13, 14 }, w1h = { 16 }, wmh = { 16 }, woh = { 17 }, shield = { 17 }, held = { 17 }, ranged = { 18 } }
+
+-- By a spec's weights: the item's score and its gain over what you wear
+-- (nil: no weights or no data).
+local function weightsGain(id, spec)
+	local w, rec = weightsOf(spec), itemRec(id)
+	if not (w and rec and BP.RoughScore) then return nil end
+	local mine = BP.RoughScore(rec, w)
+	local function worn(inv)
+		local link = GetInventoryItemLink and GetInventoryItemLink("player", inv)
+		local wid = link and tonumber(link:match("item:(%d+)"))
+		local wrec = wid and itemRec(wid)
+		return wrec and BP.RoughScore(wrec, w) or 0
+	end
+	local group = BP.INV_GROUP[rec.inv]
+	local old
+	if group == "w2h" then old = worn(16) + worn(17)
+	elseif REPLACES[group] then
+		for _, inv in ipairs(REPLACES[group]) do local v = worn(inv); old = old and math.min(old, v) or v end
+	else
+		local inv
+		for _, sl in ipairs(BP.SLOTS) do if sl.key == group then inv = sl.inv end end
+		old = inv and worn(inv) or 0
+	end
+	return mine - (old or 0), mine, old or 0
+end
 
 -- How much an item is worth to your spec, as Forever Leveling BiS scores it
 -- (the best of your spec's lines), or nil: nothing for you.
@@ -41,34 +94,52 @@ function BP.SpecScore(id)
 	if not (FLB and FLB.ScoreItem) then return nil end
 	local best
 	for _, idx in ipairs(lineIndexes()) do
-		local ok, sc = pcall(FLB.ScoreItem, id, nil, idx or nil)
+		local ok, sc
+		if type(idx) == "table" then
+			local _, s2 = weightsGain(id, idx.weights)
+			ok, sc = true, s2
+		else
+			ok, sc = pcall(FLB.ScoreItem, id, nil, idx or nil)
+		end
 		if ok and type(sc) == "number" and sc > 0 and (not best or sc > best) then best = sc end
 	end
 	return best
 end
 
--- How much an item would improve on what you wear: points, percent (nil for
--- an empty slot), or nil when it is no upgrade. As the plan counts it.
+-- How much an item (an id or a link) would improve on what you wear:
+-- points, percent (nil for an empty slot), or nil when it is no upgrade; a
+-- third result true while the game is still loading it. As the plan counts it.
 function BP.UpgradeOf(id, later)
 	local FLB = BP.FLB()
 	if not (FLB and FLB.GetGain) then return nil end
-	local points, sum, n, up, empty = 0, 0, 0, false, false
+	local points, sum, n, up, empty, loading = 0, 0, 0, false, false, false
 	for _, idx in ipairs(lineIndexes()) do
-		local line = idx or nil
-		local okG, gn = pcall(FLB.GetGain, id, line)
-		-- Gear you can wear only at a later level: Forever Leveling BiS's later gain.
-		if later and okG and gn == nil then okG, gn = pcall(FLB.GetGain, id, line, { later = true }) end
-		if okG and type(gn) == "number" and gn > 0 then
-			up = true
-			points = points + gn
-			local okS, sc = pcall(FLB.ScoreItem, id, nil, line)
-			if okS and type(sc) == "number" then
-				local old = sc - gn
+		if type(idx) == "table" then
+			local iid = type(id) == "number" and id or tonumber(tostring(id):match("item:(%d+)"))
+			local gn, _, old = weightsGain(iid, idx.weights)
+			if gn and gn > 0 then
+				up = true
+				points = points + gn
 				if old > 0 then sum, n = sum + gn / old * 100, n + 1 else empty = true end
+			end
+		else
+			local line = idx or nil
+			local okG, gn, ld = pcall(FLB.GetGain, id, line)
+			-- Gear you can wear only at a later level: Forever Leveling BiS's later gain.
+			if later and okG and gn == nil then okG, gn, ld = pcall(FLB.GetGain, id, line, { later = true }) end
+			if okG and gn == nil and ld == true then loading = true end
+			if okG and type(gn) == "number" and gn > 0 then
+				up = true
+				points = points + gn
+				local okS, sc = pcall(FLB.ScoreItem, id, nil, line)
+				if okS and type(sc) == "number" then
+					local old = sc - gn
+					if old > 0 then sum, n = sum + gn / old * 100, n + 1 else empty = true end
+				end
 			end
 		end
 	end
-	if not up then return nil end
+	if not up then return nil, nil, loading end
 	return points, (not empty and n > 0) and (sum / n) or nil
 end
 

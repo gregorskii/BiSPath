@@ -108,16 +108,12 @@ end
 local function groupLabel(group) return (BP.GROUP_LABEL and BP.GROUP_LABEL[group]) or group end
 
 -- The upgrade a link is for you: points, pct (nil: an empty slot), loading.
+-- For the spec you plan for (the Plan tab's), as the tracker judges it.
 local function judge(link, later)
-	local FLB = BP.FLB and BP.FLB()
-	if not (FLB and FLB.GetGain) then return nil end
-	local ok, gain, loading = pcall(FLB.GetGain, link, nil, later and { later = true } or nil)
+	if not BP.UpgradeOf then return nil end
+	local ok, gain, pct, loading = pcall(BP.UpgradeOf, link, later)
 	if not ok then return nil end
 	if gain == nil then return nil, nil, loading == true end
-	if type(gain) ~= "number" or gain <= 0 then return nil end
-	local okS, sc = pcall(FLB.ScoreItem, link, nil, nil)
-	local pct
-	if okS and type(sc) == "number" and sc - gain > 0 then pct = gain / (sc - gain) * 100 end
 	return gain, pct
 end
 
