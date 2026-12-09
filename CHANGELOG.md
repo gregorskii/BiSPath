@@ -6,6 +6,31 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.16-alpha] - 2026-12-08
+
+### Added
+- Sets, in the Dungeons tab: your dungeon and raid sets (Vestments of the
+  Devout, Prophecy, ...) with each piece, where it drops (bosses and trash),
+  how often, and which you have. Open a piece to pin it to its slot, or Pin
+  missing pieces for the whole set: Optimize then plans the pinned pieces.
+  Read from the game and Polestar's loot lists; Dungeon Set 2's quest
+  upgrades aren't listed.
+- Saved plans (Plan tab): keep a plan under a name ("Raid BiS") with its pins
+  and show it again with no Optimize. Raid gear doesn't change as you level.
+- Settings, Planning: Plan for level 60 from (55, 57 by default, 58, or Off).
+  From that level My level and +5 levels plan for 60, not for gear you'd
+  replace a level later. Pinning a set's piece above the plan's level plans
+  for 60 too (Pre-raid for a dungeon set, Raid BiS for a raid set).
+
+### Fixed
+- The spec you pick on the Plan tab now rules everywhere: the tracker's
+  upgrades where you are, the Here tab, the Dungeons tab and the Auction House
+  judged with Forever Leveling BiS's main spec when the one you picked isn't
+  set up as a spec line in it (and the Auction House always did).
+- World bosses (Taerar, Azuregos, Lord Kazzak) were planned as mobs to farm
+  (Mindtear Band in a pre-raid plan). Their drops are raid content now, left
+  out while raids are off.
+
 ## [0.2.15-alpha] - 2026-12-08
 
 ### Changed
