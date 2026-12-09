@@ -6,6 +6,73 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.23-alpha] - 2026-12-09
+
+### Fixed
+- BiS Path keeps its own record of what WoW: Forever really has, where
+  Polestar's data (built from Classic databases) says otherwise, with its
+  sources noted. A merchant window you open still has the last word on prices.
+  - Tier 0.5 sets (Virtuous, Sorcerer's, Darkmantle, Soulforge, Heroism,
+    Feralheart, Five Thunders...) were planned as 100 gold buys from Deliana,
+    Mokvar or a city guard. Each piece now comes from its class's chain quest
+    (An Earnest Proposition, Just Compensation, Anthion's Parting Words, Saving
+    the Best for Last), with the Tier 0 pieces and gold that stage takes.
+  - Raids Forever doesn't have (Molten Core, Blackwing Lair, Zul'Gurub, both
+    Ahn'Qirajs, Naxxramas) and world bosses that aren't spawned (Azuregos,
+    Kazzak, the Emerald Dragons) are never planned, never ranked BiS, and the
+    Dungeons tab no longer lists those raids. Darkmoon Card trinkets are left
+    out too: Forever doesn't take the decks yet.
+  - Every item Pix Xizzix sells is priced in Tarnished Undermine Reals (125
+    for the trinkets, 100 for the belts, 75 for rings and cloaks, 50 for idols,
+    totems and librams), from Wowhead's vendor data.
+  - Barkskin Burrow's gear (Dala Fairmaw, Mount Hyjal) costs Deadwood Tribal
+    Beads and needs Revered or Exalted; Darkspear Shoulderguards and a few
+    Darkspear Raiders weapons get their missing reputation gates.
+  - Crafted gear whose pattern costs Merchant's Favor (Warder's Waistguard,
+    Netherpearl Cuffs, Enriched Thorium Leggings, Legionite Glaive) counts the
+    Favor, less what you hold.
+  - Classic and Season of Discovery leftovers in the game's data are left
+    out: the Scarlet Quartermaster's Inquisition sets (planned for seven slots
+    at 51 gold), Classic's PvP rank gear (Forever sells its own Premier gear),
+    Naxxramas's Tier 3, Ahn'Qiraj's reputation rewards, and quest chains that
+    start from, need, or want standing for any of it (the Head of Nefarian's
+    rewards, the Bronze Dragonflight signets).
+  - Forever's Tier 1 sets are raid content, the crafted pieces too: their
+    Malleable Essence of Nature only comes from raid loot.
+  - Premier PvP gear counts its Honor and battleground marks by slot (9,000
+    Honor and 15 Alterac Valley marks for a head), less what you hold, instead
+    of a flat ten hours.
+
+### Added
+- The Sets view lists Forever's Tier 0.5 sets (Virtuous, Sorcerer's, ...),
+  with how they're made: a timeline of the four stages, each showing the
+  Dungeon Set 1 piece you hand in turning into the Tier 0.5 piece you get, a
+  checklist (its side chain's progress, the materials with your count, the
+  turn-in), whether it's done or next, and Guide me. Click a piece to hand in
+  to see where it drops. "Plan the upgrade" pins the pieces you're missing.
+
+### Changed
+- The Checklist tab looks like the Dungeons tab: totals at the top (items,
+  time, gold, reputations), then sections with a header and a count, and rows
+  with the item's icon, its name over a line of detail, and its numbers at the
+  right. A reputation two picks need is listed once.
+- The main window is solid: the world and the quest tracker showed through it.
+- The Plan tab's column headings and its "Grind first" section match the
+  Dungeons tab.
+- The Plan tab is cleaner:
+  - Once there's a plan, the settings fold into a two-line summary of what it
+    was made with, and say when you've changed them since. Edit opens them,
+    and Optimize folds them again.
+  - Open, the settings sit side by side in groups, each a caption over its
+    buttons, and wrap to the window's width: two rows in a wide window
+    rather than a tall column.
+  - The effort cards are one line each.
+  - The column headings sit right above the picks.
+  - Of best is shown as plain figures.
+  - Effort shows just the time, coloured by its effort.
+  - The map pins stay quiet until you point at one.
+  - The "#4" value rank is gone from the rows; it's still in the tooltip.
+
 ## [0.2.22-alpha] - 2026-12-09
 
 ### Added
