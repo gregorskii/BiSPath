@@ -6,6 +6,17 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.19-alpha] - 2026-12-08
+
+### Changed
+- BiS and 2nd now mean what BiS lists mean: the best and second best item for
+  the slot by your spec's score, from any source (crafted and long grinds
+  too), with raids and PvP only when your plan has them on. Your plan's pick
+  is marked apart: the accent bar and highlight, and "Pick" when it is
+  neither (a better one left out by your effort, gold or content settings).
+  A 2nd-best robe on your plan shows 2nd, lit; it used to say BiS.
+  Optimize once for the new marks; an older plan keeps the old ones.
+
 ## [0.2.18-alpha] - 2026-12-08
 
 ### Fixed
