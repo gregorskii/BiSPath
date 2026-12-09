@@ -826,16 +826,18 @@ function T.PinTop()
 	T.Place(frame.shownH or 0)
 end
 
--- Opens down from the bar when the body fits below it; near the bottom of the
--- screen, with more room above, it opens up instead (the bar stays put, the
--- body sits over it). T.OpensUp says which way it went.
+-- Opens down from the bar when its tallest body (T.MaxBody) fits below it;
+-- near the bottom of the screen, with more room above, it opens up instead
+-- (the bar stays put, the body sits over it). By where the bar is, not by
+-- what is shown: Plan and Here differ in height, and swapping tabs must not
+-- flip it. T.OpensUp says which way it went.
 function T.Place(shown)
 	if not frame then return end
 	local t = save()
 	if t.point ~= "TOPLEFT" or not (t.x and t.y) then return end
 	local below = t.y - 28 - T.TabsHeight()
 	local above = ((UIParent.GetHeight and UIParent:GetHeight()) or 0) - t.y
-	local up = shown > 0 and below < shown and above > below
+	local up = shown > 0 and below < T.MaxBody() and above > below
 	T.OpensUp = up
 	frame:ClearAllPoints()
 	if up then frame:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", t.x, t.y - 28)

@@ -1181,6 +1181,11 @@ do
 	assert(not BP.Tracker.OpensUp, "room below: opens down")
 	t.y = 150; BP.Tracker.Place(0)
 	assert(not BP.Tracker.OpensUp, "folded: nothing to open")
+	-- Swapping Plan (short) and Here (tall) never flips it: by where it is, not what it shows.
+	t.y = 420; BP.Tracker.Place(100)
+	local first = BP.Tracker.OpensUp
+	BP.Tracker.Place(400)
+	assert(BP.Tracker.OpensUp == first and first, "short or tall, the same way")
 	UIParent.GetHeight = oldH
 	BP.Tracker.PinTop()
 end
