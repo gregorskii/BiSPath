@@ -783,7 +783,7 @@ do
 	assert(ups[1].item == 1009 and ups[1].planned and ups[1].boss == "Baron Rivendare", "the plan's pick first, with its boss")
 	assert(ups[2].item == 1004 and ups[2].chance == 12, "then the rest, with the drop chance")
 	local said = catchChat(M.OnEnter)
-	assert(said:find("Stratholme: your BiS Wrist Item1009 (Baron Rivendare) drops here", 1, true)
+	assert(said:find("Stratholme: Wrist Item1009 (your pick, BiS; Baron Rivendare) drops here", 1, true)
 		and said:find("1 more upgrade: Item1004", 1, true), "a line on the way in, your BiS by name: " .. said)
 	assert(M.RollText(1009):find("BiS", 1, true) and M.RollText(1009):find("Need", 1, true), "a roll for your BiS says so")
 	BP.Tracker.Show(); BP.Tracker.Refresh()
@@ -801,7 +801,8 @@ do
 	assert(BiSPathTracker.bossHeads[1].label:GetText() == "Baron Rivendare", "under its boss")
 	-- Your BiS is tagged and lit; a slot's runner-up is tagged 2nd.
 	local M2 = BP.Moments
-	assert(M2.PlanRank(1009) == 1, "the plan's wrist pick: BiS")
+	local rk, pk = M2.PlanRank(1009)
+	assert(rk == 1 and pk, "the wrist: the slot's best by score, and the plan's pick")
 	local bis
 	for _, r in ipairs(BiSPathTracker.zrows) do if r:IsShown() and r.up and r.up.item == 1009 then bis = r end end
 	assert(bis and bis.badge:IsShown() and bis.badge.label:GetText() == "BiS" and bis.bar:IsShown(), "its row: the BiS tag and bar")
@@ -809,8 +810,25 @@ do
 	for _, e in ipairs(BP.LastPlan.slots) do if e.pick and e.alts and e.alts[1] and M2.PlanRank(e.alts[1].id) == 2 then altId = e.alts[1].id end end
 	assert(altId == nil or M2.PlanRank(altId) == 2, "a runner-up: 2nd")
 	for _, r in ipairs(BiSPathTracker.zrows) do
-		if r:IsShown() and r.up and not M2.PlanRank(r.up.item) then assert(not r.badge:IsShown() and not r.bar:IsShown(), "others: no mark") end
+		local rr, pp = nil, false
+		if r:IsShown() and r.up then rr, pp = M2.PlanRank(r.up.item) end
+		if r:IsShown() and r.up and not rr and not pp then assert(not r.badge:IsShown() and not r.bar:IsShown(), "others: no mark") end
+		if r:IsShown() and r.up and rr == 2 and not pp then assert(r.badge.label:GetText() == "2nd" and not r.bar:IsShown(), "a 2nd not picked: tagged, not lit") end
 	end
+	-- A pick that isn't the slot's best (a better one left out by settings): "Pick", lit.
+	local fakeRow = { mark = BiSPathTracker.zrows[1].mark, bar = BiSPathTracker.zrows[1].bar, badge = BiSPathTracker.zrows[1].badge,
+		gain = BiSPathTracker.zrows[1].gain, name = BiSPathTracker.zrows[1].name }
+	-- With raids off, BiS is pre-raid BiS: Molten Core's head isn't counted.
+	for _, e in ipairs(BP.LastPlan.slots) do
+		if e.slot.key == "head" and e.top then
+			for _, tid in ipairs(e.top) do assert(tid ~= 1002 or S.content.raids, "raids off: the raid head isn't BiS") end
+		end
+	end
+	BP.Tracker.Mark(fakeRow, nil, true)
+	assert(fakeRow.badge.label:GetText() == "Pick" and fakeRow.bar:IsShown(), "a pick below BiS: Pick, lit")
+	BP.Tracker.Mark(fakeRow, 2, true)
+	assert(fakeRow.badge.label:GetText() == "2nd" and fakeRow.bar:IsShown(), "a 2nd-best pick (Robes of the Exalted): 2nd, lit")
+	BP.Tracker.Refresh()
 	assert(BiSPathTracker.bossHeads[1].count:GetText() == "2 upgrades", "its upgrades counted")
 	M.MarkKilled("Baron Rivendare")
 	assert(M.DungeonLoot()[1].killed and BiSPathTracker.bossHeads[1].count:GetText() == "down", "a boss down says so")

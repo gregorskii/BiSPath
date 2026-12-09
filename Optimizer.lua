@@ -1468,6 +1468,20 @@ local function run(progress)
 			if (a.ilvl or 0) ~= (b.ilvl or 0) then return (a.ilvl or 0) > (b.ilvl or 0) end
 			return a.id < b.id
 		end)
+		-- The slot's best and second best by score: what BiS and 2nd mean in a
+		-- dungeon (Moments.PlanRank), apart from what the plan picked. As BiS
+		-- lists count them: any source, crafted and over your effort too, but
+		-- raids and PvP only when the plan has them on (pre-raid BiS with
+		-- raids off).
+		local top = {}
+		for _, c in ipairs(pool) do
+			local src = c.src or c.anySrc
+			local k = src and src.kind
+			if src and (k ~= "raids" or s.content.raids) and (k ~= "pvp" or s.content.pvp) then
+				top[#top + 1] = c.id
+				if #top >= 2 then break end
+			end
+		end
 		local function free(c) return not (taken[c.id] and (c.unique or c.group == "finger" or c.group == "trinket" or c.group == "w1h")) end
 		local pick, why
 		local pinId = s.pins[slot.key]
@@ -1494,7 +1508,7 @@ local function run(progress)
 				end
 			end
 		end
-		local entry = { slot = slot, ref = ref, empty = (#slotGroups[slot.key] == 0), effort = effort,
+		local entry = { slot = slot, ref = ref, top = top, empty = (#slotGroups[slot.key] == 0), effort = effort,
 			custom = (s.slotEffort and s.slotEffort[slot.key]) and true or nil, cap = cap }
 		if entry.custom then plan.slotEffort[slot.key] = effort end
 		-- The slot's best at each effort, to compare before choosing (BP.TierTotals):
@@ -1794,7 +1808,7 @@ local function planData(plan)
 		local alts = {}
 		for _, a in ipairs(e.alts or {}) do alts[#alts + 1] = candData(a) end
 		out.slots[#out.slots + 1] = {
-			slot = e.slot.key, ref = e.ref, empty = e.empty, why = e.why, pct = e.pct, gain = e.gain, gains = BP.DataCopy(e.gains),
+			slot = e.slot.key, ref = e.ref, top = BP.DataCopy(e.top), empty = e.empty, why = e.why, pct = e.pct, gain = e.gain, gains = BP.DataCopy(e.gains),
 			value = e.value, have = e.have, order = e.order, marginal = e.marginal, perHour = e.perHour, inSession = e.inSession,
 			overGold = e.overGold, added = e.added, conflict = e.conflict, trip = e.trip,
 			gainPct = e.gainPct, newSlot = e.newSlot, small = e.small, passedBy = e.passedBy, pick = candData(e.pick), src = srcData(e.src), alts = alts,

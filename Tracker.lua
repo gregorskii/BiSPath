@@ -648,7 +648,7 @@ local function zoneRow(i)
 			GameTooltip:AddLine("|cffe6ba66BiS Path|r  For your spec, but not an upgrade over what you wear"
 				.. (z.atLevel and (" (you can wear it at " .. z.atLevel .. ")") or "") .. ".", 0.7, 0.7, 0.7, true)
 			GameTooltip:AddLine("From " .. (z.boss or "a boss here") .. (z.chance and string.format(", %.0f%% chance", z.chance) or "") .. ".", 0.7, 0.7, 0.7, true)
-			T.RankLine(z.rank)
+			T.RankLine(z.rank, z.picked)
 			GameTooltip:AddLine("Click: open it here", 0.6, 0.6, 0.6)
 			GameTooltip:Show(); BP.Compare(GameTooltip)
 			return
@@ -665,7 +665,7 @@ local function zoneRow(i)
 					.. (z.planned and ". A pick of your plan: Need it." or "."), 0.7, 0.7, 0.7, true)
 			end
 			if z.lasts then GameTooltip:AddLine("Stays good to level " .. z.lasts .. ".", BP.Color("accent")) end
-			T.RankLine(z.rank)
+			T.RankLine(z.rank, z.picked)
 			local note = BP.GainNote({ gainPct = z.pct, newSlot = z.pct == nil })
 			if note and not self.hints then GameTooltip:AddLine(note, 0.6, 0.6, 0.6, true) end
 			GameTooltip:AddLine("Click: open it here", 0.6, 0.6, 0.6)
@@ -977,7 +977,6 @@ local function zoneRowAt(i, z, y, hints)
 	r.icon:SetTexture(hints and (K.MEDIA .. "info") or K.itemIcon(z.item))
 	local kind = (z.owner and "Your other characters: ") or (z.boss and (z.boss .. ": ")) or "A quest here: "
 	local name = hints and (kind .. z.slot) or K.itemName(z.item)
-	if z.planned and not z.rank then name = name .. "  " .. K.colored("accent", "your pick") end
 	if z.owner and not hints then name = name .. "  " .. K.colored("textMuted", z.owner .. (z.where == "bank" and "'s bank" or "")) end
 	if z.atLevel then name = name .. "  " .. K.colored("textMuted", "at " .. z.atLevel) end
 	if z.lasts then name = name .. "  " .. K.colored("accent", "lasts to " .. z.lasts) end
@@ -994,31 +993,38 @@ local function zoneRowAt(i, z, y, hints)
 		r.gain:SetTextColor(BP.Color("success"))
 		if hints then r.name:SetTextColor(BP.Color("textDim")) else r.name:SetTextColor(itemColor(z.item)) end
 	end
-	T.Mark(r, z.rank)
+	T.Mark(r, z.rank, z.picked)
 	r:Show()
 	y = y + ROW_H
 	if isOpen then y = T.ZoneDetails(z, y + 2, hints) end
 	return y
 end
 
--- The tooltip's word on a BiS / 2nd mark.
-function T.RankLine(rank)
-	if rank == 1 then
-		GameTooltip:AddLine("BiS: your plan's pick for this slot. Need it.", BP.Color("accent"))
-	elseif rank == 2 then
-		GameTooltip:AddLine("2nd: the next best for this slot, if your pick doesn't drop.", 0.85, 0.85, 0.85, true)
+-- The tooltip's word on a row's mark: the slot's BiS or 2nd by your spec's
+-- score, and whether it is your plan's pick.
+function T.RankLine(rank, picked)
+	local what = rank == 1 and "BiS: the best for its slot by your spec's score"
+		or rank == 2 and "2nd: the second best for its slot by your spec's score" or nil
+	if picked then
+		GameTooltip:AddLine("Your plan's pick for its slot" .. (what and (" (" .. what:gsub("^%w+: ", "") .. ")") or "") .. ". Need it.", BP.Color("accent"))
+		if rank ~= 1 then GameTooltip:AddLine("A better one is left out by your settings (effort, gold, crafting or content).", 0.6, 0.6, 0.6, true) end
+	elseif what then
+		GameTooltip:AddLine(what .. ". Not your plan's pick: your settings chose another.", 0.85, 0.85, 0.85, true)
 	end
 end
 
--- A row's BiS / 2nd mark (rank: Moments.PlanRank's 1 or 2, else none).
-function T.Mark(r, rank)
-	r.mark:SetShown(rank == 1)
-	r.bar:SetShown(rank == 1)
-	if rank == 1 or rank == 2 then
-		r.badge.label:SetText(rank == 1 and "BiS" or "2nd")
-		r.badge.label:SetTextColor(BP.Color(rank == 1 and "accent" or "textDim"))
-		local cr, cg, cb = BP.Color(rank == 1 and "accent" or "text")
-		r.badge.bg:SetColorTexture(cr, cg, cb, rank == 1 and 0.18 or 0.08)
+-- A row's mark: the tag says where it ranks (BiS, 2nd, or Pick for a pick
+-- that is neither); the accent bar and wash say your plan goes for it.
+function T.Mark(r, rank, picked)
+	r.mark:SetShown(picked and true or false)
+	r.bar:SetShown(picked and true or false)
+	local text = (rank == 1 and "BiS") or (rank == 2 and "2nd") or (picked and "Pick") or nil
+	if text then
+		local hot = picked or rank == 1
+		r.badge.label:SetText(text)
+		r.badge.label:SetTextColor(BP.Color(hot and "accent" or "textDim"))
+		local cr, cg, cb = BP.Color(hot and "accent" or "text")
+		r.badge.bg:SetColorTexture(cr, cg, cb, hot and 0.18 or 0.08)
 		r.badge:SetWidth(r.badge.label:GetStringWidth() + 12)
 		r.badge:ClearAllPoints()
 		local gw = (r.gain:GetText() or "") ~= "" and (r.gain:GetStringWidth() or 0) + 8 or 0
@@ -1121,7 +1127,7 @@ local function placeSection(y)
 				y = bossHead(shownBoss, b, y + (shownBoss > 1 and 8 or 0), #list == 0)
 				for _, it in ipairs(list) do
 					local z = it.up or { item = it.item, slot = it.slot, boss = it.mob or b.name, bossNpc = it.npc or b.npc, chance = it.chance,
-						atLevel = it.atLevel, notUp = true, rank = it.rank }
+						atLevel = it.atLevel, notUp = true, rank = it.rank, picked = it.picked }
 					n = n + 1
 					y = zoneRowAt(n, z, y, hints)
 				end

@@ -404,7 +404,7 @@ local function makeDrop(parent)
 		end
 		GameTooltip:AddLine("From " .. tostring(self.boss and self.boss.name or "a boss")
 			.. (d.chance and string.format(", %.0f%% chance", d.chance) or ""), 0.7, 0.7, 0.7, true)
-		if BP.Tracker and BP.Tracker.RankLine then BP.Tracker.RankLine(self.rank) end
+		if BP.Tracker and BP.Tracker.RankLine then BP.Tracker.RankLine(self.rank, self.picked) end
 		GameTooltip:AddLine("Click: open it here  ·  Shift-click: link it in chat", 0.6, 0.6, 0.6, true)
 		GameTooltip:Show(); BP.Compare(GameTooltip)
 	end)
@@ -431,9 +431,11 @@ local function fillDrop(r, d, boss)
 	local qr, qg, qb = K.itemColor(d.id)
 	BP.Border(r.frame, qr, qg, qb, d.fit == "no" and 0.35 or 0.8)
 	-- Your BiS (the plan's pick for its slot) or the runner-up, as the tracker marks them.
-	local rank = BP.Moments and BP.Moments.PlanRank and BP.Moments.PlanRank(d.id)
-	r.name:SetText(itemName(d.id) .. ((rank == 1 and ("  " .. K.colored("accent", "BiS"))) or (rank == 2 and ("  " .. K.colored("textDim", "2nd"))) or ""))
-	r.rank = rank
+	local rank, picked
+	if BP.Moments and BP.Moments.PlanRank then rank, picked = BP.Moments.PlanRank(d.id) end
+	local tag = (rank == 1 and "BiS") or (rank == 2 and "2nd") or (picked and "Pick") or nil
+	r.name:SetText(itemName(d.id) .. (tag and ("  " .. K.colored((picked or rank == 1) and "accent" or "textDim", tag)) or ""))
+	r.rank, r.picked = rank, picked
 	if d.fit == "no" then r.name:SetTextColor(BP.Color("textMuted")) else r.name:SetTextColor(legible(K.itemColor(d.id))) end
 	local lv = level()
 	r.sub:SetText((d.slot or "Not gear") .. ((d.req and d.req > lv) and ("  ·  level " .. d.req) or ""))
