@@ -6,6 +6,14 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.18-alpha] - 2026-12-08
+
+### Fixed
+- The tracker jumped when you swapped between Plan and Here: which way it
+  opens (down, or up near the bottom of the screen) went by the shown tab's
+  height, so a tall Here list could flip it. It now goes by where the tracker
+  is, so its anchored edge (the top, or the bottom when it opens up) stays put.
+
 ## [0.2.17-alpha] - 2026-12-08
 
 ### Added
