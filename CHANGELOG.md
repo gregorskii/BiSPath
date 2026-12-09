@@ -6,6 +6,33 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.24-alpha] - 2026-12-09
+
+### Added
+- The Plan tab opens with the road to 60: leveling gear, dungeon blues,
+  Dungeon Set 1, Tier 0.5 and raid gear, in a row. Each stage shows how many
+  of your worn pieces are at it and marks the one you're at and the next.
+  Hovering a stage says what it is and how you get it. Clicking one opens it:
+  the dungeons, your Dungeon Set 1, its Tier 0.5 steps, or the raids.
+
+### Changed
+- A Tier 0.5 set shows how to get each piece, step by step, as pictures more
+  than words:
+  - At the top: your Dungeon Set piece, then a quest chain, then its Tier 0.5
+    upgrade, each as an icon.
+  - Each stage shows its gold, step count and whether it needs a group.
+  - Each step is a row: the quest, who gives it and where, and what it asks
+    for. Items show as icons with your count, kills as a skull, and gold as a
+    coin. A map pin points Polestar's arrow there.
+  - The step you're on is lit. The stage you're on opens its steps; the
+    others fold to a "Show the 7 steps" row.
+  - The intro shows the gold still to pay for the whole set.
+- A Dungeon Set 1 set (Devout, Lightforge, ...) shows what it upgrades to: its
+  piece, an arrow and the Tier 0.5 piece, with See how opening that set's
+  step-by-step guide.
+- The gold Tier 0.5 takes is counted: 20g for An Earnest Proposition, 40g for
+  The Ectoplasmic Distiller.
+
 ## [0.2.23-alpha] - 2026-12-09
 
 ### Fixed
