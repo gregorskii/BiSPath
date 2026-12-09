@@ -23,7 +23,7 @@ read_globals = {
 	"GetPVPRankInfo", "GetPVPRankProgress", "GetSkillLineInfo", "GetTime", "InCombatLockdown", "IsAltKeyDown", "IsModifiedClick",
 	"ITEM_QUALITY_COLORS", "LOCALIZED_CLASS_NAMES_MALE", "STANDARD_TEXT_FONT", "time", "tinsert", "UIParent",
 	"UISpecialFrames", "UnitClass", "UnitFactionGroup", "UnitGUID", "UnitIsAFK", "UnitIsPlayer", "UnitLevel", "UnitReaction", "strsplit", "UnitPVPRank", "wipe",
-	"C_Container", "GetContainerNumSlots", "GetContainerItemID", "GetContainerItemInfo", "GetInventoryItemID",
+	"C_Container", "GetContainerNumSlots", "GetContainerItemID", "GetContainerItemInfo", "GetInventoryItemID", "GetInventoryItemQuality",
 	"GetInventoryItemLink", "GetLootRollItemLink", "GroupLootContainer", "GroupLootFrame1", "GetNumBuybackItems",
 	"GetBuybackItemLink", "GetBuybackItemInfo", "BuybackItem", "GetMoney", "StaticPopup_Show", "YES", "NO",
 	"UnitName", "GetRealmName", "UnitAffectingCombat", "issecretvalue", "C_CurrencyInfo", "C_MerchantFrame", "GetMerchantItemCostInfo", "GetMerchantItemCostItem", "GetMerchantItemID", "GetMerchantItemInfo", "GetMerchantNumItems", "C_Calendar", "C_DateAndTime", "CalendarFrame", "C_TooltipInfo", "ITEM_CLASSES_ALLOWED", "SAVE", "CANCEL", "IsInInstance", "C_AuctionHouse", "Enum", "ItemRefTooltip", "TooltipDataProcessor", "ChatFrameUtil",

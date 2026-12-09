@@ -585,6 +585,7 @@ function J.Build(p)
 	local cols = CreateFrame("Frame", nil, right)
 	cols:SetPoint("TOPLEFT", 0, -64); cols:SetPoint("TOPRIGHT", 0, -64)
 	cols:SetHeight(26)
+	ui.cols = cols
 	local function colHead(textStr, rightX, justify)
 		local fs = K.text(cols, "label", "textMuted", justify or "RIGHT")
 		if justify == "LEFT" then fs:SetPoint("LEFT", rightX, 0) else fs:SetPoint("RIGHT", rightX, 0) end
@@ -773,7 +774,7 @@ end
 -- stage: the Dungeon Set 1 pieces it takes -> the Tier 0.5 pieces it gives,
 -- its status and Guide me, and a checklist (the side chain before it, each
 -- piece and material to bring with your count, the turn-in).
-local ICON, LINE_H, PAIR_H, CARD_X = 28, 18, 40, 40 -- a pair row; the card's text edge (after the timeline gutter)
+local ICON, PAIR_H, CARD_X = 28, 40, 40 -- a pair row; the card's text edge (after the timeline gutter)
 local DISC = 24
 
 -- One side of an "X turns into Y" row: the item's icon in its quality's
@@ -832,6 +833,8 @@ local function fillSide(b, id, sub, have)
 	b:Show()
 end
 
+local STEP_H, STEP_DONE_H, TILE, GOLD_ICON = 40, 24, 22, "Interface\\MoneyFrame\\UI-GoldIcon"
+
 local function makeStage(parent)
 	local c = CreateFrame("Frame", nil, parent)
 	-- The timeline: a disc with the stage's number, a line down to the next.
@@ -874,8 +877,23 @@ local function makeStage(parent)
 		tt:AddLine("Guide me")
 		tt:AddLine("Polestar's guide to this stage, the side chain before it too, in a tab of its own.", 0.7, 0.7, 0.7, true)
 	end
+	-- What the stage costs at a glance: gold, steps, a group.
+	c.chips = K.text(c.card, "small", "textDim", "RIGHT")
+	c.chips:SetPoint("TOPRIGHT", -12, -34)
 	c.rule = K.tex(c.card, "ARTWORK", "text"); c.rule:SetHeight(1); c.rule:SetAlpha(0.07)
-	c.pairs, c.lines = {}, {}
+	-- Folded stages: one row that opens the steps.
+	c.fold = CreateFrame("Button", nil, c.card)
+	c.fold:SetHeight(26)
+	c.fold.hl = c.fold:CreateTexture(nil, "HIGHLIGHT"); c.fold.hl:SetAllPoints(); c.fold.hl:SetColorTexture(1, 1, 1, 0.04)
+	c.fold.chev = c.fold:CreateTexture(nil, "ARTWORK"); c.fold.chev:SetSize(10, 10); c.fold.chev:SetPoint("LEFT", 2, 0)
+	c.fold.chev:SetVertexColor(BP.Color("accent"))
+	c.fold.label = K.text(c.fold, "small", "accent"); c.fold.label:SetPoint("LEFT", 20, 0)
+	c.fold:SetScript("OnClick", function(self)
+		state.openStage = state.openStage or {}
+		state.openStage[self.quest] = not self.open
+		J.Render(true)
+	end)
+	c.pairs, c.steps = {}, {}
 	return c
 end
 
@@ -897,25 +915,216 @@ local function pairRow(c, i)
 	return r
 end
 
-local function stageLine(c, i)
-	local l = c.lines[i]
-	if not l then
-		l = CreateFrame("Frame", nil, c.card)
-		l:SetHeight(LINE_H)
-		l.glyph = l:CreateTexture(nil, "ARTWORK")
-		l.glyph:SetSize(12, 12); l.glyph:SetPoint("LEFT", 0, 0)
-		l.text = K.text(l, "small", "textDim")
-		l.text:SetPoint("LEFT", 20, 0)
-		l.count = K.text(l, "number", "textMuted", "RIGHT")
-		l.count:SetPoint("RIGHT", 0, 0)
-		l.text:SetPoint("RIGHT", l.count, "LEFT", -8, 0)
-		l.text:SetWordWrap(false)
-		c.lines[i] = l
+-- One thing a step asks: the item's icon in its frame with your count
+-- beside it, a kill's skull and count, or the gold.
+local function makeAsk(parent)
+	local t = CreateFrame("Button", nil, parent)
+	t:SetSize(TILE, TILE)
+	t.frame = CreateFrame("Frame", nil, t)
+	t.frame:SetSize(TILE, TILE); t.frame:SetPoint("LEFT")
+	t.icon = t.frame:CreateTexture(nil, "ARTWORK")
+	t.icon:SetPoint("TOPLEFT", 1, -1); t.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+	t.count = K.text(t, "number", "textMuted")
+	t.count:SetPoint("LEFT", t.frame, "RIGHT", 4, 0)
+	t:SetScript("OnEnter", function(self)
+		local a = self.ask
+		if not a then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		if a.id then
+			GameTooltip:SetItemByID(a.id)
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(string.format("You have %d of %d", math.min(a.have or 0, a.count), a.count), BP.Color((a.have or 0) >= a.count and "success" or "warning"))
+		elseif a.kill then
+			GameTooltip:AddLine(a.kill .. (a.count > 1 and ("  x" .. a.count) or ""))
+		elseif a.gold then
+			GameTooltip:AddLine("Gold at the hand-in")
+			GameTooltip:AddLine(BP.Money(a.gold), 1, 1, 1)
+		end
+		GameTooltip:Show()
+	end)
+	t:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	return t
+end
+
+local function fillAsk(t, a)
+	t.ask = a
+	local enough
+	if a.id then
+		t.icon:SetTexture(K.itemIcon(a.id)); t.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		local qr, qg, qb = K.itemColor(a.id)
+		BP.Border(t.frame, qr, qg, qb, 0.7)
+		enough = (a.have or 0) >= a.count
+		t.count:SetText(math.min(a.have or 0, a.count) .. "/" .. a.count)
+	elseif a.kill then
+		t.icon:SetTexture(K.MEDIA .. "icon-kill"); t.icon:SetTexCoord(0, 1, 0, 1)
+		BP.Border(t.frame, 1, 1, 1, 0)
+		t.count:SetText(a.count > 1 and ("x" .. a.count) or "")
+	else
+		t.icon:SetTexture(GOLD_ICON); t.icon:SetTexCoord(0, 1, 0, 1)
+		BP.Border(t.frame, 1, 1, 1, 0)
+		t.count:SetText(tostring(math.floor(a.gold / 10000)))
+		t.count:SetTextColor(BP.Color("accent"))
 	end
-	return l
+	if a.id or a.kill then t.count:SetTextColor(BP.Color(enough and "success" or "textMuted")) end
+	t:SetWidth(TILE + 4 + t.count:GetStringWidth())
+	t:Show()
+	return t:GetWidth()
+end
+
+-- A chain step: a mark on the card's own small timeline (done, next, to do),
+-- its title over who and where, what it asks at the right, and the way there.
+local function stepRow(c, i)
+	local r = c.steps[i]
+	if not r then
+		r = CreateFrame("Frame", nil, c.card)
+		r.wash = K.tex(r, "BACKGROUND", "accent"); r.wash:SetAllPoints(); r.wash:SetAlpha(0.07)
+		r.link = K.tex(r, "BACKGROUND", "text"); r.link:SetWidth(1); r.link:SetAlpha(0.14)
+		r.link:SetPoint("TOP", r, "TOPLEFT", 9, 0); r.link:SetPoint("BOTTOM", r, "BOTTOMLEFT", 9, 0)
+		r.mark = r:CreateTexture(nil, "ARTWORK"); r.mark:SetSize(14, 14)
+		r.title = K.text(r, "body", "text"); r.title:SetWordWrap(false)
+		r.sub = K.text(r, "small", "textMuted"); r.sub:SetWordWrap(false)
+		r.go = CreateFrame("Button", nil, r)
+		r.go:SetSize(22, 22); r.go:SetPoint("RIGHT", -4, 0)
+		r.go.icon = r.go:CreateTexture(nil, "ARTWORK"); r.go.icon:SetSize(16, 16); r.go.icon:SetPoint("CENTER")
+		r.go.icon:SetTexture(K.MEDIA .. "icon-goto")
+		r.go:SetScript("OnClick", function(self)
+			local st = self:GetParent().step
+			if st and BP.PointAtQuest then BP.PointAtQuest(st.id, st.state, st.npc or st.title) end
+		end)
+		r.go:SetScript("OnEnter", function(self)
+			self.icon:SetVertexColor(BP.Color("place"))
+			local st = self:GetParent().step
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine("Show the way")
+			if st and st.npc then GameTooltip:AddLine(st.npc .. (st.zone and (", " .. st.zone) or ""), 1, 1, 1) end
+			GameTooltip:Show()
+		end)
+		r.go:SetScript("OnLeave", function(self) self.icon:SetVertexColor(BP.Color(self.bright and "place" or "textMuted")); GameTooltip:Hide() end)
+		r.asks = {}
+		c.steps[i] = r
+	end
+	return r
+end
+
+local function fillStep(r, step, isNext, last)
+	r.step = step
+	local done = step.state == "done"
+	r:SetHeight(done and STEP_DONE_H or STEP_H)
+	r.wash:SetShown(isNext)
+	r.link:SetShown(not last)
+	r.mark:ClearAllPoints(); r.mark:SetPoint("CENTER", r, "LEFT", 9, 0)
+	r.mark:SetTexture(K.MEDIA .. (done and "check" or isNext and "disc-16" or "ring"))
+	r.mark:SetVertexColor(BP.Color(done and "success" or isNext and "accent" or "textMuted"))
+	r.title:ClearAllPoints()
+	r.title:SetText((step.turnIn and "Hand in: " or "") .. step.title)
+	r.title:SetTextColor(BP.Color(done and "textMuted" or isNext and "accent" or "text"))
+	r.sub:ClearAllPoints()
+	-- Right to left: the way there, the gold, then each thing it asks.
+	for _, t in ipairs(r.asks) do t:Hide() end
+	r.go:SetShown(not done)
+	r.go.bright = isNext
+	r.go.icon:SetVertexColor(BP.Color(isNext and "place" or "textMuted"))
+	local x = -32
+	if not done then
+		local list = {}
+		for _, a in ipairs(step.asks) do list[#list + 1] = a end
+		if step.gold and step.gold > 0 then list[#list + 1] = { gold = step.gold } end
+		for n = #list, 1, -1 do
+			local t = r.asks[n] or makeAsk(r)
+			r.asks[n] = t
+			local w = fillAsk(t, list[n])
+			t:ClearAllPoints(); t:SetPoint("RIGHT", r, "RIGHT", x, 0)
+			x = x - w - 14
+		end
+	end
+	if done then
+		r.title:SetPoint("LEFT", 24, 0)
+		r.sub:Hide()
+	else
+		r.title:SetPoint("TOPLEFT", 24, -5)
+		r.sub:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -3)
+		local where = (step.npc and (step.npc .. (step.zone and ("  ·  " .. step.zone) or "")) or step.zone or "")
+		r.sub:SetText(where .. (step.group and ("  ·  " .. K.colored("warning", "Group")) or ""))
+		r.sub:Show()
+	end
+	r.title:SetPoint("RIGHT", r, "RIGHT", x - 4, 0)
+	r.sub:SetPoint("RIGHT", r, "RIGHT", x - 4, 0)
+	r:Show()
 end
 
 local STATUS = { done = { "Done", "success" }, now = { "Next", "accent" }, later = { "Later", "textMuted" } }
+
+local function chipText(st)
+	local bits = {}
+	local n = 0
+	for _, step in ipairs(st.steps or {}) do if step.state ~= "done" then n = n + 1 end end
+	if st.state ~= "done" then
+		if (st.gold or 0) > 0 then bits[#bits + 1] = "|T" .. GOLD_ICON .. ":12:12|t " .. math.floor(st.gold / 10000) end
+		if n > 0 then bits[#bits + 1] = "|T" .. K.MEDIA .. "icon-note:12:12|t " .. n .. (n == 1 and " step" or " steps") end
+		if st.group then bits[#bits + 1] = "|T" .. K.MEDIA .. "icon-group:12:12|t " .. K.colored("warning", "Group") end
+	end
+	return table.concat(bits, "    ")
+end
+
+-- The intro: your piece -> a quest chain -> its Tier 0.5 piece, as icons.
+local function makeFlow(p)
+	p.flow = {}
+	for i = 1, 3 do
+		local n = CreateFrame("Frame", nil, p)
+		n:SetSize(150, 56)
+		n.frame = CreateFrame("Frame", nil, n)
+		n.frame:SetSize(32, 32); n.frame:SetPoint("TOP")
+		n.icon = n.frame:CreateTexture(nil, "ARTWORK")
+		n.icon:SetPoint("TOPLEFT", 1, -1); n.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+		n.label = K.text(n, "small", "textDim", "CENTER")
+		n.label:SetPoint("TOP", n.frame, "BOTTOM", 0, -6)
+		p.flow[i] = n
+		if i < 3 then
+			n.arrow = p:CreateTexture(nil, "ARTWORK")
+			n.arrow:SetSize(14, 14); n.arrow:SetTexture(K.MEDIA .. "chevron-right")
+			n.arrow:SetVertexColor(BP.Color("accent"))
+		end
+	end
+end
+
+-- On a Dungeon Set 1: "these pieces turn into <Tier 0.5 set>", its pieces
+-- as icons either side of an arrow, and See how (that set's stage guide).
+function J.DrawUpgradeLink(set, up, y)
+	local body = ui.rscroll.child
+	local b = ui.upLink
+	if not b then
+		b = CreateFrame("Button", nil, body)
+		b:SetHeight(64)
+		b.bg = K.tex(b, "BACKGROUND", "accent"); b.bg:SetAllPoints(); b.bg:SetAlpha(0.08)
+		b.edge = K.tex(b, "ARTWORK", "accent"); b.edge:SetWidth(2); b.edge:SetPoint("TOPLEFT"); b.edge:SetPoint("BOTTOMLEFT")
+		b.from = CreateFrame("Frame", nil, b); b.from:SetSize(36, 36); b.from:SetPoint("LEFT", 16, 0)
+		b.from.icon = b.from:CreateTexture(nil, "ARTWORK"); b.from.icon:SetPoint("TOPLEFT", 1, -1); b.from.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+		b.from.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		b.arrow = b:CreateTexture(nil, "ARTWORK"); b.arrow:SetSize(16, 16); b.arrow:SetPoint("LEFT", b.from, "RIGHT", 10, 0)
+		b.arrow:SetTexture(K.MEDIA .. "chevron-right"); b.arrow:SetVertexColor(BP.Color("accent"))
+		b.to = CreateFrame("Frame", nil, b); b.to:SetSize(36, 36); b.to:SetPoint("LEFT", b.arrow, "RIGHT", 10, 0)
+		b.to.icon = b.to:CreateTexture(nil, "ARTWORK"); b.to.icon:SetPoint("TOPLEFT", 1, -1); b.to.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+		b.to.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		b.title = K.text(b, "label", "text"); b.title:SetPoint("TOPLEFT", b.to, "TOPRIGHT", 16, -1)
+		b.sub = K.text(b, "small", "textMuted"); b.sub:SetPoint("BOTTOMLEFT", b.to, "BOTTOMRIGHT", 16, 1)
+		b.go = K.pill(b, "See how", function() if b.up then state.set = b.up.id; J.Render() end end)
+		b.go:SetHeight(26); b.go:SetWidth(b.go.label:GetStringWidth() + 32); b.go:SetPoint("RIGHT", -14, 0)
+		b.go:SetOn(true)
+		b:SetScript("OnClick", function(self) if self.up then state.set = self.up.id; J.Render() end end)
+		ui.upLink = b
+	end
+	b.up = up
+	b:ClearAllPoints(); b:SetPoint("TOPLEFT", INSET, -y); b:SetPoint("RIGHT", body, "RIGHT", -INSET, 0)
+	local f, t = set.items[1], up.items[1]
+	local fr, fg, fb = K.itemColor(f)
+	local tr, tg, tb = K.itemColor(t)
+	b.from.icon:SetTexture(K.itemIcon(f)); BP.Border(b.from, fr, fg, fb, 0.85)
+	b.to.icon:SetTexture(K.itemIcon(t)); BP.Border(b.to, tr, tg, tb, 0.85)
+	b.title:SetText("Upgrades to " .. K.colored("accent", up.name))
+	b.sub:SetText("Tier 0.5: trade these pieces in, four quest stages from level 58")
+	b:Show()
+	return y + 64 + 14
+end
 
 -- Draws the path at y; returns the new y.
 function J.DrawPath(path, y)
@@ -923,41 +1132,58 @@ function J.DrawPath(path, y)
 	local p = ui.pathIntro
 	if not p then
 		p = CreateFrame("Frame", nil, body)
-		p.head = K.text(p, "label", "text")
-		p.head:SetPoint("TOPLEFT", 0, 0)
 		p.count = K.text(p, "small", "textMuted", "RIGHT")
 		p.count:SetPoint("TOPRIGHT", 0, 0)
-		p.text = K.text(p, "note", "textDim")
-		p.text:SetWordWrap(true)
+		p.note = K.text(p, "small", "textMuted", "CENTER")
 		p.segs = {}
+		makeFlow(p)
 		ui.pathIntro = p
 		ui.stages = pool(body, makeStage)
 	end
 	local w = math.max(300, (ui.rscroll:GetWidth() or 0) - 2 * INSET)
 	p:ClearAllPoints(); p:SetPoint("TOPLEFT", INSET, -y); p:SetWidth(w)
-	p.head:SetText("How Tier 0.5 works")
-	p.count:SetText(path.done .. " of " .. #path.stages .. " stages done")
-	-- The progress strip: a segment a stage.
+	-- The flow, with the first stage's own pieces as the example.
+	local first = path.stages[1]
+	local ex = { first and first.from[1], nil, first and first.to[1] }
+	local labels = { "Your Dungeon Set piece", "A short quest chain", "Its Tier 0.5 upgrade" }
+	local span = 3 * 150 + 2 * 40
+	local fx = math.floor((w - span) / 2)
+	for i, n in ipairs(p.flow) do
+		n:ClearAllPoints(); n:SetPoint("TOPLEFT", fx + (i - 1) * 190, 0)
+		if ex[i] then
+			n.icon:SetTexture(K.itemIcon(ex[i])); n.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			local qr, qg, qb = K.itemColor(ex[i]); BP.Border(n.frame, qr, qg, qb, 0.85)
+		else
+			n.icon:SetTexture(K.MEDIA .. "icon-note"); n.icon:SetTexCoord(0, 1, 0, 1)
+			n.icon:SetVertexColor(BP.Color("accent")); BP.Border(n.frame, 1, 1, 1, 0.12)
+		end
+		n.label:SetText(labels[i])
+		if n.arrow then n.arrow:ClearAllPoints(); n.arrow:SetPoint("CENTER", p, "TOPLEFT", fx + (i - 1) * 190 + 170, -16) end
+	end
+	p.note:ClearAllPoints(); p.note:SetPoint("TOP", 0, -64); p.note:SetWidth(w)
+	p.note:SetText("Four stages, from level 58. The pieces you hand in are used up.")
+	-- The progress strip: a segment a stage; what's left to pay at its right.
 	local n = #path.stages
 	local segW = (w - (n - 1) * 4) / n
+	local gold = 0
 	for i, st in ipairs(path.stages) do
+		gold = gold + (st.gold or 0)
 		local seg = p.segs[i]
 		if not seg then seg = p:CreateTexture(nil, "ARTWORK"); p.segs[i] = seg end
 		seg:ClearAllPoints(); seg:SetSize(segW, 4)
-		seg:SetPoint("TOPLEFT", (i - 1) * (segW + 4), -22)
+		seg:SetPoint("TOPLEFT", (i - 1) * (segW + 4), -104)
 		local col = st.state == "done" and "success" or st.state == "now" and "accent" or "text"
 		local r, g, b = BP.Color(col)
 		seg:SetColorTexture(r, g, b, st.state == "later" and 0.12 or 0.9)
 		seg:Show()
 	end
 	for i = n + 1, #p.segs do p.segs[i]:Hide() end
-	p.text:ClearAllPoints(); p.text:SetPoint("TOPLEFT", 0, -36); p.text:SetWidth(w)
-	p.text:SetText("You don't loot Tier 0.5. You trade your Dungeon Set 1 pieces for it, a few at a time, from level 58: "
-		.. "each stage below turns the pieces on the left into the ones on the right, after a short side chain. "
-		.. "The pieces you hand in are used up. Guide me walks a stage step by step.")
-	local ph = 36 + p.text:GetStringHeight()
+	p.count:ClearAllPoints(); p.count:SetPoint("TOPRIGHT", 0, -86)
+	p.count:SetText(path.done .. " of " .. n .. " stages done" .. (gold > 0 and ("    |T" .. GOLD_ICON .. ":12:12|t " .. math.floor(gold / 10000) .. " to go") or ""))
+	local ph = 112
 	p:SetHeight(ph); p:Show()
-	y = y + ph + 16
+	y = y + ph + 14
+	state.openStage = state.openStage or {}
 	for si, st in ipairs(path.stages) do
 		local c = ui.stages:Next()
 		c:ClearAllPoints(); c:SetPoint("TOPLEFT", INSET, -y); c:SetPoint("RIGHT", body, "RIGHT", -INSET, 0)
@@ -972,8 +1198,8 @@ function J.DrawPath(path, y)
 		c.numTick:SetVertexColor(BP.Color("bg"))
 		c.line:SetShown(si < #path.stages)
 		c.title:SetText(st.title)
-		local chain = st.chain and st.chain.total > 0 and ("side chain " .. st.chain.done .. "/" .. st.chain.total) or nil
-		c.where:SetText(table.concat({ st.npc or "", st.zone or "", chain or "" }, "  ·  "):gsub("^[%s·]+", ""):gsub("[%s·]+$", ""))
+		c.where:SetText(table.concat({ st.npc or "", st.zone or "" }, "  ·  "):gsub("^[%s·]+", ""):gsub("[%s·]+$", ""))
+		c.chips:SetText(chipText(st))
 		local sr, sg, sb = BP.Color(stat[2])
 		c.status.bg:SetColorTexture(sr, sg, sb, 0.16)
 		c.status.label:SetText(stat[1]); c.status.label:SetTextColor(sr, sg, sb)
@@ -981,7 +1207,7 @@ function J.DrawPath(path, y)
 		c.edge:SetShown(st.state == "now")
 		c.guide.quest = st.quest
 		c.guide:SetShown(st.state ~= "done")
-		c.card:SetAlpha(st.state == "later" and 0.8 or 1)
+		c.card:SetAlpha(st.state == "later" and 0.85 or 1)
 		-- X turns into Y: a row a slot, its Dungeon Set 1 piece -> its Tier 0.5 piece.
 		local fromOf = {}
 		for _, id in ipairs(st.from) do
@@ -989,7 +1215,7 @@ function J.DrawPath(path, y)
 			local g = it and BP.INV_GROUP[it.inv]
 			if g then fromOf[g] = id end
 		end
-		local py = 46
+		local py = 52
 		for _, r in ipairs(c.pairs) do r:Hide() end
 		for i, to in ipairs(st.to) do
 			local it = Polestar and Polestar.ItemDB and Polestar.ItemDB.Get and Polestar.ItemDB.Get(to)
@@ -1009,34 +1235,38 @@ function J.DrawPath(path, y)
 			r:Show()
 			py = py + PAIR_H
 		end
-		-- The checklist: the side chain, the materials (your count), the turn-in.
-		c.rule:ClearAllPoints(); c.rule:SetPoint("TOPLEFT", 14, -(py + 2)); c.rule:SetPoint("RIGHT", c.card, "RIGHT", -14, 0)
-		local items = {}
-		if st.chain and st.chain.total > 0 then
-			local lead = st.chain.done >= st.chain.total
-			items[#items + 1] = { lead or st.state == "done", "Side chain" .. ((not lead and st.chain.step) and ("  ·  next: " .. st.chain.step) or ""), st.chain.done .. "/" .. st.chain.total }
-		end
-		for _, m in ipairs(st.mats) do
-			items[#items + 1] = { m.have >= m.count, itemName(m.id), math.min(m.have, m.count) .. "/" .. m.count }
-		end
-		for _, id in ipairs(st.from) do
-			local have = Sets_Have and Sets_Have(id)
-			items[#items + 1] = { have, "Bring " .. itemName(id), have and "1/1" or "0/1" }
-		end
-		items[#items + 1] = { st.state == "done", "Turn in to " .. (st.npc or "the quest giver") .. (st.zone and (", " .. st.zone) or ""), "" }
-		local ly = py + 10
-		for _, l in ipairs(c.lines) do l:Hide() end
-		for i, it in ipairs(items) do
-			local l = stageLine(c, i)
-			l:ClearAllPoints(); l:SetPoint("TOPLEFT", 14, -ly); l:SetPoint("RIGHT", c.card, "RIGHT", -14, 0)
-			l.glyph:SetTexture(K.MEDIA .. (it[1] and "check" or "ring"))
-			l.glyph:SetVertexColor(BP.Color(it[1] and "success" or "textMuted"))
-			l.text:SetText(it[2])
-			l.text:SetTextColor(BP.Color(it[1] and "textMuted" or "textDim"))
-			l.count:SetText(it[3])
-			l.count:SetTextColor(BP.Color(it[1] and "success" or "textMuted"))
-			l:Show()
-			ly = ly + LINE_H
+		-- The steps: open on the stage you're on, folded on the others
+		-- (a row opens them); a done stage keeps only its pieces.
+		for _, r in ipairs(c.steps) do r:Hide() end
+		c.fold:Hide()
+		local open = state.openStage[st.quest]
+		if open == nil then open = st.state == "now" end
+		local steps = st.steps or {}
+		local ly = py + 6
+		if st.state ~= "done" and #steps > 0 then
+			c.rule:ClearAllPoints(); c.rule:SetPoint("TOPLEFT", 14, -(py + 2)); c.rule:SetPoint("RIGHT", c.card, "RIGHT", -14, 0)
+			c.rule:Show()
+			c.fold.quest, c.fold.open = st.quest, open
+			c.fold:ClearAllPoints(); c.fold:SetPoint("TOPLEFT", 14, -ly); c.fold:SetPoint("RIGHT", c.card, "RIGHT", -14, 0)
+			c.fold.chev:SetTexture(K.MEDIA .. (open and "chevron-down" or "chevron-right"))
+			local left = 0
+			for _, step in ipairs(steps) do if step.state ~= "done" then left = left + 1 end end
+			c.fold.label:SetText(open and "Hide the steps" or ("Show the " .. left .. (left == 1 and " step" or " steps")))
+			c.fold:Show()
+			ly = ly + 28
+			if open then
+				local nextDone = false
+				for i, step in ipairs(steps) do
+					local r = stepRow(c, i)
+					local isNext = not nextDone and step.state ~= "done" and st.state == "now"
+					if step.state ~= "done" then nextDone = true end
+					r:ClearAllPoints(); r:SetPoint("TOPLEFT", 14, -ly); r:SetPoint("RIGHT", c.card, "RIGHT", -14, 0)
+					fillStep(r, step, isNext, i == #steps)
+					ly = ly + r:GetHeight()
+				end
+			end
+		else
+			c.rule:Hide()
 		end
 		local h = ly + 10
 		c:SetHeight(h)
@@ -1055,6 +1285,7 @@ local function renderSets(keepScroll)
 	ui.shownSet = nil
 	ui.pinAll:Hide()
 	if ui.pathIntro then ui.pathIntro:Hide(); ui.stages:Reset() end
+	if ui.upLink then ui.upLink:Hide() end
 	if not (Sets and Sets.Ready()) then
 		ui.title:SetText("Sets")
 		ui.sub:SetText("")
@@ -1119,7 +1350,14 @@ local function renderSets(keepScroll)
 		local path = Sets.Path and Sets.Path(sel)
 		ui.pinAll.label:SetText(path and "Plan the upgrade" or "Pin missing pieces")
 		ui.pinAll:SetWidth(ui.pinAll.label:GetStringWidth() + 32)
-		if path then y = J.DrawPath(path, y) end
+		-- Its stages carry their own headings: the drop columns go.
+		ui.cols:SetShown(not path)
+		if path then y = J.DrawPath(path, y)
+		else
+			-- A Dungeon Set 1: what it turns into, one click from its guide.
+			local up = Sets.UpgradeOf and Sets.UpgradeOf(sel)
+			if up then y = J.DrawUpgradeLink(sel, up, y) end
+		end
 		local h = ui.heads:Next()
 		h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("RIGHT", body, "RIGHT", 0, 0)
 		h.glyph:SetTexture(K.MEDIA .. (sel.kind == "raid" and "icon-elite" or "icon-dungeon"))
@@ -1152,6 +1390,7 @@ local function renderSets(keepScroll)
 end
 
 function J.Render(keepScroll)
+	if ui and ui.cols then ui.cols:Show() end
 	if not (page and page:IsShown()) then return end
 	if ui.detail then ui.detail:Hide() end
 	for _, b in ipairs(ui.kinds) do b:SetOn(b.key == state.kind) end

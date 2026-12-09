@@ -352,13 +352,112 @@ local function npcPlace(ids)
 	return n.name, zone
 end
 
+local KILL_KINDS = { kill = true, event = true }
+-- A chain step: { id, title, state, npc, zone, giver (npc id), ender,
+-- asks = { { id = item, count, have } | { kill = text, count } }, gold
+-- (copper), group (a group quest) }.
+local stepCache = {} -- quest id -> the step's fixed parts (the data doesn't change in a session)
+
+function S.Step(id, title, state, rec, turnIn)
+	local key = tostring(id) .. (turnIn and "t" or "")
+	local fixed = stepCache[key]
+	if fixed then
+		local step = { id = id, title = title or fixed.title, state = state, asks = {}, npc = fixed.npc, zone = fixed.zone,
+			gold = fixed.gold, group = fixed.group, turnIn = turnIn }
+		for _, a in ipairs(fixed.asks) do
+			step.asks[#step.asks + 1] = { id = a.id, kill = a.kill, count = a.count, have = a.id and count(a.id) or nil }
+		end
+		return step
+	end
+	local C = codex()
+	if not rec then
+		local ok, r = pcall(function() return C and C.Quest(id) end)
+		rec = ok and r or nil
+	end
+	local step = { id = id, title = title or (rec and rec.title) or ("Quest " .. tostring(id)), state = state, asks = {} }
+	local giver = rec and rec.start and rec.start.npc and rec.start.npc[1]
+	local ender = rec and rec["end"] and rec["end"].npc and rec["end"].npc[1]
+	step.npc, step.zone = npcPlace({ ((state == "log" or turnIn) and ender) or giver or ender })
+	step.turnIn = turnIn
+	for _, o in ipairs(rec and rec.objectives or {}) do
+		if o.type == "item" and o.id then
+			step.asks[#step.asks + 1] = { id = o.id, count = o.count or 1, have = count(o.id) }
+		elseif KILL_KINDS[o.type] then
+			step.asks[#step.asks + 1] = { kill = o.text or "", count = o.count or 1 }
+		end
+	end
+	for _, b in ipairs(rec and rec.bring or {}) do
+		step.asks[#step.asks + 1] = { id = b.item, count = b.count or 1, have = count(b.item) }
+	end
+	local F = BP.Forever
+	step.gold = F and F.QUEST_GOLD and F.QUEST_GOLD[id] or nil
+	local kind = rec and rec.kind
+	step.group = kind == "group-elite" or kind == "dungeon" or kind == "raid" or nil
+	stepCache[key] = step
+	return S.Step(id, title, state, nil, turnIn)
+end
+
 -- The set's upgrade stages (nil: not a Tier 0.5 set): { intro, stages = {
 -- { n, quest, title, npc, zone, from = { ids: Dungeon Set 1 pieces it takes },
 -- to = { ids: this set's pieces it gives }, mats = { { id, count, have } },
 -- chain = { done, total, step (title of the next one) }, state = "done" |
 -- "now" | "later" } }, done }. From the stage quests themselves (Polestar's
 -- Codex) and Polestar's chain progress.
+-- Dungeon Set 1 piece -> the Tier 0.5 stage quest it's handed in at, read
+-- once from the stage quests (Forever.lua's map) for your side.
+local handInIndex
+local function handIns()
+	if handInIndex then return handInIndex end
+	local T05, C = BP.Forever and BP.Forever.T05, codex()
+	if not (T05 and C) then return {} end
+	local side = (UnitFactionGroup and UnitFactionGroup("player")) == "Horde" and "H" or "A"
+	local idx, seen = {}, {}
+	for _, m in pairs(T05) do
+		local q = m[side] or m.A or m.H
+		if q and not seen[q] then
+			seen[q] = true
+			local ok, rec = pcall(C.Quest, q)
+			for _, o in ipairs(ok and rec and rec.objectives or {}) do
+				if o.type == "item" and o.id and group(o.id) then idx[o.id] = q end
+			end
+		end
+	end
+	if next(idx) then handInIndex = idx end -- (none yet: the Codex may still be loading)
+	return idx
+end
+
+-- The Tier 0.5 set a Dungeon Set 1 set turns into (from the sets listed), or nil.
+function S.UpgradeOf(set)
+	if not (set and set.items) then return nil end
+	local idx = handIns()
+	local quests = {}
+	for _, id in ipairs(set.items) do if idx[id] then quests[idx[id]] = true end end
+	if not next(quests) then return nil end
+	local T05 = BP.Forever.T05
+	local side = (UnitFactionGroup and UnitFactionGroup("player")) == "Horde" and "H" or "A"
+	for _, other in ipairs(S.List()) do
+		for _, id in ipairs(other.items) do
+			local m = T05[id]
+			local q = m and (m[side] or m.A or m.H)
+			if q and quests[q] then return other end
+		end
+	end
+	return nil
+end
+
+local pathCache = {} -- set's first item -> { at, path }: the Sets view redraws often
+local PATH_TTL = 3
+
 function S.Path(set)
+	local key = set and set.items and set.items[1]
+	local hit = key and pathCache[key]
+	if hit and GetTime and GetTime() - hit.at < PATH_TTL then return hit.path end
+	local path = S.BuildPath(set)
+	if key and GetTime then pathCache[key] = { at = GetTime(), path = path } end
+	return path
+end
+
+function S.BuildPath(set)
 	local T05 = BP.Forever and BP.Forever.T05
 	if not (T05 and set) then return nil end
 	local side = (UnitFactionGroup and UnitFactionGroup("player")) == "Horde" and "H" or "A"
@@ -381,7 +480,7 @@ function S.Path(set)
 	table.sort(stages, function(a, b) return a.n < b.n end)
 	local C = codex()
 	local L = Polestar and Polestar.Lookup
-	local done, prevQuest = 0, nil
+	local done, prevQuest, prevTitle = 0, nil, nil
 	for _, st in ipairs(stages) do
 		local ok, rec = pcall(function() return C and C.Quest(st.quest) end)
 		rec = ok and rec or nil
@@ -401,7 +500,9 @@ function S.Path(set)
 		if okP and type(prog) == "table" and type(prog.quests) == "table" then
 			local list, from, to = prog.quests, 0, #prog.quests
 			for i, e in ipairs(list) do
-				if prevQuest and e.id == prevQuest then from = i end
+				-- The stage before, by id or by title (the chain may list another
+				-- class's copy of it).
+				if prevQuest and (e.id == prevQuest or (prevTitle and e.title == prevTitle)) and i < to then from = i end
 				if e.id == st.quest then to = i end
 			end
 			local d, n, nextStep = 0, 0, nil
@@ -411,9 +512,19 @@ function S.Path(set)
 				if e.state == "done" then d = d + 1 elseif not nextStep then nextStep = e end
 			end
 			st.chain = { done = d, total = n, step = nextStep and nextStep.title, stepWhy = nextStep and nextStep.why }
+			-- Each step, for the card: who gives it and where, what it asks
+			-- (items with your count, kills), the gold it takes.
+			st.steps = {}
+			for i = from + 1, to - 1 do
+				st.steps[#st.steps + 1] = S.Step(list[i].id, list[i].title, list[i].state)
+			end
 			last = list[to]
 		end
-		prevQuest = st.quest
+		prevQuest, prevTitle = st.quest, st.title
+		-- The stage's own quest, last: the pieces to bring, its materials, its gold.
+		st.steps = st.steps or {}
+		local own = S.Step(st.quest, st.title, nil, rec, true)
+		st.steps[#st.steps + 1] = own
 		local K = Polestar and Polestar.Compat
 		local finished = (last and last.state == "done") or (K and K.IsQuestCompleted and K.IsQuestCompleted(st.quest)) or false
 		if not finished then
@@ -421,6 +532,13 @@ function S.Path(set)
 			for _, id in ipairs(st.to) do if not S.Have(id) then finished = false end end
 		end
 		st.finished = finished and true or false
+		own.state = st.finished and "done" or nil
+		-- Gold still to pay, and whether any step wants a group.
+		st.gold = 0
+		for _, step in ipairs(st.steps) do
+			if step.state ~= "done" then st.gold = st.gold + (step.gold or 0) end
+			if step.group then st.group = true end
+		end
 		if st.finished then done = done + 1 end
 	end
 	local nowSet = false
@@ -430,4 +548,71 @@ function S.Path(set)
 		else st.state = "later" end
 	end
 	return { stages = stages, done = done }
+end
+
+---------------------------------------------------------------------------
+-- The road to 60: the stages of gearing, and where your worn gear is on it
+---------------------------------------------------------------------------
+
+-- Leveling greens -> dungeon blues -> Dungeon Set 1 -> Tier 0.5 -> raid
+-- epics. A worn piece's stage: Tier 0.5 (Forever.lua's map), Dungeon Set 1
+-- (a piece a Tier 0.5 stage takes), an epic or a raid-only drop, a blue, or
+-- else leveling gear.
+S.LADDER = {
+	{ key = "leveling", label = "Leveling gear", short = "Leveling", icon = "icon-level" },
+	{ key = "blues", label = "Dungeon blues", short = "Blues", icon = "icon-dungeon" },
+	{ key = "d1", label = "Dungeon Set 1", short = "Set 1", icon = "layers" },
+	{ key = "t05", label = "Tier 0.5", short = "Tier 0.5", icon = "qol-upgrade" },
+	{ key = "raid", label = "Raid gear", short = "Raids", icon = "icon-elite" },
+}
+
+local function quality(id, inv)
+	local q = inv and GetInventoryItemQuality and GetInventoryItemQuality("player", inv)
+	if not q and C_Item and C_Item.GetItemQualityByID then
+		local ok, v = pcall(C_Item.GetItemQualityByID, id)
+		q = ok and v or nil
+	end
+	return q or 0
+end
+
+-- A piece's stage on the road (1-5).
+function S.Stage(id, inv)
+	if not id then return nil end
+	local T05 = BP.Forever and BP.Forever.T05
+	if T05 and T05[id] then return 4 end
+	if handIns()[id] then return 3 end
+	local q = quality(id, inv)
+	if q >= 4 or (BP.RaidOnly and BP.RaidOnly(id)) then return 5 end
+	if q >= 3 then return 2 end
+	return 1
+end
+
+-- Your worn gear on the road: { steps = { {key, label, short, icon, n} },
+-- here = the stage most of it has reached (the middle piece's), worn = pieces
+-- counted }. An empty slot isn't counted.
+function S.Ladder()
+	local steps = {}
+	for i, st in ipairs(S.LADDER) do steps[i] = { key = st.key, label = st.label, short = st.short, icon = st.icon, n = 0 } end
+	local got = {}
+	for _, sl in ipairs(BP.SLOTS or {}) do
+		local id = GetInventoryItemID and GetInventoryItemID("player", sl.inv)
+		local stage = id and S.Stage(id, sl.inv)
+		if stage then
+			steps[stage].n = steps[stage].n + 1
+			got[#got + 1] = stage
+		end
+	end
+	table.sort(got)
+	return { steps = steps, here = got[math.ceil(#got / 2)] or 1, worn = #got }
+end
+
+-- Your Dungeon Set 1 set and the Tier 0.5 set it becomes, from the sets
+-- listed (nil, nil until the Sets view's index is built).
+function S.MyUpgradeSets()
+	if not S.Ready() then return nil, nil end
+	for _, set in ipairs(S.List()) do
+		local up = set.kind == "dungeon" and S.UpgradeOf(set)
+		if up and up ~= set then return set, up end
+	end
+	return nil, nil
 end

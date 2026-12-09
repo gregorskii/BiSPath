@@ -55,6 +55,14 @@ F.GONE_WHY = {
 	item = "not in Forever yet (Darkmoon decks can't be turned in)",
 }
 
+-- Gold a quest takes at its hand-in (Polestar's quest records carry its
+-- items, not its gold): Tier 0.5's chain, from the quests' own text.
+F.QUEST_GOLD = { [8921] = 400000 } -- The Ectoplasmic Distiller: 40g
+for _, q in ipairs({ 84147, 84148, 84149, 84150, 84151, 84152, 84153, 84154, 84155, 84156, 84157,
+	84158, 84159, 84160, 84161, 84162, 97411, 97447 }) do
+	F.QUEST_GOLD[q] = 200000 -- An Earnest Proposition: 20g
+end
+
 -- Reputation gates: item -> { faction, standing, npc }. Darkspear Raiders by
 -- slot as the rest of its stock (Friendly trinkets, Honored neck/ring/cloak,
 -- Revered weapons and off-hands, Exalted shoulders and gloves); Barkskin

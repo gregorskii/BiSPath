@@ -1378,6 +1378,20 @@ local function zoneName(map)
 	return info and info.name or nil
 end
 
+-- Polestar's arrow to a quest's giver (or, in your log, its ender): the
+-- Sets view's chain steps. -> true when it points.
+function BP.PointAtQuest(id, state, title)
+	local stop = stopFor(id, state == "log" and "log" or nil)
+	local Nav = Polestar and Polestar.Nav and Polestar.Nav.API
+	if stop and stop.map and Nav and Nav.Navigate and Nav.Navigate(OWNER, stop.map, stop.x, stop.y, stop.name or title) then
+		BP.Print("Polestar's arrow: " .. tostring(stop.name or title or "?") .. (zoneName(stop.map) and (", " .. zoneName(stop.map)) or ""))
+		return true
+	end
+	BP.Print("No place to point to for " .. tostring(title or "this step") .. ".")
+	return false
+end
+
+
 local function codex() return Polestar and Polestar.Codex end
 
 local function npcName(id)
@@ -2620,6 +2634,130 @@ local function repStrip(list, y)
 	return y + 6
 end
 
+-- The road to 60: gearing's five stages in a row, how many of your worn
+-- pieces are at each, and the one most of them have reached. Newcomers don't
+-- know the road exists; each stage says what it is and opens where to get it.
+local LADDER_H = 46
+local LADDER_TIP = {
+	leveling = { "Quest rewards and drops you pick up on the way to 60, mostly green (uncommon) items.",
+		"Swap them out as soon as you can: the plan below lists what to get next, slot by slot." },
+	blues = { "Rare (blue) items from level-60 dungeons such as Stratholme, Scholomance and Blackrock Spire, and from their quests. The best of them is called your pre-raid best in slot (BiS).",
+		"Click to open the dungeons, each with what it drops for you." },
+	d1 = { "Your class's blue dungeon set (Dungeon Set 1), eight pieces from the same level-60 dungeons. Wearing more pieces turns on set bonuses.",
+		"Click to see your set: each piece, where it drops, and which you have." },
+	t05 = { "Tier 0.5: a quest chain from level 58 upgrades your Dungeon Set 1 pieces, in four stages, into a stronger set.",
+		"Click to see the steps: who to talk to, what to bring and what it costs." },
+	raid = { "Epic (purple) gear from raids such as Onyxia's Lair, done with a raid group.",
+		"Click to open the raids, each with what it drops for you." },
+}
+
+function BP.OpenJournal(kind, setId)
+	local J = BP.Journal
+	if not (J and J.state and frame) then return end
+	J.state.kind, J.state.query, J.state.open = kind, nil, nil
+	if kind == "sets" then J.state.set = setId or J.state.set else J.state.sel = nil end
+	selectTab("dungeons")
+end
+
+local function ladderClick(key)
+	local Sets = BP.Sets
+	if key == "blues" then BP.OpenJournal("dungeon")
+	elseif key == "raid" then BP.OpenJournal("raid")
+	elseif key == "d1" or key == "t05" then
+		local d1, t05 = nil, nil
+		if Sets then d1, t05 = Sets.MyUpgradeSets() end
+		BP.OpenJournal("sets", key == "d1" and d1 and d1.id or (t05 and t05.id))
+	end
+end
+
+local function ladderStrip(list, y)
+	local Sets = BP.Sets
+	local L = controls.ladder
+	local lad = Sets and Sets.Ladder and Sets.Ladder()
+	if not (lad and lad.worn > 0) then
+		if L then L:Hide() end
+		return y
+	end
+	if not L then
+		L = CreateFrame("Frame", nil, list)
+		L:SetHeight(LADDER_H - 8)
+		L.steps = {}
+		for i, st in ipairs(Sets.LADDER) do
+			local b = CreateFrame("Button", nil, L)
+			b.key = st.key
+			b.bg = tex(b, "BACKGROUND", "panelAlt")
+			b.bg:SetAllPoints()
+			b.hl = b:CreateTexture(nil, "HIGHLIGHT"); b.hl:SetAllPoints(); b.hl:SetColorTexture(1, 1, 1, 0.05)
+			b.icon = b:CreateTexture(nil, "ARTWORK")
+			b.icon:SetSize(16, 16)
+			b.icon:SetPoint("LEFT", 10, 0)
+			b.icon:SetTexture(MEDIA .. st.icon)
+			b.label = text(b, "label", "text")
+			b.label:SetPoint("TOPLEFT", b.icon, "TOPRIGHT", 8, 6)
+			b.label:SetPoint("RIGHT", -6, 0)
+			b.label:SetWordWrap(false)
+			b.sub = text(b, "small", "textMuted")
+			b.sub:SetPoint("TOPLEFT", b.label, "BOTTOMLEFT", 0, -2)
+			b.sub:SetPoint("RIGHT", -6, 0)
+			b.sub:SetWordWrap(false)
+			-- The road's direction: a chevron in the gap before each stage.
+			if i > 1 then
+				b.arrow = b:CreateTexture(nil, "ARTWORK")
+				b.arrow:SetSize(8, 8)
+				b.arrow:SetPoint("RIGHT", b, "LEFT", -1, 0)
+				b.arrow:SetTexture(MEDIA .. "chevron-right")
+				b.arrow:SetVertexColor(BP.Color("textMuted"))
+			end
+			b:SetScript("OnClick", function(self) ladderClick(self.key) end)
+			b:SetScript("OnEnter", function(self)
+				local tip = LADDER_TIP[self.key]
+				GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+				GameTooltip:AddLine(self.title or "")
+				if self.n then
+					GameTooltip:AddLine(self.n == 0 and "None of your gear yet." or (self.n .. (self.n == 1 and " piece" or " pieces") .. " of your gear."), 1, 0.82, 0)
+				end
+				GameTooltip:AddLine(tip[1], 0.8, 0.8, 0.8, true)
+				GameTooltip:AddLine(tip[2], 0.6, 0.6, 0.6, true)
+				GameTooltip:Show()
+			end)
+			b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+			L.steps[i] = b
+		end
+		controls.ladder = L
+	end
+	local d1 = Sets.MyUpgradeSets()
+	local gap = 12
+	local n = #L.steps
+	local w = math.floor(((list:GetWidth() or 600) - gap * (n - 1)) / n)
+	for i, b in ipairs(L.steps) do
+		local st = lad.steps[i]
+		local here, past = i == lad.here, i < lad.here
+		b.n, b.title = st.n, (st.key == "d1" and d1 and d1.name) and (st.label .. ": " .. d1.name) or st.label
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", (i - 1) * (w + gap), 0)
+		b:SetSize(w, LADDER_H - 8)
+		b.label:SetText(w >= 130 and st.label or st.short)
+		b.label:SetTextColor(BP.Color(here and "accent" or (past and "textDim" or "text")))
+		b.icon:SetVertexColor(BP.Color(here and "accent" or (past and "success" or "textDim")))
+		if here then
+			b.sub:SetText(colored("accent", "You're here") .. (st.n > 0 and colored("textMuted", "  ·  " .. st.n) or ""))
+		elseif i == lad.here + 1 then
+			b.sub:SetText(colored("text", "Next") .. (st.n > 0 and colored("textMuted", "  ·  " .. st.n) or ""))
+		else
+			b.sub:SetText(st.n > 0 and (st.n .. (st.n == 1 and " piece" or " pieces")) or (past and "" or "Later"))
+		end
+		local r, g, bb = BP.Color(here and "accent" or "panelAlt")
+		b.bg:SetColorTexture(r, g, bb, here and 0.16 or 1)
+		BP.Border(b, r, g, bb, here and 0.7 or 0.12)
+		b:Show()
+	end
+	L:ClearAllPoints()
+	L:SetPoint("TOPLEFT", 0, -y)
+	L:SetPoint("TOPRIGHT", 0, -y)
+	L:Show()
+	return y + LADDER_H
+end
+
 local function compareStrip(list, y)
 	local totals = BP.TierTotals(plan)
 	local hasTiers = false
@@ -2841,6 +2979,7 @@ function Refresh()
 	for _, r in ipairs(rows) do r:Hide() end
 	if not plan then
 		controls.listHead:Hide()
+		if controls.ladder then controls.ladder:Hide() end
 		if controls.compare then controls.compare:Hide(); if controls.compare.toggle then controls.compare.toggle:Hide() end end
 		for _, r in ipairs(compareRows) do r:Hide() end
 		pages.plan.empty:Show()
@@ -2861,6 +3000,7 @@ function Refresh()
 			return false
 		end)
 	end
+	y = ladderStrip(list, y)
 	y = compareStrip(list, y)
 	-- Every slot at each effort, instead of the plan's rows.
 	local grid = s.compareView and controls.compare and controls.compare:IsShown()

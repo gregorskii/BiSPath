@@ -2343,6 +2343,34 @@ do
 	assert(s1.from[1] == 16722 and s1.to[1] == 226970 and s1.mats[1].id == 21150 and s1.mats[1].count == 15, "stage 1: Lightforge Bracers and 15 samples -> Soulforge Bracers")
 	assert(s1.state == "done" and s2.state == "now" and path.done == 1, "stage 1 done, stage 2 next")
 	assert(s2.chain.total == 2 and s2.chain.done == 1 and s2.chain.step == "Return to Deliana", "stage 2's own side chain: 1 of 2, next Return to Deliana")
+	-- Its steps, for the card: the side chain's, then its own hand-in with the pieces to bring.
+	assert(#s2.steps == 3 and s2.steps[1].state == "done" and s2.steps[2].title == "Return to Deliana", "stage 2's steps: the side chain's two")
+	local own = s2.steps[3]
+	assert(own.turnIn and own.id == 84166 and own.asks[1].id == 16724 and own.asks[1].count == 1, "then the hand-in: the gauntlets to bring")
+	-- Gold: An Earnest Proposition takes 20g; stage 1 is done, so nothing left to pay there.
+	assert(s1.steps[#s1.steps].gold == 200000 and s1.gold == 0, "20g at stage 1's hand-in, paid")
+	-- The card draws: the stage you're on open, its steps' asks as tiles.
+	if BP.Journal and BP.Journal.DrawPath and BiSPathFrame then
+		BP.Toggle("dungeons")
+		BP.Journal.state.kind = "sets"
+		local ok, err = pcall(BP.Journal.DrawPath, path, 0)
+		assert(ok, "the path draws: " .. tostring(err))
+	end
+	-- The road to 60: each worn piece at its stage, and where most of them are.
+	local worn = { [1] = 1001, [2] = 1008, [3] = 1012, [9] = 226970, [10] = 16724 }
+	local qual = { [1] = 2, [2] = 3, [3] = 4, [9] = 3, [10] = 3 }
+	GetInventoryItemID = function(_, inv) return worn[inv] end
+	GetInventoryItemQuality = function(_, inv) return qual[inv] end
+	assert(BP.Sets.Stage(226970, 9) == 4 and BP.Sets.Stage(16724, 10) == 3, "a Tier 0.5 piece, a Dungeon Set 1 piece")
+	assert(BP.Sets.Stage(1001, 1) == 1 and BP.Sets.Stage(1008, 2) == 2 and BP.Sets.Stage(1012, 3) == 5, "a green, a blue, an epic")
+	local lad = BP.Sets.Ladder()
+	assert(lad.worn == 5 and lad.here == 3 and lad.steps[4].n == 1 and lad.steps[1].n == 1, "five pieces, the middle one at Dungeon Set 1")
+	if BiSPathFrame then
+		BP.Toggle("plan")
+		local ok, err = pcall(BP.RunOptimize)
+		assert(ok, "the plan draws with the ladder: " .. tostring(err))
+	end
+	GetInventoryItemID, GetInventoryItemQuality = nil, nil
 	assert(BP.Sets.Path({ items = { 1004 } }) == nil, "not a Tier 0.5 set: no path")
 	P.Codex.Quest, P.Lookup.ChainProgress = oldQ, oldProg
 	ENV.items[226970], ENV.items[226975], ENV.items[16722], ENV.items[16724] = nil, nil, nil, nil
