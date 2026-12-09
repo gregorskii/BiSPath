@@ -691,9 +691,152 @@ end
 -- reagents at Polestar's Auction House prices. A Darkmoon Faire prize with no
 -- gold price is bought with tickets: their turn-ins are counted as time.
 local FAIRE_TICKETS_SECONDS = 2 * 3600 -- rough: the turn-ins for one prize
+-- The Faire's ticket prizes (Gelvas Grimegate, "Ticket Redemption", takes
+-- tickets only, whatever gold price the data gives): tickets each. The
+-- guides' prices; a prize not listed counts FAIRE_TICKETS_SECONDS.
+local TICKETS = { [19426] = 1200, [19491] = 1200, [19291] = 50 } -- Orb, Amulet of the Darkmoon; Darkmoon Storage Box
+BP.FAIRE_TICKETS = TICKETS
+-- The top turn-ins: 20 tickets for so many of an item you can buy.
+local TURN_INS = { { item = 12644, n = 8, name = "Dense Grinding Stones" }, { item = 15994, n = 6, name = "Thorium Widgets" },
+	{ item = 15564, n = 8, name = "Rugged Armor Kits" } }
+local TURN_IN_SECONDS = 15 * 60 -- making or gathering one turn-in's items, with no price to buy them at
+local function ticketVendor(npcId)
+	local C = codex()
+	local ok, n = pcall(function() return npcId and C and C.Npc(npcId) end)
+	local sub = ok and n and n.subName
+	return npcId == 14828 or (type(sub) == "string" and sub:find("Ticket", 1, true) ~= nil)
+end
+BP.TicketVendor = ticketVendor
+-- A ticket prize: gold (buying the cheapest turn-in's items), seconds, a note.
+-- `tickets`: the count, when known (a vendor's window read), else the table's.
+local function ticketCost(itemId, tickets)
+	tickets = tickets or TICKETS[itemId]
+	if not tickets then return 0, FAIRE_TICKETS_SECONDS, "Darkmoon Faire tickets (estimate)" end
+	local turnIns = math.ceil(tickets / 20)
+	local M = Polestar and Polestar.Materials
+	local best
+	for _, t in ipairs(TURN_INS) do
+		local ok, price = false, nil
+		if M and M.Price then ok, price = pcall(M.Price, t.item, t.n * turnIns) end
+		if ok and type(price) == "number" and price > 0 and (not best or price < best.price) then best = { price = price, t = t } end
+	end
+	local what = tickets .. " Darkmoon Faire tickets: " .. turnIns .. " turn-ins of 20 (they stop at a Darkmoon Faire reputation cutoff: check yours)"
+	if best then
+		return best.price, turnIns * 60 + 1800, what .. " (" .. (best.t.n * turnIns) .. " " .. best.t.name .. " at the Auction House)"
+	end
+	return 0, turnIns * TURN_IN_SECONDS, what .. " (no Auction House prices for their items: the time to make or gather them, rough)"
+end
+BP.TicketCost = ticketCost
+
+-- What vendors really charge. The data's vendor price is the item's own
+-- gold value, also for a vendor that wants something else (Gelvas Grimegate's
+-- tickets, Pix Xizzix's Tarnished Undermine Reals). A merchant window you
+-- open is read (BP.ReadMerchant) and kept, account-wide:
+-- BiSPathDB.merchants[npc][item] = { gold (copper), cur = { { id, n, name } } }.
+local CURRENCY = {
+	[19182] = { tickets = true }, -- Darkmoon Faire Prize Ticket
+	[226404] = { secs = 600, name = "Tarnished Undermine Reals", how = "from the bosses of level 55+ dungeons, one per boss a day" },
+}
+BP.CURRENCY = CURRENCY
+-- Vendors known to want a currency, before their window is read: npc -> currency item.
+local CURRENCY_VENDORS = { [227853] = 226404 } -- Pix Xizzix, Undermine Trader
+local REALS_GUESS = 100 -- Reals a piece, unread and not in REALS (guides: 100 to 125 for his best)
+-- His prices the guides agree on (Method, Mobalytics, Icy Veins, Conquest Capped), until his window is read.
+local REALS = { [272394] = 100, [272413] = 75 } -- Penitent's Cinch, Drape of Recovery
+function BP.MerchantPrice(npc, item)
+	local m = BP.Account().merchants
+	return m and m[npc] and m[npc][item] or nil
+end
+
+-- A currency of the Currency tab by its name (Forever may keep Reals there,
+-- not in your bags): how many you have, or nil.
+local function currencyByName(name)
+	local CI = C_CurrencyInfo
+	if not (name and CI and CI.GetCurrencyListSize and CI.GetCurrencyListInfo) then return nil end
+	local okN, size = pcall(CI.GetCurrencyListSize)
+	for i = 1, (okN and size) or 0 do
+		local ok, info = pcall(CI.GetCurrencyListInfo, i)
+		if ok and type(info) == "table" and not info.isHeader and type(info.name) == "string"
+			and (info.name == name or info.name .. "s" == name or info.name == name .. "s") then
+			return info.quantity or 0
+		end
+	end
+	return nil
+end
+
+-- How many of a currency you hold: the item in your bags and bank (as the
+-- game last saw it), or the Currency tab's count of that name.
+local function holding(id, name)
+	if not id and not name then return 0 end
+	local n = 0
+	if id then
+		local Count = (C_Item and C_Item.GetItemCount) or GetItemCount
+		local ok, c = pcall(Count or function() return 0 end, id, true)
+		n = (ok and type(c) == "number") and c or 0
+	end
+	if n == 0 then
+		local kind = id and CURRENCY[id]
+		n = currencyByName(name or (kind and kind.name)) or 0
+	end
+	return n
+end
+BP.Holding = holding
+
+-- Gold, seconds and a note for a recorded price: what you hold of its
+-- currency counts against it (Reals or tickets already in your bags).
+local function recordedCost(rec, itemId, from)
+	local copper, extra, notes = rec.gold or 0, 0, {}
+	for _, c in ipairs(rec.cur or {}) do
+		local kind = CURRENCY[c.id]
+		if not kind and c.name then
+			for cid, k in pairs(CURRENCY) do
+				if k.name and (k.name == c.name or k.name == c.name .. "s") then kind, c.id = k, cid end
+			end
+		end
+		local have = (kind and holding(c.id, c.name)) or 0
+		local need = math.max(0, c.n - have)
+		local haveText = have > 0 and (", you have " .. have) or ""
+		if kind and need == 0 then
+			notes[#notes + 1] = c.n .. " " .. (kind.name or "Darkmoon Faire tickets") .. " (you have " .. have .. ": enough)"
+		elseif kind and kind.tickets then
+			local g, sec, note = ticketCost(itemId, need)
+			copper, extra = copper + g, extra + sec
+			notes[#notes + 1] = note .. (have > 0 and (" (" .. need .. " more: you have " .. have .. ")") or "")
+		elseif kind then
+			extra = extra + need * kind.secs
+			notes[#notes + 1] = c.n .. " " .. kind.name .. haveText .. (have > 0 and (", " .. need .. " to go") or "") .. " (" .. kind.how .. ")"
+		else
+			-- Another item as payment: its Auction House price, else ten minutes each.
+			local M = Polestar and Polestar.Materials
+			local ok, price = false, nil
+			if c.id and M and M.Price then ok, price = pcall(M.Price, c.id, c.n) end
+			if ok and type(price) == "number" then copper = copper + price else extra = extra + c.n * 600 end
+			notes[#notes + 1] = c.n .. " " .. (c.name or ("item " .. tostring(c.id)))
+		end
+	end
+	return copper, extra, (#notes > 0) and ("Costs " .. table.concat(notes, " and ") .. " (" .. (from or "read from the vendor") .. ")") or nil
+end
+BP.RecordedCost = recordedCost
+
 local function goldCost(row, itemId)
 	local src = row.src or {}
 	local copper, extra, note = 0, 0, nil
+	if row.type == "vendor" and src.npc then
+		local rec = BP.MerchantPrice(src.npc, itemId)
+		if rec then return recordedCost(rec, itemId) end
+		if ticketVendor(src.npc) then return ticketCost(itemId) end
+		local curId = CURRENCY_VENDORS[src.npc]
+		local cur = curId and CURRENCY[curId]
+		if cur then
+			local known = REALS[itemId]
+			if known then return recordedCost({ gold = 0, cur = { { id = curId, n = known } } }, itemId, "the guides' price: opening his window reads his own") end
+			local have = holding(curId)
+			local need = math.max(0, REALS_GUESS - have)
+			return 0, need * cur.secs, "Costs " .. cur.name .. ", " .. cur.how
+				.. ". How many: open his window once and BiS Path reads it (until then about " .. REALS_GUESS .. ", a guess"
+				.. (have > 0 and ("; you have " .. have) or "") .. ")"
+		end
+	end
 	if row.type == "vendor" or row.type == "rep" or row.type == "gift" or row.type == "pvp" then
 		copper = row.price or src.cost or 0
 		if copper == 0 and row.type == "pvp" then
@@ -2156,3 +2299,96 @@ function BP.LastsTo(id)
 	lastsCache[key] = result
 	return result
 end
+
+---------------------------------------------------------------------------
+-- Vendor prices, as the merchant window shows them (BP.MerchantPrice)
+---------------------------------------------------------------------------
+
+local function merchantNpc()
+	local guid = BP.Known(UnitGUID and UnitGUID("npc"))
+	if type(guid) ~= "string" then return nil end
+	local kind, _, _, _, _, id = strsplit("-", guid)
+	if kind ~= "Creature" then return nil end
+	return tonumber(id)
+end
+
+-- Every item the open merchant sells: its gold price and anything else it
+-- costs (tickets, Reals, another item), kept by vendor and item. Returns how
+-- many prices changed.
+function BP.ReadMerchant()
+	local npc = merchantNpc()
+	if not (npc and GetMerchantNumItems) then return 0 end
+	local db = BP.Account()
+	db.merchants = db.merchants or {}
+	local shop = db.merchants[npc] or {}
+	local changed = 0
+	for i = 1, GetMerchantNumItems() or 0 do
+		local id = GetMerchantItemID and GetMerchantItemID(i)
+		local price, extended
+		if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
+			local ok, info = pcall(C_MerchantFrame.GetItemInfo, i)
+			if ok and type(info) == "table" then price, extended = info.price, info.hasExtendedCost end
+		elseif GetMerchantItemInfo then
+			local _, _, p, _, _, _, _, ext = GetMerchantItemInfo(i)
+			price, extended = p, ext
+		end
+		if id and type(price) == "number" then
+			local rec = { gold = price }
+			if extended and GetMerchantItemCostItem then
+				rec.cur = {}
+				for j = 1, (GetMerchantItemCostInfo and GetMerchantItemCostInfo(i)) or 3 do
+					local _, value, link, currencyName = GetMerchantItemCostItem(i, j)
+					if type(value) == "number" and value > 0 then
+						local cid = link and tonumber(link:match("item:(%d+)"))
+						rec.cur[#rec.cur + 1] = { id = cid, n = value, name = currencyName or (link and link:match("%[(.-)%]")) }
+					end
+				end
+				if #rec.cur == 0 then rec.cur = nil end
+			end
+			local old = shop[id]
+			local same = old and old.gold == rec.gold and #(old.cur or {}) == #(rec.cur or {})
+			if same then
+				for k, c in ipairs(rec.cur or {}) do
+					if old.cur[k].id ~= c.id or old.cur[k].n ~= c.n then same = false end
+				end
+			end
+			if not same then changed = changed + 1 end
+			shop[id] = rec
+		end
+	end
+	db.merchants[npc] = shop
+	return changed
+end
+
+-- A vendor with one of your picks: its real price read; if it changed, the
+-- plan's sources are judged again (Optimize to see it).
+BP.On("LOGIN", function()
+	local f = CreateFrame("Frame")
+	pcall(f.RegisterEvent, f, "MERCHANT_SHOW")
+	pcall(f.RegisterEvent, f, "MERCHANT_UPDATE")
+	pcall(f.RegisterEvent, f, "BAG_UPDATE_DELAYED")
+	local held = {}
+	f:SetScript("OnEvent", function(_, ev)
+		-- Reals or tickets gained or spent: prices judged again at the next Optimize.
+		if ev == "BAG_UPDATE_DELAYED" then
+			for id in pairs(CURRENCY) do
+				local n = holding(id)
+				if held[id] ~= nil and held[id] ~= n then cache.judged = {} end
+				held[id] = n
+			end
+			return
+		end
+		local ok, changed = pcall(BP.ReadMerchant)
+		if not (ok and changed and changed > 0) then return end
+		cache.judged = {}
+		local picks = BP.LastPlan and BP.LastPlan.slots or {}
+		local npc = merchantNpc()
+		for _, e in ipairs(picks) do
+			local src = e.src and e.src.row and e.src.row.src
+			if e.pick and src and src.npc == npc and BP.MerchantPrice(npc, e.pick.id) then
+				BP.Note("Read this vendor's real prices: Optimize to price " .. ((BP.UIKit and BP.UIKit.itemName(e.pick.id)) or "your pick") .. " with them.", true)
+				break
+			end
+		end
+	end)
+end)

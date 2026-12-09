@@ -750,6 +750,10 @@ local function makeRow(parent, i)
 		end
 		if e.why == "wish" then GameTooltip:AddLine("On your Forever Leveling BiS wish list", BP.Color("accent")) end
 		if e.why == "pinned" then GameTooltip:AddLine("Pinned to this slot", BP.Color("accent")) end
+		if BP.Events and BP.Events.IsFaire(e) then
+			local line, color = BP.Events.FaireLine()
+			if line then GameTooltip:AddLine(line, BP.Color(color)) end
+		end
 		if e.why == "bundled" then GameTooltip:AddLine("Picked because it shares runs with your other picks", BP.Color("npc")) end
 		if e.why == "ilvl" then GameTooltip:AddLine("Picked for its higher item level (within 2% of the best score)", BP.Color("npc")) end
 		if e.conflict then GameTooltip:AddLine("Changed: " .. e.conflict .. " (you can only climb with one side)", BP.Color("warning")) end
@@ -1590,8 +1594,28 @@ function showDetails(e)
 	elseif row.type == "vendor" or row.type == "rep" then
 		head("Vendor")
 		add("note", "textDim", colored("text", tostring(row.label or "?")) .. (row.zone and colored("textMuted", "  ·  " .. row.zone) or ""), 4, 1)
-		local cost = row.price or (row.src and row.src.cost)
-		if cost and cost > 0 then add("note", "textDim", "Costs " .. (BP.Money(cost)), 4, 1) end
+		-- What the vendor really charges: read from its window, else a Faire
+		-- ticket prize (Gelvas Grimegate), else a currency vendor's note; the
+		-- data's gold price only for a plain gold vendor.
+		local npc = row.src and row.src.npc
+		local read = npc and BP.MerchantPrice and BP.MerchantPrice(npc, id)
+		local tickets = npc and BP.TicketVendor and BP.TicketVendor(npc)
+		if read then
+			if read.gold and read.gold > 0 then add("note", "textDim", "Costs " .. BP.Money(read.gold) .. (read.cur and "  ·  and:" or ""), 4, 1) end
+			if read.cur then
+				local _, _, note = BP.RecordedCost(read, id)
+				if note then add("note", "textDim", note, 4, 1) end
+			end
+		elseif tickets then
+			local n = BP.FAIRE_TICKETS and BP.FAIRE_TICKETS[id]
+			add("note", "textDim", "Costs " .. (n and (n .. " Darkmoon Faire tickets") or "Darkmoon Faire tickets"), 4, 1)
+			if e.src and e.src.goldNote then add("note", "textMuted", e.src.goldNote, 4, 1) end
+		elseif e.src and e.src.goldNote and e.src.goldNote:find("^Costs ") then
+			add("note", "textDim", e.src.goldNote, 4, 1)
+		else
+			local cost = row.price or (row.src and row.src.cost)
+			if cost and cost > 0 then add("note", "textDim", "Costs " .. (BP.Money(cost)), 4, 1) end
+		end
 		if row.whyText then add("note", "warning", row.whyText, 4, 1) end
 	elseif row.type == "craft" then
 		head("Craft")

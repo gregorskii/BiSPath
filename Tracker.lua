@@ -84,6 +84,16 @@ local STANDING = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Hon
 function BP.NowText(e)
 	local src = e and e.src
 	if not src then return "" end
+	-- A Faire pick: its window first, in its last days "ride there now".
+	local Ev = BP.Events
+	if Ev and Ev.IsFaire(e) then
+		local f = Ev.Faire()
+		if f and f.soon then
+			return "|c" .. BP.Hex("warning") .. (Ev.FaireTag()) .. ":|r ride to " .. (f.place or "the Faire") .. " now"
+		elseif f and not f.open then
+			return "The Faire is closed: back " .. (select(1, Ev.FaireTag()):gsub("^Faire ", ""))
+		end
+	end
 	local row = src.row or {}
 	-- A standing the chain still wants comes first.
 	local G = BP.RepGates
@@ -1270,12 +1280,21 @@ function T.Current(list)
 		st.psStep = step
 		if ps then st.focus = nil end -- Polestar moved on: follow it again
 	end
-	if ps and not have(ps.pick.id) and not st.focus then return ps end
+	local Ev = BP.Events
+	local faire = Ev and Ev.Faire and Ev.Faire()
 	local focus = st.focus
+	-- The Faire's last days: its pick goes first (unless you clicked another).
+	if faire and faire.soon and not focus then
+		for _, e in ipairs(list) do if Ev.IsFaire(e) and not have(e.pick.id) then return e end end
+	end
+	if ps and not have(ps.pick.id) and not focus then return ps end
 	if focus then
 		for _, e in ipairs(list) do if e.pick.id == focus and not have(e.pick.id) then return e end end
 		save().focus = nil
 	end
+	-- A Faire that's closed: its picks wait (the list still shows them).
+	local closed = faire and not faire.open
+	for _, e in ipairs(list) do if not have(e.pick.id) and not (closed and Ev.IsFaire(e)) then return e end end
 	for _, e in ipairs(list) do if not have(e.pick.id) then return e end end
 end
 
@@ -1526,7 +1545,10 @@ function T.Refresh()
 			r.icon:SetTexture(K.itemIcon(e.pick.id))
 			local isOpen = save().open == e.pick.id
 			local greyAt = T.GreyAt(e)
-			r.name:SetText(K.itemName(e.pick.id) .. (greyAt and ("  " .. K.colored("warning", "grey at " .. greyAt)) or ""))
+			local fTag, fColor
+			if BP.Events and BP.Events.IsFaire(e) then fTag, fColor = BP.Events.FaireTag() end
+			r.name:SetText(K.itemName(e.pick.id) .. (greyAt and ("  " .. K.colored("warning", "grey at " .. greyAt)) or "")
+				.. (fTag and ("  " .. K.colored(fColor, fTag)) or ""))
 			r.name:SetTextColor(itemColor(e.pick.id))
 			r.chev:SetTexture(K.MEDIA .. (isOpen and "chevron-down" or "chevron-right"))
 			r.effort:SetText(BP.EffortText(BP.PickSeconds(e)))

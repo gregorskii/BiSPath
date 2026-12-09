@@ -2131,4 +2131,110 @@ do
 	assert(BP.UpgradeOf(1004) == 3.5, "back to the main line")
 end
 print("plan spec ok")
+
+-- The Darkmoon Faire, from the game's calendar: open Dec 7 to 14 in Mulgore,
+-- back Jan 4. Its picks show the window; in its last days they go first in
+-- the tracker ("ride there now") with a last-chance note.
+do
+	local today = { year = 2026, month = 12, monthDay = 9, hour = 10, minute = 0 }
+	C_DateAndTime = { GetCurrentCalendarTime = function() return today end }
+	local function ev(y, m, d1, d2, m2)
+		return { title = "Darkmoon Faire", calendarType = "HOLIDAY",
+			startTime = { year = y, month = m, monthDay = d1, hour = 0, minute = 1 },
+			endTime = { year = y + ((m2 or m) < m and 1 or 0), month = m2 or m, monthDay = d2, hour = 23, minute = 59 } }
+	end
+	C_Calendar = {
+		GetMonthInfo = function(o) local m = 12 + o; return { month = (m - 1) % 12 + 1, year = 2026 + math.floor((m - 1) / 12), numDays = 31 } end,
+		GetNumDayEvents = function(o, d) return ((o == 0 and d == 7) or (o == 1 and d == 4)) and 1 or 0 end,
+		GetDayEvent = function(o, d) if o == 0 then return ev(2026, 12, 7, 13) end return ev(2027, 1, 4, 10) end,
+		GetHolidayInfo = function(o) return { name = "Darkmoon Faire", description = o == 0 and "The Darkmoon Faire has come to Mulgore." or "...in Elwynn Forest." } end,
+	}
+	local Ev = BP.Events
+	Ev.Forget()
+	local f = Ev.Faire()
+	assert(f and f.open and not f.soon and f.place == "Mulgore", "open in Mulgore, not ending yet")
+	assert(Ev.FaireTag() == "Faire until Dec 13", "its window: " .. tostring(Ev.FaireTag()))
+	today = { year = 2026, month = 12, monthDay = 12, hour = 10, minute = 0 }
+	Ev.Forget()
+	f = Ev.Faire()
+	assert(f.open and f.soon and Ev.FaireTag() == "Faire ends Sunday", "its last days: " .. tostring(Ev.FaireTag()))
+	assert(Ev.FaireLine():find("ride there now", 1, true), "ride there now")
+	-- A Faire pick in the plan: first in the tracker, "ride to Mulgore now", one note.
+	local fe = { slot = { key = "neck", label = "Neck" }, pick = { id = 1013 }, src = { kind = "faire", seconds = 300 }, why = "best" }
+	local oldPlan = BP.LastPlan
+	BP.LastPlan = { slots = { { slot = { key = "wrist", label = "Wrist" }, pick = { id = 1009 }, src = { kind = "quests", seconds = 600 } }, fe } }
+	local cur = BP.Tracker.Current(BP.LastPlan.slots)
+	assert(cur == fe, "the Faire's last days: its pick first")
+	assert(BP.NowText(fe):find("ride to Mulgore now", 1, true), "now line: " .. BP.NowText(fe))
+	S.faireNoted = nil
+	local said = catchChat(Ev.Remind)
+	assert(said:find("Last chance", 1, true) and said:find("Item1013", 1, true), "a last-chance note: " .. said)
+	assert(catchChat(Ev.Remind) == "", "once a day")
+	-- Closed: back Jan 4; its pick waits, the other goes first.
+	today = { year = 2026, month = 12, monthDay = 20, hour = 10, minute = 0 }
+	Ev.Forget()
+	f = Ev.Faire()
+	assert(f and not f.open and Ev.FaireTag() == "Faire Jan 4", "closed: when it's back, " .. tostring(Ev.FaireTag()))
+	assert(BP.Tracker.Current(BP.LastPlan.slots).pick.id == 1009, "closed: its pick waits")
+	assert(BP.NowText(fe):find("closed", 1, true), "now line: closed")
+	BP.LastPlan = oldPlan
+	C_Calendar, C_DateAndTime = nil, nil
+	Ev.Forget()
+end
+print("faire ok")
+
+-- A ticket prize (Gelvas Grimegate takes tickets only): no gold price; the
+-- cheapest turn-in's items at Auction House prices, else the time to make them.
+do
+	assert(BP.TicketVendor(14828), "Gelvas Grimegate: ticket redemption")
+	local gold, secs, note = BP.TicketCost(19426)
+	assert(gold == 0 and secs == 60 * 15 * 60 and note:find("1200 Darkmoon Faire tickets: 60 turn-ins", 1, true), "no prices: the time, " .. tostring(note))
+	local M = Polestar.Materials
+	local oldPrice = M.Price
+	M.Price = function(item, n) if item == 15994 then return 2000 * n elseif item == 15564 then return 5000 * n end return oldPrice(item, n) end
+	gold, _, note = BP.TicketCost(19426)
+	assert(gold == 2000 * 360 and note:find("360 Thorium Widgets", 1, true), "prices: the cheapest turn-in, " .. tostring(note))
+	M.Price = oldPrice
+end
+print("tickets ok")
+
+-- What vendors really charge: read from the merchant window and kept. Pix
+-- Xizzix wants Tarnished Undermine Reals, not the data's gold price.
+do
+	local bl = { boss = {}, dungeon = {}, item = {} }
+	local pl = Polestar.Lookup.PlayerInfo()
+	local pix = { type = "vendor", src = { type = "vendor", npc = 227853, cost = 250000 }, effort = 60, available = true, price = 250000 }
+	local j = BP.JudgeSource(pix, 60, bl, 272394, pl)
+	assert(j and (j.gold or 0) == 0 and j.goldNote:find("100 Tarnished Undermine Reals", 1, true) and j.goldNote:find("guides", 1, true),
+		"unread: the guides' 100 Reals, not 25 gold: " .. tostring(j and j.goldNote))
+	-- His window, read: 50 Reals.
+	UnitGUID = function(u) if u == "npc" then return "Creature-0-1-2-3-227853-0000" end end
+	GetMerchantNumItems = function() return 1 end
+	GetMerchantItemID = function() return 272394 end
+	C_MerchantFrame = { GetItemInfo = function() return { price = 0, hasExtendedCost = true } end }
+	GetMerchantItemCostInfo = function() return 1 end
+	GetMerchantItemCostItem = function() return 1, 50, "|cff|Hitem:226404::|h[Tarnished Undermine Real]|h|r", nil end
+	assert(BP.ReadMerchant() == 1, "one price read")
+	assert(BP.ReadMerchant() == 0, "the same again: no change")
+	local rec = BP.MerchantPrice(227853, 272394)
+	assert(rec and rec.gold == 0 and rec.cur[1].id == 226404 and rec.cur[1].n == 50, "kept by vendor and item")
+	local gold, secs, note = BP.RecordedCost(rec, 272394)
+	assert(gold == 0 and secs == 50 * 600 and note:find("50 Tarnished Undermine Reals", 1, true), "priced: " .. tostring(note))
+	j = BP.JudgeSource(pix, 60, bl, 272394, pl)
+	assert(j.goldNote:find("read from the vendor", 1, true), "the plan uses the read price")
+	-- Reals you hold count against it.
+	C_Item.GetItemCount = function(id) return id == 226404 and 30 or 0 end
+	_, secs, note = BP.RecordedCost(rec, 272394)
+	assert(secs == 20 * 600 and note:find("you have 30, 20 to go", 1, true), "30 held: 20 to go, " .. tostring(note))
+	C_Item.GetItemCount = function(id) return id == 226404 and 60 or 0 end
+	_, secs, note = BP.RecordedCost(rec, 272394)
+	assert(secs == 0 and note:find("enough", 1, true), "60 held: enough, " .. tostring(note))
+	C_Item.GetItemCount = nil
+	-- A ticket price read from Gelvas's window.
+	_, _, note = BP.RecordedCost({ gold = 0, cur = { { id = 19182, n = 1200 } } }, 19426)
+	assert(note:find("1200 Darkmoon Faire tickets", 1, true), "tickets read: " .. tostring(note))
+	BP.Account().merchants = nil
+	UnitGUID, GetMerchantNumItems, GetMerchantItemID, C_MerchantFrame, GetMerchantItemCostInfo, GetMerchantItemCostItem = nil, nil, nil, nil, nil, nil
+end
+print("vendor prices ok")
 print("harness ok")

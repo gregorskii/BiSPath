@@ -51,6 +51,7 @@ function UnitFactionGroup() return "Alliance" end
 function IsEquippedItem(id) return id == 1001 end
 C_Timer = { After = function(_, fn) fn() end }
 function GetTime() return os.clock() end
+time, date = os.time, os.date
 function debugprofilestop() return os.clock() * 1000 end
 function GetCursorPosition() return 100, 100 end
 function IsModifiedClick() return false end
@@ -212,7 +213,7 @@ ForeverLevelingBiSDB = { chars = { Me = { wish = { { 1005 } }, blacklist = { ite
 local ENV = {}
 function ENV.load()
 	local ns = {}
-	for _, f in ipairs({ "Core.lua", "Pace.lua", "RepGates.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "Zone.lua", "Moments.lua", "Journal.lua", "Sets.lua", "Alts.lua", "AuctionUpgrades.lua", "UI.lua", "Tracker.lua" }) do
+	for _, f in ipairs({ "Core.lua", "Pace.lua", "RepGates.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "Zone.lua", "Moments.lua", "Events.lua", "Journal.lua", "Sets.lua", "Alts.lua", "AuctionUpgrades.lua", "UI.lua", "Tracker.lua" }) do
 		local chunk = assert(loadfile(root .. "/" .. f))
 		chunk("BiSPath", ns)
 	end

@@ -21,6 +21,7 @@ Route.lua
 Checklist.lua
 Zone.lua
 Moments.lua
+Events.lua
 Journal.lua
 Sets.lua
 Alts.lua

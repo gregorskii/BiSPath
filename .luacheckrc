@@ -26,6 +26,6 @@ read_globals = {
 	"C_Container", "GetContainerNumSlots", "GetContainerItemID", "GetContainerItemInfo", "GetInventoryItemID",
 	"GetInventoryItemLink", "GetLootRollItemLink", "GroupLootContainer", "GroupLootFrame1", "GetNumBuybackItems",
 	"GetBuybackItemLink", "GetBuybackItemInfo", "BuybackItem", "GetMoney", "StaticPopup_Show", "YES", "NO",
-	"UnitName", "GetRealmName", "UnitAffectingCombat", "issecretvalue", "C_TooltipInfo", "ITEM_CLASSES_ALLOWED", "SAVE", "CANCEL", "IsInInstance", "C_AuctionHouse", "Enum", "ItemRefTooltip", "TooltipDataProcessor", "ChatFrameUtil",
+	"UnitName", "GetRealmName", "UnitAffectingCombat", "issecretvalue", "C_CurrencyInfo", "C_MerchantFrame", "GetMerchantItemCostInfo", "GetMerchantItemCostItem", "GetMerchantItemID", "GetMerchantItemInfo", "GetMerchantNumItems", "C_Calendar", "C_DateAndTime", "CalendarFrame", "C_TooltipInfo", "ITEM_CLASSES_ALLOWED", "SAVE", "CANCEL", "IsInInstance", "C_AuctionHouse", "Enum", "ItemRefTooltip", "TooltipDataProcessor", "ChatFrameUtil",
 	_G = { other_fields = true },
 }
