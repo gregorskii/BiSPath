@@ -6,6 +6,25 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.26-alpha] - 2026-12-09
+
+### Fixed
+- The BiS tab's stages (Your level, Pre-raid 60, Raid 60) and other classes
+  failed to work out their lists until you had run Optimize once that
+  session, and then kept retrying. They work from the start now, and a
+  look-up that fails says why instead of trying again and again.
+- Crafts nobody can learn on Forever are left out: every pattern for them
+  comes from content Forever lacks (Bloodvine Vest and the other Zandalar
+  Tribe patterns, sold by Zul'Gurub's quartermaster).
+
+### Changed
+- The BiS tab's middle sits on your race's Dressing Room backdrop, and Try
+  on shows your character wearing each slot's BiS from the lists (drag to
+  turn); List goes back.
+- The BiS tab's Raid 60 says when few or no slots have raid gear as their
+  best (Hyjal Summit and Barrow Deeps loot isn't in Polestar's data yet), and
+  a red skull marks raid gear on the lists.
+
 ## [0.2.25-alpha] - 2026-12-09
 
 ### Added
