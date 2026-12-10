@@ -46,6 +46,8 @@ local function copyDefaults(dst, src)
 end
 
 function BP.Settings()
+	-- A look-up's run sees its own values over yours (BP.Optimize's opts.settings).
+	if BP._settingsOver then return BP._settingsOver end
 	BiSPathChar = BiSPathChar or {}
 	copyDefaults(BiSPathChar, DEFAULTS)
 	BiSPathChar.pins = BiSPathChar.pins or {}   -- slotKey -> itemId
@@ -291,9 +293,16 @@ local WEAPONS = {
 local RANGED_SUB = set(2, 3, 16, 18, 19)
 -- Relics in the ranged slot: 7 libram, 8 idol, 9 totem.
 local RELIC = { PALADIN = 7, DRUID = 8, SHAMAN = 9 }
+-- Every class, in the game's order (look-ups: the BiS tab, the Sets view).
+BP.CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
 local CLASS_BIT = { WARRIOR = 1, PALADIN = 2, HUNTER = 4, ROGUE = 8, PRIEST = 16, SHAMAN = 64, MAGE = 128, WARLOCK = 256, DRUID = 1024 }
 
 local function hasBit(mask, bit) return math.floor(mask / bit) % 2 == 1 end
+-- A class mask (an item's or quest's) lets classFile in; none lets everyone.
+function BP.ClassAllowed(mask, classFile)
+	if not mask or mask <= 0 then return true end
+	return hasBit(mask, CLASS_BIT[classFile] or 0)
+end
 
 -- rec: a Polestar.ItemDB record. Returns true when the class can wear it as
 -- its own armor type (the default of Forever Leveling BiS's Armor type).
@@ -514,6 +523,17 @@ function BP.HasProfession(name)
 		if not header and skill and skill:lower() == name then return true end
 	end
 	return false
+end
+
+-- A skill's rank (Lockpicking, a profession), or 0 when you haven't it.
+function BP.SkillRank(name)
+	if not (GetNumSkillLines and GetSkillLineInfo) then return 0 end
+	name = name:lower()
+	for i = 1, GetNumSkillLines() do
+		local skill, header, _, rank = GetSkillLineInfo(i)
+		if not header and skill and skill:lower() == name then return rank or 0 end
+	end
+	return 0
 end
 
 -- The other faction's capitals (uiMap ids), for checks that do not trust an

@@ -21,6 +21,7 @@ local _, ns = ...
 local BP = ns.BP
 
 local PER_GROUP_CATEGORY = 6 -- rough-ranked items kept per group and content kind
+local LIST_N = 5 -- a slot's BiS list as the BiS view fans it out: 1st to 5th
 local EXACT_PER_GROUP = 10   -- items per group scored exactly and sourced
 local BUDGET_MS = 8          -- work per frame
 -- ...and per second, whatever the frame rate: Forever's client has a script
@@ -977,6 +978,18 @@ local function gateOnly(row, rows)
 end
 BP.GateOnly = gateOnly
 
+-- What getting a lock's key takes: the rest of its quest chain (done steps
+-- left out), else a run of the place it drops in.
+function BP.KeySeconds(lock)
+	local side = (UnitFactionGroup and UnitFactionGroup("player")) == "Horde" and "H" or "A"
+	local q = lock.quest and lock.quest[side]
+	if q then
+		local ok, secs = pcall(chainSeconds, q)
+		return (ok and secs and secs > 0) and secs or 3600
+	end
+	return DUNGEON_RUN
+end
+
 local function judgeRow(row, target, bl, itemId, p)
 	local j = judgeRowRaw(row, target, bl, itemId, p)
 	if not j then return nil end
@@ -995,6 +1008,18 @@ local function judgeRow(row, target, bl, itemId, p)
 		j.groupSeconds = GROUP_SECONDS
 		j.seconds = j.seconds + GROUP_SECONDS
 		if j.bundle then j.bundle.base = (j.bundle.base or 0) + GROUP_SECONDS end
+	end
+	-- Behind a key or attunement you don't have (Forever.lua's F.KEYS): the
+	-- rest of its chain first, or a run for a key that drops. A grind: earned
+	-- once, however many picks it opens (grindsOf, TogetherSeconds).
+	local lock = BP.LockFor and BP.LockFor({ row = row, bundle = j.bundle })
+	if lock and not BP.Sets.HasKey(lock) then
+		local secs = BP.KeySeconds(lock)
+		if secs > 0 then
+			j.keyNeed = { key = "key:" .. lock.key, inst = lock.key, name = lock.name, seconds = secs, sure = lock.sure }
+			j.seconds = j.seconds + secs
+			if j.bundle then j.bundle.base = (j.bundle.base or 0) + secs end
+		end
 	end
 	-- Your pace for this kind of content, learned from picks you finished.
 	local f, n = 1, 0
@@ -1044,6 +1069,7 @@ local function grindsOf(j)
 	end
 	if j.rankNeed and (j.rankNeed.seconds or 0) > 0 then out[#out + 1] = { key = "pvp", seconds = j.rankNeed.seconds * f } end
 	if j.skillNeed and (j.skillNeed.seconds or 0) > 0 then out[#out + 1] = { key = j.skillNeed.key, seconds = j.skillNeed.seconds * f } end
+	if j.keyNeed and (j.keyNeed.seconds or 0) > 0 then out[#out + 1] = { key = j.keyNeed.key, seconds = j.keyNeed.seconds * f } end
 	return out
 end
 BP.GrindsOf = grindsOf
@@ -1273,7 +1299,56 @@ local function tick()
 	end
 end
 
-local function run(progress)
+-- A spec's default weapon setup (FLBiS's API: its first), for looking up
+-- another class.
+local DEFAULT_SETUP = {
+	WARRIOR = { arms = "twohand", fury = "dualwield", protection = "shield" },
+	PALADIN = { holy = "held", protection = "shield", retribution = "twohand" },
+	HUNTER = "twohand", ROGUE = "dualwield",
+	SHAMAN = { elemental = "held", restoration = "held", enhancement = "twohand" },
+	PRIEST = "twohand", MAGE = "twohand", WARLOCK = "twohand", DRUID = "twohand",
+}
+function BP.DefaultSetup(classFile, spec)
+	local d = DEFAULT_SETUP[classFile]
+	if type(d) == "table" then return d[tostring(spec):lower()] or "twohand" end
+	return d or "twohand"
+end
+
+-- Another class's look at the sources Polestar judged for you: a row it
+-- blocked as your class's (Proof of Life is a paladin's) is open when that
+-- class may take the quest, and the other way round.
+local lookupRowCache = {}
+local function lookupRows(rows, id, me)
+	local key = tostring(me and me.class) .. ":" .. id
+	if lookupRowCache[key] then return lookupRowCache[key] end
+	local C, L = codex(), Polestar.Lookup
+	local out = {}
+	for i, row in ipairs(rows) do
+		local r = row
+		local q = row.type == "quest" and row.src and row.src.quest and C and C.Quest(row.src.quest)
+		if q and L.QuestBlock and me then
+			local ok, why = pcall(L.QuestBlock, q, me)
+			local blocked = ok and why == "class"
+			if row.why == "class" and not blocked then
+				r = {}
+				for k, v in pairs(row) do r[k] = v end
+				r.why, r.available = nil, true
+			elseif blocked and row.why ~= "class" then
+				r = {}
+				for k, v in pairs(row) do r[k] = v end
+				r.why, r.available = "class", false
+			end
+		end
+		out[i] = r
+	end
+	lookupRowCache[key] = out
+	return out
+end
+
+-- opts (BP.Optimize's): classFile and spec to look up another class's lists
+-- by FLBiS's weights; nil for your own plan.
+local function run(progress, opts)
+	opts = opts or {}
 	dropEstimates()
 	local s = BP.Settings()
 	local FLB = BP.FLB()
@@ -1287,6 +1362,12 @@ local function run(progress)
 
 	local _, classFile = UnitClass("player")
 	local spec, setup = FLB.GetSpec()
+	local lookup = opts.classFile and opts.classFile ~= classFile and opts.classFile or nil
+	if lookup then
+		classFile = lookup
+		spec = opts.spec or (FLB.GetSpecs and FLB.GetSpecs(lookup) or {})[1]
+		setup = BP.DefaultSetup(lookup, spec)
+	end
 	local target = BP.TargetLevel()
 	local bl = BP.Blacklist()
 	local wish = s.useWishLists and BP.WishItems() or {}
@@ -1298,6 +1379,12 @@ local function run(progress)
 	local pinned = {}
 	for _, id in pairs(s.pins) do pinned[id] = true end
 	local me = player()
+	if lookup and me then
+		local p = {}
+		for k, v in pairs(me) do p[k] = v end
+		p.class = lookup
+		me = p
+	end
 
 	-- The spec lines scored, from the player's FLBiS spec lines (main first):
 	--   "main"      the main spec
@@ -1312,7 +1399,24 @@ local function run(progress)
 	local mode = BP.EffectiveSpecMode()
 	local one = tonumber(mode:match("^line:(%d+)$"))
 	local wspec = mode:match("^spec:(.+)$")
-	if wspec then
+	if lookup then
+		-- Another class: its spec by FLBiS's weights alone.
+		lines = { { spec = spec, setup = setup, weightsOnly = true } }
+		mode = "spec:" .. tostring(spec)
+	elseif opts.spec then
+		-- One of your own specs, asked for by name (the BiS tab's spec switch).
+		local found
+		for i, l in ipairs(specLines) do
+			if tostring(l.spec):lower() == tostring(opts.spec):lower() then found = i; break end
+		end
+		if found then
+			lines = { { index = (found == 1) and nil or found, spec = specLines[found].spec, setup = specLines[found].setup or setup } }
+			setup = lines[1].setup
+		else
+			lines = { { spec = opts.spec, setup = BP.DefaultSetup(classFile, opts.spec), weightsOnly = true } }
+			setup = lines[1].setup
+		end
+	elseif wspec then
 		-- A spec not set up in FLBiS: scored by its weights alone (no FLBiS
 		-- line to score or compare with). Its gains are over what you wear.
 		lines = { { spec = wspec, setup = setup, weightsOnly = true } }
@@ -1345,7 +1449,7 @@ local function run(progress)
 
 	-- FLBiS scores exactly only at the character's own level; for another
 	-- target the score is its weights for that level over the item's stats.
-	local exact = (target == (UnitLevel("player") or target))
+	local exact = (target == (UnitLevel("player") or target)) and not lookup
 
 	-- 1. Candidates (cached per class, spec lines and target level).
 	local keyParts = { classFile, target }
@@ -1503,7 +1607,7 @@ local function run(progress)
 		end
 		-- (and the Faire switch, which lets its vendors through, and your PvP rank, which times rank gear)
 		local rank = BP.PvPRank and BP.PvPRank() or 0
-		judgeKey = target .. "|" .. table.concat(n, ";") .. "|" .. (s.content.faire and "F" or "") .. tostring(rank) .. "|"
+		judgeKey = classFile .. "|" .. target .. "|" .. table.concat(n, ";") .. "|" .. (s.content.faire and "F" or "") .. tostring(rank) .. "|"
 	end
 
 	-- 2c. Sources, best score first, until each group has its picks and alternatives.
@@ -1588,7 +1692,7 @@ local function run(progress)
 		for _, x in ipairs(list) do
 			local e = x.e
 			local must = wish[e.id] or pinned[e.id]
-			if allowed >= want and #out > 0 and not must then break end
+			if allowed >= want and #out > 0 and not must and #(listTop[g] or {}) >= LIST_N then break end
 			local rows = cache.rows[e.id]
 			if rows then
 				count("source lookups (cached)")
@@ -1600,6 +1704,7 @@ local function run(progress)
 				count("source lookups")
 				if ms > 15 then log.slow[#log.slow + 1] = { id = e.id, ms = ms } end
 			end
+			if lookup then rows = lookupRows(rows, e.id, me) end
 			-- open: the quickest source your content and gold allow, however long;
 			-- openBundle: the quickest of those that shares runs (bundling pass).
 			-- Each slot's effort then takes them or not (viewFor).
@@ -1629,7 +1734,7 @@ local function run(progress)
 			end
 			local lt = listTop[g] or {}
 			listTop[g] = lt
-			if #lt < 2 and listable(rows, e.id) then lt[#lt + 1] = { id = e.id, score = x.score } end
+			if #lt < LIST_N and listable(rows, e.id) then lt[#lt + 1] = { id = e.id, score = x.score } end
 			if bestAny then
 				local rec = e.rec or (scan.byId[e.id] and scan.byId[e.id].rec)
 				out[#out + 1] = { id = e.id, group = g, score = x.score, linePct = x.linePct, req = e.req, unique = e.unique, ilvl = rec and rec.ilvl or 0,
@@ -1643,10 +1748,11 @@ local function run(progress)
 
 	-- 3. Picks per slot.
 	phase("pick per slot")
-	local plan = { target = target, effort = s.effort, spec = lines[1].spec or spec, setup = setup, classFile = classFile, slots = {}, lines = lines, exact = exact, specMode = mode }
+	local plan = { target = target, targetMode = BP.TargetMode(), effort = s.effort, spec = lines[1].spec or spec, setup = setup, classFile = classFile, slots = {}, lines = lines, exact = exact, specMode = mode }
 	-- FLBiS's gain over what is worn, per line; "have" only when no line gains.
 	local function gains(en, id)
 		en.gains, en.value = {}, 0
+		if lookup then return end -- another class: nothing worn to gain over
 		local known, up = false, false
 		for li, line in ipairs(lines) do
 			local gk = id .. ":" .. line.key
@@ -1749,7 +1855,7 @@ local function run(progress)
 			if (a.ilvl or 0) ~= (b.ilvl or 0) then return (a.ilvl or 0) > (b.ilvl or 0) end
 			return a.id < b.id
 		end)
-		-- The slot's best and second best by score: what BiS and 2nd mean in a
+		-- The slot's best by score, 1st to 5th (LIST_N): what BiS and 2nd mean in a
 		-- dungeon (Moments.PlanRank), apart from what the plan picked. As BiS
 		-- lists count them: any source, crafted and over your effort too, but
 		-- raids and PvP only when the plan has them on (pre-raid BiS with
@@ -1759,8 +1865,11 @@ local function run(progress)
 			for _, c in ipairs(listTop[g] or {}) do cands[#cands + 1] = c end
 		end
 		table.sort(cands, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.id < b.id end)
-		local top = {}
-		for i = 1, math.min(2, #cands) do top[i] = cands[i].id end
+		local top, topScore, seenTop = {}, {}, {}
+		for _, c in ipairs(cands) do
+			if #top >= LIST_N then break end
+			if not seenTop[c.id] then seenTop[c.id] = true; top[#top + 1] = c.id; topScore[#topScore + 1] = c.score end
+		end
 		local function free(c) return not (taken[c.id] and (c.unique or c.group == "finger" or c.group == "trinket" or c.group == "w1h")) end
 		local pick, why
 		local pinId = s.pins[slot.key]
@@ -1787,7 +1896,7 @@ local function run(progress)
 				end
 			end
 		end
-		local entry = { slot = slot, ref = ref, top = top, empty = (#slotGroups[slot.key] == 0), effort = effort,
+		local entry = { slot = slot, ref = ref, top = top, topScore = topScore, empty = (#slotGroups[slot.key] == 0), effort = effort,
 			custom = (s.slotEffort and s.slotEffort[slot.key]) and true or nil, cap = cap }
 		if entry.custom then plan.slotEffort[slot.key] = effort end
 		-- The slot's best at each effort, to compare before choosing (BP.TierTotals):
@@ -2053,7 +2162,7 @@ end
 
 local function srcData(j)
 	if not j then return nil end
-	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, honor = j.honor, rankNeed = BP.DataCopy(j.rankNeed), skillNeed = BP.DataCopy(j.skillNeed), viaCrafter = j.viaCrafter, noGuide = j.noGuide,
+	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, honor = j.honor, rankNeed = BP.DataCopy(j.rankNeed), skillNeed = BP.DataCopy(j.skillNeed), keyNeed = BP.DataCopy(j.keyNeed), viaCrafter = j.viaCrafter, noGuide = j.noGuide,
 		groupSeconds = j.groupSeconds, pace = j.pace, paceN = j.paceN,
 		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds),
 		unverified = j.unverified, rough = j.rough, chainQuests = j.chainQuests, weeks = j.weeks }
@@ -2075,7 +2184,7 @@ local function tierData(tiers)
 	return out
 end
 
-local PLAN_FIELDS = { "target", "effort", "spec", "setup", "classFile", "exact", "specMode", "session", "sessionSeconds", "sessionValue",
+local PLAN_FIELDS = { "target", "targetMode", "effort", "spec", "setup", "classFile", "exact", "specMode", "session", "sessionSeconds", "sessionValue",
 	"sessionCount", "goldBudget", "goldSpent", "noGold", "limited", "goldAll", "seconds", "alone", "order", "minUpgrade", "savedName" }
 
 -- A plan as saved data (BP.SavePlan, and each of Two sets' plans).
@@ -2087,7 +2196,7 @@ local function planData(plan)
 		local alts = {}
 		for _, a in ipairs(e.alts or {}) do alts[#alts + 1] = candData(a) end
 		out.slots[#out.slots + 1] = {
-			slot = e.slot.key, ref = e.ref, top = BP.DataCopy(e.top), empty = e.empty, why = e.why, pct = e.pct, gain = e.gain, gains = BP.DataCopy(e.gains),
+			slot = e.slot.key, ref = e.ref, top = BP.DataCopy(e.top), topScore = BP.DataCopy(e.topScore), empty = e.empty, why = e.why, pct = e.pct, gain = e.gain, gains = BP.DataCopy(e.gains),
 			value = e.value, have = e.have, order = e.order, marginal = e.marginal, perHour = e.perHour, inSession = e.inSession,
 			overGold = e.overGold, added = e.added, conflict = e.conflict, trip = e.trip,
 			gainPct = e.gainPct, newSlot = e.newSlot, small = e.small, passedBy = e.passedBy, pick = candData(e.pick), src = srcData(e.src), alts = alts,
@@ -2216,34 +2325,65 @@ BP.On("LOADED", function()
 	end
 end)
 
-local worker
-function BP.Optimize(onProgress, onDone)
-	if worker then return end
+local worker, workerQuiet
+local queue = {} -- runs asked for while one works: started in turn
+-- opts: { quiet = a look-up (the BiS tab's stages and classes): your plan,
+-- its save and the PLAN event are left alone; settings = values over your
+-- settings for this run only (target, effort, content...); classFile, spec:
+-- see run }.
+function BP.Optimize(onProgress, onDone, opts)
+	opts = opts or {}
+	if worker then
+		-- Your own plan waits for nothing but another of its own: a look-up
+		-- running, it goes next. A second look-up waits its turn.
+		if workerQuiet or opts.quiet then queue[#queue + 1] = { onProgress, onDone, opts } end
+		return
+	end
 	-- Never in combat: the first run reads a large catalogue.
 	if InCombatLockdown and InCombatLockdown() then
 		onDone(nil, "Not in combat: try again once you are out of it.")
 		return
 	end
-	logStart()
+	if not opts.quiet then logStart() end
 	local co = coroutine.create(function()
-		return run(function(f, text) onProgress(f, text) end)
+		return run(function(f, text) onProgress(f, text) end, opts)
 	end)
-	worker = CreateFrame("Frame")
+	-- The run's settings: yours, with opts.settings over them, seen only by
+	-- the run (set while it works, a slice at a time, and put back after).
+	local over
+	if opts.settings then
+		over = setmetatable({}, { __index = BP.Settings() })
+		for k, v in pairs(opts.settings) do over[k] = v end
+	end
+	worker, workerQuiet = CreateFrame("Frame"), opts.quiet and true or nil
+	local function finish()
+		worker, workerQuiet = nil, nil
+		local nxt = table.remove(queue, 1)
+		if nxt then BP.Optimize(nxt[1], nxt[2], nxt[3]) end
+	end
 	local winStart, winUsed = GetTime(), 0
 	worker:SetScript("OnUpdate", function(self)
 		local now = GetTime()
 		if now - winStart >= 1 then winStart, winUsed = now, 0 end
 		if winUsed >= SECOND_BUDGET_MS then return end -- this second's share is spent: wait
 		local t0 = debugprofilestop()
+		BP._settingsOver = over
 		local ok, plan, err = coroutine.resume(co)
+		BP._settingsOver = nil
 		winUsed = winUsed + (debugprofilestop() - t0)
 		if not ok then
-			self:SetScript("OnUpdate", nil); worker = nil
-			logEnd(tostring(plan))
+			self:SetScript("OnUpdate", nil)
+			if not opts.quiet then logEnd(tostring(plan)) end
 			geterrorhandler()(plan)
+			finish()
 			onDone(nil, tostring(plan))
 		elseif coroutine.status(co) == "dead" then
-			self:SetScript("OnUpdate", nil); worker = nil
+			self:SetScript("OnUpdate", nil)
+			if opts.quiet then
+				finish()
+				onDone(plan, err)
+				return
+			end
 			logEnd(err)
 			-- A run that failed keeps the plan you had.
 			if plan then
@@ -2252,13 +2392,16 @@ function BP.Optimize(onProgress, onDone)
 				BP.LastPlan = plan
 				pcall(BP.SavePlan, plan)
 			end
+			finish()
 			onDone(plan, err)
 			if plan then BP.Fire("PLAN") end
 		end
 	end)
 end
 
-function BP.IsOptimizing() return worker ~= nil end
+-- Your plan's run working (a look-up's doesn't count: yours queues behind it).
+function BP.IsOptimizing() return worker ~= nil and not workerQuiet end
+function BP.IsLookingUp() return worker ~= nil and workerQuiet or false end
 
 ---------------------------------------------------------------------------
 -- How long an item stays good: the level at which something you can

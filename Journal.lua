@@ -754,6 +754,13 @@ local function drawBoss(boss, label, y)
 	h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("RIGHT", ui.rscroll.child, "RIGHT", 0, 0)
 	h.glyph:SetTexture(K.MEDIA .. (boss.trash and "icon-collect" or "icon-kill"))
 	h.glyph:SetVertexColor(BP.Color("textDim"))
+	-- A boss behind a door the instance's key opens (Upper Blackrock Spire's,
+	-- Dire Maul's inner wings): the lock, and the key's name.
+	local whole = BP.Sets and BP.Sets.Lock(state.sel)
+	local lock = whole and (whole.bosses or whole.wings) and not boss.trash and boss.npc and BP.Sets.Lock(state.sel, boss.npc)
+	if lock and not BP.Sets.HasKey(lock) then
+		label = label .. "  " .. BP.InlineIcon("lock", 11, "warning") .. " " .. K.colored("warning", lock.name)
+	end
 	h.label:SetText(label)
 	h.label:SetTextColor(BP.Color(boss.trash and "textDim" or "npc"))
 	h.count:SetText(ups > 0 and (ups .. (ups == 1 and " upgrade" or " upgrades")) or (#drops == 0 and "nothing for you" or ""))
@@ -933,7 +940,7 @@ local function makeAsk(parent)
 		if a.id then
 			GameTooltip:SetItemByID(a.id)
 			GameTooltip:AddLine(" ")
-			GameTooltip:AddLine(string.format("You have %d of %d", math.min(a.have or 0, a.count), a.count), BP.Color((a.have or 0) >= a.count and "success" or "warning"))
+			if a.have then GameTooltip:AddLine(string.format("You have %d of %d", math.min(a.have, a.count), a.count), BP.Color(a.have >= a.count and "success" or "warning")) end
 		elseif a.kill then
 			GameTooltip:AddLine(a.kill .. (a.count > 1 and ("  x" .. a.count) or ""))
 		elseif a.gold then
@@ -953,8 +960,8 @@ local function fillAsk(t, a)
 		t.icon:SetTexture(K.itemIcon(a.id)); t.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		local qr, qg, qb = K.itemColor(a.id)
 		BP.Border(t.frame, qr, qg, qb, 0.7)
-		enough = (a.have or 0) >= a.count
-		t.count:SetText(math.min(a.have or 0, a.count) .. "/" .. a.count)
+		enough = a.have and a.have >= a.count
+		t.count:SetText(a.have and (math.min(a.have, a.count) .. "/" .. a.count) or ("x" .. a.count))
 	elseif a.kill then
 		t.icon:SetTexture(K.MEDIA .. "icon-kill"); t.icon:SetTexCoord(0, 1, 0, 1)
 		BP.Border(t.frame, 1, 1, 1, 0)
@@ -1126,6 +1133,112 @@ function J.DrawUpgradeLink(set, up, y)
 	return y + 64 + 14
 end
 
+-- A key or attunement an instance needs (Forever.lua's F.KEYS): the key's
+-- icon, who needs one, and whether you have it; open, why and the steps to
+-- it (Polestar's chain progress), as a Tier 0.5 stage's.
+function J.DrawLock(lock, y)
+	local body = ui.rscroll.child
+	local c = ui.lock
+	if not c then
+		c = CreateFrame("Frame", nil, body)
+		c.card = c
+		c.steps = {}
+		c.bg = K.tex(c, "BACKGROUND", "panelAlt"); c.bg:SetAllPoints()
+		c.edge = K.tex(c, "ARTWORK", "warning"); c.edge:SetWidth(2); c.edge:SetPoint("TOPLEFT"); c.edge:SetPoint("BOTTOMLEFT")
+		c.key = CreateFrame("Button", nil, c); c.key:SetSize(32, 32); c.key:SetPoint("TOPLEFT", 14, -10)
+		c.key.icon = c.key:CreateTexture(nil, "ARTWORK"); c.key.icon:SetPoint("TOPLEFT", 1, -1); c.key.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+		c.key.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		c.key:SetScript("OnEnter", function(self)
+			if not self.item then return end
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetItemByID(self.item); GameTooltip:Show()
+		end)
+		c.key:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		c.lockIcon = c:CreateTexture(nil, "OVERLAY"); c.lockIcon:SetSize(14, 14)
+		c.lockIcon:SetPoint("BOTTOMRIGHT", c.key, "BOTTOMRIGHT", 5, -5)
+		c.title = K.text(c, "label", "text"); c.title:SetPoint("TOPLEFT", c.key, "TOPRIGHT", 12, -1)
+		c.sub = K.text(c, "small", "textMuted"); c.sub:SetPoint("TOPLEFT", c.title, "BOTTOMLEFT", 0, -4)
+		c.status = K.text(c, "small", "success", "RIGHT"); c.status:SetPoint("TOPRIGHT", -14, -18)
+		c.toggle = K.pill(c, "Show the steps", function()
+			state.openLock = state.openLock or {}
+			state.openLock[c.lockKey] = not state.openLock[c.lockKey]
+			J.Render(true)
+		end)
+		c.toggle:SetHeight(22); c.toggle:SetPoint("TOPRIGHT", -12, -15)
+		c.why = K.text(c, "small", "textDim"); c.why:SetJustifyH("LEFT")
+		c.alts = K.text(c, "small", "textMuted"); c.alts:SetPoint("TOPLEFT", c.sub, "BOTTOMLEFT", 0, -4)
+		ui.lock = c
+	end
+	local w = math.max(300, (ui.rscroll:GetWidth() or 0) - 2 * INSET)
+	c:ClearAllPoints(); c:SetPoint("TOPLEFT", INSET, -y); c:SetWidth(w)
+	c.lockKey = lock.key
+	local Sets = BP.Sets
+	local have = Sets.HasKey(lock)
+	local raid = lock.who == "each"
+	c.key.item = lock.item
+	c.key.icon:SetTexture(K.itemIcon(lock.item))
+	local qr, qg, qb = K.itemColor(lock.item); BP.Border(c.key, qr, qg, qb, 0.85)
+	c.lockIcon:SetTexture(K.MEDIA .. (have and "check" or "lock"))
+	c.lockIcon:SetVertexColor(BP.Color(have and "success" or "warning"))
+	c.edge:SetColorTexture(BP.Color(have and "success" or "warning"))
+	c.title:SetText((raid and "Attunement: " or "Needs a key: ") .. lock.name)
+	local bits = {}
+	if lock.part then bits[#bits + 1] = "for " .. lock.part end
+	bits[#bits + 1] = raid and "every raider needs their own" or "one per group is enough"
+	if lock.sure == false then bits[#bits + 1] = K.colored("warning", "Classic needs it; not confirmed on Forever yet") end
+	c.sub:SetText(table.concat(bits, "  ·  "))
+	local ks = Sets.KeySteps(lock)
+	local open = state.openLock and state.openLock[lock.key]
+	if open == nil then open = not have and ks ~= nil end
+	c.toggle:SetShown(not have and (ks ~= nil or lock.drop ~= nil))
+	c.toggle.label:SetText(open and "Hide the steps" or (ks and ("Show the steps  " .. ks.done .. "/" .. ks.total) or "How to get it"))
+	c.toggle:SetWidth(c.toggle.label:GetStringWidth() + 26)
+	c.status:SetShown(have)
+	c.status:SetText(have and (Sets.CanPick(lock) and not Sets.Have(lock.item) and "You can pick the lock" or "You have it") or "")
+	c.title:SetPoint("RIGHT", c.toggle, "LEFT", -12, 0)
+	c.sub:SetPoint("RIGHT", c, "RIGHT", -14, 0)
+	for _, r in ipairs(c.steps) do r:Hide() end
+	local h = 56
+	-- Your other characters on this side: who has the key.
+	local others = {}
+	local myFaction = UnitFactionGroup and UnitFactionGroup("player")
+	for _, ch in ipairs(BP.Alts and BP.Alts.Characters and BP.Alts.Characters() or {}) do
+		if not ch.me and (not ch.faction or ch.faction == myFaction) and #others < 8 then
+			others[#others + 1] = (ch.keys[lock.key] and (BP.InlineIcon("check", 10, "success") .. " " .. K.colored("text", ch.name))
+				or K.colored("textMuted", ch.name .. " —"))
+		end
+	end
+	c.alts:SetShown(#others > 0)
+	if #others > 0 then
+		c.alts:SetText("Your characters:  " .. table.concat(others, "    "))
+		h = h + 16
+	end
+	if open and not have then
+		local lines = {}
+		if lock.why then lines[#lines + 1] = lock.why end
+		if lock.drop then lines[#lines + 1] = K.colored("text", lock.drop) end
+		if lock.note then lines[#lines + 1] = lock.note end
+		c.why:ClearAllPoints(); c.why:SetPoint("TOPLEFT", 14, -h); c.why:SetPoint("RIGHT", c, "RIGHT", -14, 0)
+		c.why:SetText(table.concat(lines, "\n"))
+		c.why:Show()
+		h = h + (c.why:GetStringHeight() or 14) + 10
+		local nextSet = false
+		for i, step in ipairs(ks and ks.steps or {}) do
+			local r = stepRow(c, i)
+			local isNext = not nextSet and step.state ~= "done"
+			if isNext then nextSet = true end
+			fillStep(r, step, isNext, i == #ks.steps)
+			r:ClearAllPoints(); r:SetPoint("TOPLEFT", 14, -h); r:SetPoint("RIGHT", c, "RIGHT", -12, 0)
+			h = h + r:GetHeight()
+		end
+		h = h + 8
+	else
+		c.why:Hide()
+	end
+	c:SetHeight(h)
+	c:Show()
+	return y + h + 14
+end
+
 -- Draws the path at y; returns the new y.
 function J.DrawPath(path, y)
 	local body = ui.rscroll.child
@@ -1178,8 +1291,25 @@ function J.DrawPath(path, y)
 		seg:Show()
 	end
 	for i = n + 1, #p.segs do p.segs[i]:Hide() end
+	-- Your characters of the set's class: how far each is.
+	if not p.alts then p.alts = K.text(p, "small", "textMuted") end
+	p.alts:ClearAllPoints(); p.alts:SetPoint("TOPLEFT", 0, -86)
+	local mask
+	local C = Polestar and Polestar.Codex
+	local okQ, rec = pcall(function() return first and C and C.Quest(first.quest) end)
+	mask = okQ and rec and rec.classes or nil
+	local bits = {}
+	for _, ch in ipairs(BP.Alts and BP.Alts.Characters and BP.Alts.Characters() or {}) do
+		if mask and BP.ClassAllowed(mask, ch.class) and (not path.lookup or not ch.me) and #bits < 5 then
+			local d = 0
+			for _, st in ipairs(path.stages) do if ch.t05[st.quest] then d = d + 1 end end
+			bits[#bits + 1] = K.colored("text", ch.name) .. " " .. K.colored(d == #path.stages and "success" or "textMuted", d .. "/" .. #path.stages)
+		end
+	end
+	p.alts:SetText(#bits > 0 and ((path.lookup and "Your characters of this class:  " or "Your characters:  ") .. table.concat(bits, "    ")) or "")
 	p.count:ClearAllPoints(); p.count:SetPoint("TOPRIGHT", 0, -86)
-	p.count:SetText(path.done .. " of " .. n .. " stages done" .. (gold > 0 and ("    |T" .. GOLD_ICON .. ":12:12|t " .. math.floor(gold / 10000) .. " to go") or ""))
+	p.count:SetText((path.lookup and (n .. " stages") or (path.done .. " of " .. n .. " stages done"))
+		.. (gold > 0 and ("    |T" .. GOLD_ICON .. ":12:12|t " .. math.floor(gold / 10000) .. (path.lookup and " in all" or " to go")) or ""))
 	local ph = 112
 	p:SetHeight(ph); p:Show()
 	y = y + ph + 14
@@ -1207,7 +1337,8 @@ function J.DrawPath(path, y)
 		c.edge:SetShown(st.state == "now")
 		c.guide.quest = st.quest
 		c.guide:SetShown(st.state ~= "done")
-		c.card:SetAlpha(st.state == "later" and 0.85 or 1)
+		c.card:SetAlpha((st.state == "later" and not path.lookup) and 0.85 or 1)
+		c.status:SetShown(not path.lookup)
 		-- X turns into Y: a row a slot, its Dungeon Set 1 piece -> its Tier 0.5 piece.
 		local fromOf = {}
 		for _, id in ipairs(st.from) do
@@ -1224,12 +1355,12 @@ function J.DrawPath(path, y)
 			local r = pairRow(c, i)
 			r:ClearAllPoints(); r:SetPoint("TOPLEFT", 14, -py); r:SetPoint("RIGHT", c.card, "RIGHT", -14, 0)
 			if from then
-				local have = Sets_Have and Sets_Have(from)
+				local have = not path.lookup and Sets_Have and Sets_Have(from)
 				fillSide(r.from, from, have and "Dungeon Set 1  ·  yours" or "Dungeon Set 1", have)
 			else
 				r.from:Hide()
 			end
-			local got = Sets_Have and Sets_Have(to)
+			local got = not path.lookup and Sets_Have and Sets_Have(to)
 			fillSide(r.to, to, (BP.GROUP_LABEL and BP.GROUP_LABEL[g] or g or "") .. (got and "  ·  yours" or ""), got)
 			r.arrow:SetShown(from ~= nil)
 			r:Show()
@@ -1240,7 +1371,7 @@ function J.DrawPath(path, y)
 		for _, r in ipairs(c.steps) do r:Hide() end
 		c.fold:Hide()
 		local open = state.openStage[st.quest]
-		if open == nil then open = st.state == "now" end
+		if open == nil then open = st.state == "now" or (path.lookup and si == 1) end
 		local steps = st.steps or {}
 		local ly = py + 6
 		if st.state ~= "done" and #steps > 0 then
@@ -1296,7 +1427,7 @@ local function renderSets(keepScroll)
 	end
 	local q = state.query and state.query:lower()
 	local list = {}
-	for _, set in ipairs(Sets.List()) do
+	for _, set in ipairs(Sets.List(state.setsClass)) do
 		local hit = not q or set.name:lower():find(q, 1, true)
 		if not hit then
 			for _, id in ipairs(set.items) do if itemName(id):lower():find(q, 1, true) then hit = true; break end end
@@ -1324,30 +1455,71 @@ local function renderSets(keepScroll)
 		local on = sel and set.id == sel.id
 		r.sel:SetShown(on); r.bar:SetShown(on)
 		r.name:SetText(set.name)
-		r.name:SetTextColor(BP.Color(on and "text" or "textDim"))
+		r.name:SetTextColor(BP.Color(on and "text" or (set.mine and "textDim" or "textMuted")))
 		r.range:SetText(set.have .. "/" .. #set.items)
 		y = y + 28
 	end
+	-- Whose sets: yours (the default: a short list), one class's, or every class's.
+	if not ui.whoseSets then
+		local b = CreateFrame("Button", nil, lbody)
+		b:SetHeight(26)
+		b.label = K.text(b, "small", "accent"); b.label:SetPoint("LEFT", INSET, 0)
+		b:SetScript("OnClick", function(self)
+			-- Whose sets: yours, every class's, or one class's (yours and
+			-- your characters' classes first).
+			local items = { { text = "Your sets", func = function() state.setsClass = nil; J.Render() end } }
+			local seen = { [select(2, UnitClass("player"))] = true }
+			for _, ch in ipairs(BP.Alts and BP.Alts.Characters and BP.Alts.Characters() or {}) do
+				if not seen[ch.class] then
+					seen[ch.class] = true
+					local cls = ch.class
+					items[#items + 1] = { text = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cls] or cls) .. "  (" .. ch.name .. ")",
+						func = function() state.setsClass = cls; J.Render() end }
+				end
+			end
+			for _, cls in ipairs(BP.CLASSES) do
+				if not seen[cls] then
+					items[#items + 1] = { text = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cls] or cls,
+						func = function() state.setsClass = cls; J.Render() end }
+				end
+			end
+			items[#items + 1] = { text = "Every class", func = function() state.setsClass = true; J.Render() end }
+			if BP.ShowMenu then BP.ShowMenu(self, items) end
+		end)
+		b:SetScript("OnEnter", function(self) self.label:SetTextColor(BP.Color("text")) end)
+		b:SetScript("OnLeave", function(self) self.label:SetTextColor(BP.Color("accent")) end)
+		ui.whoseSets = b
+	end
+	ui.whoseSets:ClearAllPoints(); ui.whoseSets:SetPoint("TOPLEFT", 0, -(y + 6)); ui.whoseSets:SetPoint("RIGHT", lbody, "RIGHT", 0, 0)
+	local whose = state.setsClass == true and "Every class's sets"
+		or type(state.setsClass) == "string" and ((LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[state.setsClass] or state.setsClass) .. " sets")
+		or "Your sets"
+	ui.whoseSets.label:SetText(whose .. "  " .. BP.InlineIcon("chevron-down", 9, "accent") .. K.colored("textMuted", "  other classes"))
+	ui.whoseSets:Show()
+	y = y + 34
 	lbody:SetHeight(math.max(1, y + 8))
 	ui.lscroll:UpdateThumb()
 	y = 8
 	if not sel then
 		ui.title:SetText("Sets")
 		ui.sub:SetText("")
-		ui.empty:SetText(q and "No set or piece matches." or "No dungeon or raid set you wear drops in Polestar's loot lists.")
+		ui.empty:SetText(q and "No set or piece matches."
+			or (state.setsClass and "No dungeon or raid set for them drops in Polestar's loot lists.")
+			or "No dungeon or raid set you wear drops in Polestar's loot lists.")
 		ui.empty:Show(); y = 80
 	else
 		ui.shownSet = sel
-		ui.pinAll:Show()
+		ui.pinAll:SetShown(sel.mine ~= false)
 		ui.title:SetText(sel.name)
 		local isChain = false
 		for _, src in pairs(sel.src) do if src.quest then isChain = true end end
 		local lv = isChain and "from level 58" or ((sel.req == sel.hi) and ("level " .. sel.req) or ("levels " .. sel.req .. "–" .. sel.hi))
 		ui.sub:SetText((isChain and "Tier 0.5 set" or sel.kind == "raid" and "Raid set" or "Dungeon set") .. "  ·  " .. lv
-			.. "  ·  " .. sel.have .. " of " .. #sel.items .. " yours"
+			.. (sel.mine == false and ("  ·  " .. BP.UIKit.colored("warning", "another class's: looked up, without your progress"))
+				or ("  ·  " .. sel.have .. " of " .. #sel.items .. " yours"))
 			.. (sel.pinned > 0 and ("  ·  " .. BP.UIKit.colored("accent", sel.pinned .. " pinned")) or ""))
 		-- A Tier 0.5 set: how it's made first, stage by stage.
-		local path = Sets.Path and Sets.Path(sel)
+		local path = Sets.Path and Sets.Path(sel, sel.mine == false)
 		ui.pinAll.label:SetText(path and "Plan the upgrade" or "Pin missing pieces")
 		ui.pinAll:SetWidth(ui.pinAll.label:GetStringWidth() + 32)
 		-- Its stages carry their own headings: the drop columns go.
@@ -1393,6 +1565,8 @@ function J.Render(keepScroll)
 	if ui and ui.cols then ui.cols:Show() end
 	if not (page and page:IsShown()) then return end
 	if ui.detail then ui.detail:Hide() end
+	if ui.lock then ui.lock:Hide() end
+	if ui.whoseSets then ui.whoseSets:Hide() end
 	for _, b in ipairs(ui.kinds) do b:SetOn(b.key == state.kind) end
 	for _, b in ipairs(ui.shows) do b:SetOn(b.key == J.Show()); b:SetShown(state.kind ~= "sets") end
 	if state.kind == "sets" then
@@ -1424,6 +1598,8 @@ function J.Render(keepScroll)
 		end
 	elseif sel then
 		local total = 0
+		local lock = BP.Sets and BP.Sets.Lock(sel.rec.key)
+		if lock then y = J.DrawLock(lock, y) end
 		for _, b in ipairs(sel.rec.bosses or {}) do
 			local u
 			y, u = drawBoss(b, b.name, y)

@@ -54,6 +54,25 @@ function A.Record(withBank)
 	c.at = time and time() or nil
 	c.bags = scanBags({ 0, 1, 2, 3, 4 }, {})
 	if withBank then c.bank = scanBags({ -1, 5, 6, 7, 8, 9, 10 }, {}) end
+	-- Progress the other characters show (the Dungeons tab's key cards, a Tier
+	-- 0.5 set's stages): the keys it has, the Tier 0.5 stage quests it's done.
+	local S, F = BP.Sets, BP.Forever
+	if S and F and F.KEYS and S.HasKey then
+		c.keys = {}
+		for inst, lock in pairs(F.KEYS) do
+			lock.key = lock.key or inst
+			local ok, has = pcall(S.HasKey, lock)
+			if ok and has then c.keys[inst] = true end
+		end
+	end
+	if F and F.T05 and S and S.QuestDone then
+		c.t05 = {}
+		for _, m in pairs(F.T05) do
+			for _, q in pairs(m) do
+				if S.QuestDone(q) then c.t05[q] = true end
+			end
+		end
+	end
 	return c
 end
 
@@ -95,6 +114,25 @@ function A.Upgrades()
 end
 function A.Clear() cache = nil end
 
+-- Your characters as recorded (this one too), for look-ups: { key, name,
+-- class, level, faction, keys, t05, me }, the one you're on first, then by level.
+function A.Characters()
+	local key = me()
+	local out = {}
+	for k, c in pairs(store()) do
+		if type(c) == "table" and c.name and c.class then
+			out[#out + 1] = { key = k, name = c.name, class = c.class, level = c.level or 0, faction = c.faction,
+				keys = c.keys or {}, t05 = c.t05 or {}, me = (k == key) }
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.me ~= b.me then return a.me end
+		if a.level ~= b.level then return a.level > b.level end
+		return a.name < b.name
+	end)
+	return out
+end
+
 -- At login: one line in chat when someone else holds an upgrade for you.
 local function announce()
 	if BP.ChatLevel() ~= "all" then return end
@@ -122,7 +160,7 @@ local function later(withBank)
 end
 
 local ev = CreateFrame("Frame")
-for _, e in ipairs({ "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "PLAYERBANKSLOTS_CHANGED", "PLAYER_LEVEL_UP", "PLAYER_EQUIPMENT_CHANGED" }) do
+for _, e in ipairs({ "BAG_UPDATE_DELAYED", "BANKFRAME_OPENED", "PLAYERBANKSLOTS_CHANGED", "PLAYER_LEVEL_UP", "PLAYER_EQUIPMENT_CHANGED", "QUEST_TURNED_IN" }) do
 	pcall(ev.RegisterEvent, ev, e)
 end
 local bankOpen = false
@@ -131,6 +169,7 @@ ev:SetScript("OnEvent", function(_, event)
 	if event == "BANKFRAME_OPENED" then bankOpen = true; later(true)
 	elseif event == "PLAYERBANKSLOTS_CHANGED" then later(true)
 	elseif event == "BAG_UPDATE_DELAYED" then later(bankOpen)
+	elseif event == "QUEST_TURNED_IN" or event == "PLAYER_LEVEL_UP" then later(bankOpen)
 	end
 end)
 local closeEv = CreateFrame("Frame")

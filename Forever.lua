@@ -63,6 +63,35 @@ for _, q in ipairs({ 84147, 84148, 84149, 84150, 84151, 84152, 84153, 84154, 841
 	F.QUEST_GOLD[q] = 200000 -- An Earnest Proposition: 20g
 end
 
+-- Keys and attunements: what locks an instance (or its inner part) on
+-- Forever, the key, who needs one, and the quest that gives it ({ A, H }:
+-- its last quest; Polestar's chain progress has the steps before it).
+-- sure = false: Classic needs it, Forever hasn't confirmed it yet.
+-- Sources (2026-12-09): warcraftmaps.com/guides/dungeon-keys-and-attunements
+-- (Onyxia confirmed by Blizzard; Seal of Ascension and a Scholomance key
+-- not confirmed); conquestcapped.com/guides/wow-forever/wow-forever-attunements;
+-- bald.gg/wow-forever/blog/wow-forever-attunements (Dalaran's Sewer Key).
+F.KEYS = {
+	["onyxias-lair"] = { item = 16309, name = "Drakefire Amulet", who = "each", sure = true, quest = { A = 6502, H = 6602 },
+		why = "The raid's door: every raider needs a Drakefire Amulet in their bags.",
+		note = "Both chains end with General Drakkisath in Upper Blackrock Spire, so a Seal of Ascension comes first." },
+	["blackrock-spire"] = { item = 12344, name = "Seal of Ascension", who = "group", sure = false, quest = { A = 4743, H = 4743 },
+		part = "Upper Blackrock Spire",
+		bosses = { ["Pyroguard Emberseer"] = true, ["Solakar Flamewreath"] = true, ["Jed Runewatcher"] = true, ["Goraluk Anvilcrack"] = true,
+			["Warchief Rend Blackhand"] = true, ["Gyth"] = true, ["The Beast"] = true, ["Lord Valthalak"] = true, ["General Drakkisath"] = true },
+		why = "Opens the door to Upper Blackrock Spire. One player with it opens it for the group.",
+		note = "Made from three gemstones from Lower Blackrock Spire's bosses, then forged at Wyrmbog in Dustwallow Marsh." },
+	["scholomance"] = { item = 13704, name = "Skeleton Key", who = "group", sure = false, quest = { A = 5505, H = 5511 }, pick = 280,
+		why = "Opens Scholomance's gate. One player with it opens it for the group.",
+		note = "A rogue with 280 Lockpicking or a Powerful Seaforium Charge opens it too." },
+	["city-of-dalaran"] = { item = 277507, name = "Dalaran Sewer Key", who = "group", sure = true, quest = { A = 92458, H = 96984 },
+		why = "Opens the way into the city. One player with it opens it for the group." },
+	["dire-maul"] = { item = 18249, name = "Crescent Key", who = "group", sure = true, wings = { west = true, north = true }, part = "West and North wings", pick = 275,
+		why = "Opens Dire Maul's West and North wings. One player with it opens them for the group.",
+		drop = "Drops from Pusillin, in the East wing: run the East wing first.",
+		note = "A rogue with 275 Lockpicking or an Arcanite Skeleton Key opens them too." },
+}
+
 -- Reputation gates: item -> { faction, standing, npc }. Darkspear Raiders by
 -- slot as the rest of its stock (Friendly trinkets, Honored neck/ring/cloak,
 -- Revered weapons and off-hands, Exalted shoulders and gloves); Barkskin

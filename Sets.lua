@@ -189,8 +189,8 @@ end
 
 -- Whether you'd wear set `set`: a piece your class wears (its armour, as
 -- FLBiS's Sets view), and no piece's tooltip naming other classes only.
-local function forYou(set)
-	local _, classFile = UnitClass("player")
+local function forYou(set, classFile)
+	if not classFile then classFile = select(2, UnitClass("player")) end
 	local mine = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[classFile]
 	local wear = false
 	for _, id in ipairs(set.items) do
@@ -289,12 +289,18 @@ end
 -- Your sets: { id, name, kind, items (slot order), src, have, pinned, req,
 -- hi (the highest level a piece needs), places (names) }, dungeon sets
 -- first, then by level and name. Empty until S.Build has run.
-function S.List()
+-- which: nil your class's sets; true every class's; a class file
+-- ("WARRIOR") that class's. `mine` on each: a set your class wears.
+function S.List(which)
 	local out = {}
 	for sid, set in pairs(index and index.sets or {}) do
-		if #set.items >= 2 and forYou(set) then
+		local mine = #set.items >= 2 and forYou(set)
+		local shown = mine
+		if which == true then shown = #set.items >= 2
+		elseif type(which) == "string" then shown = #set.items >= 2 and forYou(set, which) end
+		if shown then
 			local first = itemDB(set.items[1])
-			local e = { id = sid, kind = set.kind, src = set.src, items = {}, have = 0, pinned = 0, places = {} }
+			local e = { id = sid, kind = set.kind, src = set.src, items = {}, have = 0, pinned = 0, places = {}, mine = mine }
 			for _, id in ipairs(set.items) do e.items[#e.items + 1] = id end
 			table.sort(e.items, function(a, b)
 				local ga, gb = group(a), group(b)
@@ -435,7 +441,7 @@ function S.UpgradeOf(set)
 	if not next(quests) then return nil end
 	local T05 = BP.Forever.T05
 	local side = (UnitFactionGroup and UnitFactionGroup("player")) == "Horde" and "H" or "A"
-	for _, other in ipairs(S.List()) do
+	for _, other in ipairs(S.List(true)) do
 		for _, id in ipairs(other.items) do
 			local m = T05[id]
 			local q = m and (m[side] or m.A or m.H)
@@ -448,11 +454,29 @@ end
 local pathCache = {} -- set's first item -> { at, path }: the Sets view redraws often
 local PATH_TTL = 3
 
-function S.Path(set)
+-- lookup: another class's set. Your progress isn't its progress (the side
+-- chain is every class's), so none is shown: the steps, plainly.
+function S.Path(set, lookup)
 	local key = set and set.items and set.items[1]
+	key = key and (tostring(key) .. (lookup and "l" or ""))
 	local hit = key and pathCache[key]
 	if hit and GetTime and GetTime() - hit.at < PATH_TTL then return hit.path end
 	local path = S.BuildPath(set)
+	if path and lookup then
+		path.lookup, path.done = true, 0
+		for _, st in ipairs(path.stages) do
+			st.finished, st.state = false, "later"
+			if st.chain then st.chain.done = 0; st.chain.step = nil end
+			for _, m in ipairs(st.mats) do m.have = nil end
+			local gold = 0
+			for _, step in ipairs(st.steps or {}) do
+				step.state = nil
+				for _, a in ipairs(step.asks) do a.have = nil end
+				gold = gold + (step.gold or 0)
+			end
+			st.gold = gold
+		end
+	end
 	if key and GetTime then pathCache[key] = { at = GetTime(), path = path } end
 	return path
 end
@@ -616,3 +640,99 @@ function S.MyUpgradeSets()
 	end
 	return nil, nil
 end
+
+---------------------------------------------------------------------------
+-- Keys and attunements (Forever.lua's F.KEYS)
+---------------------------------------------------------------------------
+
+local function side() return (UnitFactionGroup and UnitFactionGroup("player")) == "Horde" and "H" or "A" end
+
+local function questDone(q)
+	local K = Polestar and Polestar.Compat
+	if q and K and K.IsQuestCompleted then
+		local ok, v = pcall(K.IsQuestCompleted, q)
+		if ok and v then return true end
+	end
+	if q and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+		local ok, v = pcall(C_QuestLog.IsQuestFlaggedCompleted, q)
+		if ok and v then return true end
+	end
+	return false
+end
+
+S.QuestDone = questDone
+
+-- The lock on instance `instKey`, or on the part of it boss `npc` is in
+-- (nil: none, or the boss is outside the locked part). Without a boss: the
+-- instance's lock, whole or a part of it.
+function S.Lock(instKey, npc)
+	local F = BP.Forever
+	local lock = instKey and F and F.KEYS and F.KEYS[instKey]
+	if not lock then return nil end
+	if npc and (lock.bosses or lock.wings) then
+		local C = codex()
+		local ok, rec = pcall(function() return C and C.Npc(npc) end)
+		rec = ok and rec or nil
+		if not rec then return nil end
+		if lock.bosses and not lock.bosses[rec.name or ""] then return nil end
+		if lock.wings and not lock.wings[rec.wing or ""] then return nil end
+	end
+	lock.key = instKey
+	return lock
+end
+
+-- A rogue who can pick a lock's door (pick: the Lockpicking it takes).
+function S.CanPick(lock)
+	if not (lock and lock.pick) then return false end
+	local _, classFile = UnitClass("player")
+	return classFile == "ROGUE" and BP.SkillRank("Lockpicking") >= lock.pick
+end
+
+-- Whether you have a lock's key: the item, or its quest done (or a rogue's
+-- picks open it).
+function S.HasKey(lock)
+	if not lock then return false end
+	if lock.item and S.Have(lock.item) then return true end
+	if S.CanPick(lock) then return true end
+	return questDone(lock.quest and lock.quest[side()])
+end
+
+-- The steps to a lock's key (Polestar's chain progress up to its quest):
+-- { steps, done, total }, or nil for a key that drops instead.
+function S.KeySteps(lock)
+	local q = lock and lock.quest and lock.quest[side()]
+	if not q then return nil end
+	local L = Polestar and Polestar.Lookup
+	local list
+	if L and L.ChainProgress then
+		local ok, prog = pcall(L.ChainProgress, q)
+		if ok and type(prog) == "table" and type(prog.quests) == "table" then list = prog.quests end
+	end
+	list = list or { { id = q, state = questDone(q) and "done" or "open" } }
+	local out = { steps = {}, done = 0, total = #list }
+	for _, e in ipairs(list) do
+		out.steps[#out.steps + 1] = S.Step(e.id, e.title, e.state)
+		if e.state == "done" then out.done = out.done + 1 end
+	end
+	return out
+end
+
+-- The key or attunement a pick's source is behind (Forever.lua's F.KEYS),
+-- or nil: a drop in a locked instance, or behind a locked door in it; a
+-- quest done in a wholly locked one.
+function S.LockFor(src)
+	local Sets = S
+	local row = src and src.row
+	if not row then return nil end
+	local inst = row.instance or (src.bundle and type(src.bundle.key) == "string" and src.bundle.key:match("^i:(.+)$"))
+	if not inst then return nil end
+	if row.type == "drop" then
+		local whole = Sets.Lock(inst)
+		if whole and (whole.bosses or whole.wings) then return Sets.Lock(inst, row.src and row.src.npc) end
+		return whole
+	end
+	local lock = Sets.Lock(inst)
+	if lock and (lock.bosses or lock.wings) then return nil end
+	return lock
+end
+BP.LockFor = S.LockFor

@@ -202,6 +202,8 @@ end
 
 local MEDIA = "Interface\\AddOns\\Polestar\\Media\\UI\\"
 local KIND_ICON = { quests = "icon-accept", dungeons = "icon-dungeon", raids = "icon-elite", farming = "icon-kill", crafting = "icon-craft", vendors = "icon-vendor", pvp = "flag", faire = "icon-buy" }
+BP.ShowMenu = function(anchor, items) showMenu(anchor, items) end
+
 local function inlineIcon(name, size, colorName)
 	local r, g, b = BP.Color(colorName or "textDim")
 	return string.format("|T%s%s:%d:%d:0:0:64:64:0:64:0:64:%d:%d:%d|t", MEDIA, name, size, size, r * 255, g * 255, b * 255)
@@ -425,6 +427,11 @@ local function sourceText(src)
 		parts[#parts + 1] = row.label .. (where and ("  " .. where) or "")
 	end
 	if row.chance and row.chance > 0 and row.type ~= "quest" then parts[#parts + 1] = string.format("%.0f%%", row.chance) end
+	-- Behind a key or attunement you don't have yet: its name, in warning.
+	local lock = BP.LockFor(src)
+	if lock and not BP.Sets.HasKey(lock) then
+		parts[#parts + 1] = inlineIcon("lock", 11, "warning") .. " " .. colored("warning", "needs " .. lock.name)
+	end
 	if src.kind == "pvp" then
 		local need, mine = src.rank or 0, BP.PvPRank()
 		if need > 0 then
@@ -1843,6 +1850,7 @@ local function selectTab(key)
 	if key == "guide" then renderGuide(pages.guide) end
 	if key == "settings" and pages.settings.sync then pages.settings.sync() end
 	if key == "dungeons" and BP.Journal then BP.Journal.Render() end
+	if key == "bis" and BP.BisView then BP.BisView.Render() end
 end
 
 local function subtitle()
@@ -2209,6 +2217,26 @@ function BP.RepSummary(p)
 		local _, ours, need = BP.SkillPart({ skillLine = f.line, skill = f.standing })
 		f.seconds, f.have = ours or 0, need and need.rank or f.standing
 	end
+	-- Keys and attunements: one line a key, its chain's steps as the bar.
+	local keys = {}
+	for _, e in ipairs(p.slots) do
+		local kn = e.pick and e.src and not e.have and not e.small and e.src.keyNeed
+		if kn and kn.inst then
+			local f = keys[kn.inst]
+			if not f then
+				f = { keyLock = true, inst = kn.inst, name = kn.name, sure = kn.sure, seconds = kn.seconds or 0, picks = {} }
+				keys[kn.inst] = f
+				out[#out + 1] = f
+			end
+			f.picks[#f.picks + 1] = e
+		end
+	end
+	for _, f in pairs(keys) do
+		local lock = BP.Sets and BP.Sets.Lock(f.inst)
+		if lock and BP.Sets.HasKey(lock) then f.seconds = 0 end
+		local ks = lock and BP.Sets.KeySteps(lock)
+		if ks then f.have, f.standing = ks.done, ks.total end
+	end
 	-- Live: what's left from where you stand now.
 	local G = BP.RepGates
 	for _, f in ipairs(out) do
@@ -2530,9 +2558,9 @@ local function repStrip(list, y)
 	controls.repRule:SetPoint("TOPLEFT", 10, -(y + 26)); controls.repRule:SetPoint("RIGHT", list, "RIGHT", -10, 0)
 	controls.repGlyph:Show(); controls.repRule:Show()
 	local has = {}
-	for _, f in ipairs(reps) do has[f.pvp and "PVP RANK" or f.prof and "SKILL" or "REPUTATION"] = true end
+	for _, f in ipairs(reps) do has[f.keyLock and "KEYS" or f.pvp and "PVP RANK" or f.prof and "SKILL" or "REPUTATION"] = true end
 	local kinds = {}
-	for _, k in ipairs({ "REPUTATION", "PVP RANK", "SKILL" }) do if has[k] then kinds[#kinds + 1] = k end end
+	for _, k in ipairs({ "REPUTATION", "PVP RANK", "SKILL", "KEYS" }) do if has[k] then kinds[#kinds + 1] = k end end
 	local title = #kinds > 1 and (table.concat(kinds, ", ", 1, #kinds - 1) .. " AND " .. kinds[#kinds]) or kinds[1]
 	controls.repHead:SetText("Grind first: " .. title:lower() .. "  " .. colored("textMuted", "earned once, shared by every pick it unlocks"))
 	controls.repHead:Show()
@@ -2563,6 +2591,10 @@ local function repStrip(list, y)
 					BP.Print((g.name or "The profession") .. " " .. g.standing .. ": Polestar's profession guides level it, trainer to trainer.")
 					return
 				end
+				if g and g.keyLock then
+					BP.OpenJournal(g.inst == "onyxias-lair" and "raid" or "dungeon", g.inst)
+					return
+				end
 				local gid = g and BP.RepGuide and BP.RepGuide(g.faction, g.name)
 				if gid and BP.OpenPolestarGuide then BP.OpenPolestarGuide(gid)
 				else BP.Print("Polestar has no reputation guide for " .. tostring(g and g.name or "it") .. ".") end
@@ -2572,7 +2604,7 @@ local function repStrip(list, y)
 				if not g then return end
 				GameTooltip:SetOwner(self, "ANCHOR_TOP")
 				GameTooltip:AddLine(g.name or "?")
-				GameTooltip:AddLine((g.pvp and ("Rank " .. g.standing) or g.prof and ("Skill " .. g.standing) or (STAND[g.standing] or "?")) .. " unlocks " .. #g.picks .. (#g.picks == 1 and " pick" or " picks") .. ":", 0.8, 0.8, 0.8)
+				GameTooltip:AddLine((g.keyLock and "The key" or g.pvp and ("Rank " .. g.standing) or g.prof and ("Skill " .. g.standing) or (STAND[g.standing] or "?")) .. " unlocks " .. #g.picks .. (#g.picks == 1 and " pick" or " picks") .. ":", 0.8, 0.8, 0.8)
 				for _, e in ipairs(g.picks) do
 					GameTooltip:AddDoubleLine("   " .. itemName(e.pick.id), e.slot and e.slot.label or "", itemColor(e.pick.id))
 				end
@@ -2588,7 +2620,10 @@ local function repStrip(list, y)
 					GameTooltip:AddLine("~" .. BP.EffortText(g.seconds):gsub("^~", "") .. " at " .. BP.RepGates.RateText(g.faction, g.have) .. " (estimated)", 0.6, 0.6, 0.6, true)
 				end
 				GameTooltip:AddLine("Earned once: each pick's time counts it, but you only grind it one time.", 0.6, 0.6, 0.6, true)
-				if not (g.pvp or g.prof) then GameTooltip:AddLine("Click: Polestar's reputation guide", BP.Color("accent")) end
+				if g.keyLock then
+					if g.sure == false then GameTooltip:AddLine("Classic needs this key; Forever hasn't confirmed it yet.", 1, 0.6, 0.2, true) end
+					GameTooltip:AddLine("Click: the key's steps, in the Dungeons tab", BP.Color("accent"))
+				elseif not (g.pvp or g.prof) then GameTooltip:AddLine("Click: Polestar's reputation guide", BP.Color("accent")) end
 				GameTooltip:Show()
 			end)
 			l:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2604,11 +2639,15 @@ local function repStrip(list, y)
 		elseif f.prof then
 			value, target = f.have or 0, f.standing
 			frac = target > 0 and math.max(0, math.min(1, value / target)) or 1
+		elseif f.keyLock then
+			frac = (f.standing or 0) > 0 and (f.have or 0) / f.standing or 0
 		else
 			frac, value, target = BP.RepFraction(f.faction, f.standing)
 		end
 		local done = f.seconds <= 0
-		if f.prof then
+		if f.keyLock then
+			l.name:SetText(colored("text", f.name or "?") .. colored("textMuted", (f.standing and ("  step " .. math.min((f.have or 0) + 1, f.standing) .. " of " .. f.standing) or "")))
+		elseif f.prof then
 			l.name:SetText(colored("text", f.name or "?") .. colored("textMuted", "  " .. ((f.have or 0) > 0 and f.have or "none") .. " to ")
 				.. colored(done and "success" or "warning", tostring(f.standing)))
 		elseif f.pvp then
@@ -2621,7 +2660,8 @@ local function repStrip(list, y)
 		l.info:SetText((value and target and colored("textMuted", commas(value) .. " / " .. commas(target) .. "  ·  ") or "")
 			.. (done and colored("success", "done") or (BP.EffortText(f.seconds) .. colored("textMuted", " (estimated)")))
 			.. ((f.pvp and not done and f.need) and colored("textMuted", "  ·  week " .. f.need.week .. "+") or "")
-			.. colored("textMuted", "  ·  unlocks ") .. #f.picks .. colored("textMuted", #f.picks == 1 and " pick" or " picks"))
+			.. colored("textMuted", "  ·  unlocks ") .. #f.picks .. colored("textMuted", #f.picks == 1 and " pick" or " picks")
+			.. ((f.keyLock and f.sure == false) and colored("warning", "  ·  may not be needed on Forever") or ""))
 		-- The bar gives way to the numbers in a narrow window.
 		local lw = l:GetWidth()
 		if lw and lw > 0 then
@@ -2655,14 +2695,17 @@ function BP.OpenJournal(kind, setId)
 	local J = BP.Journal
 	if not (J and J.state and frame) then return end
 	J.state.kind, J.state.query, J.state.open = kind, nil, nil
-	if kind == "sets" then J.state.set = setId or J.state.set else J.state.sel = nil end
+	if kind == "sets" then J.state.set = setId or J.state.set else J.state.sel = setId end
 	selectTab("dungeons")
 end
 
 local function ladderClick(key)
 	local Sets = BP.Sets
 	if key == "blues" then BP.OpenJournal("dungeon")
-	elseif key == "raid" then BP.OpenJournal("raid")
+	elseif key == "raid" then
+		-- Not attuned to Onyxia yet: open on her, where the steps are.
+		local ony = Sets and Sets.Lock and Sets.Lock("onyxias-lair")
+		BP.OpenJournal("raid", (ony and not Sets.HasKey(ony)) and "onyxias-lair" or nil)
 	elseif key == "d1" or key == "t05" then
 		local d1, t05 = nil, nil
 		if Sets then d1, t05 = Sets.MyUpgradeSets() end
@@ -2717,6 +2760,14 @@ local function ladderStrip(list, y)
 					GameTooltip:AddLine(self.n == 0 and "None of your gear yet." or (self.n .. (self.n == 1 and " piece" or " pieces") .. " of your gear."), 1, 0.82, 0)
 				end
 				GameTooltip:AddLine(tip[1], 0.8, 0.8, 0.8, true)
+				local ony = self.key == "raid" and BP.Sets and BP.Sets.Lock("onyxias-lair")
+				if ony then
+					if BP.Sets.HasKey(ony) then
+						GameTooltip:AddLine("You're attuned to Onyxia's Lair.", BP.Color("success"))
+					else
+						GameTooltip:AddLine("Onyxia's Lair needs an attunement first, the Drakefire Amulet. Click to see the steps.", 1, 0.6, 0.2, true)
+					end
+				end
 				GameTooltip:AddLine(tip[2], 0.6, 0.6, 0.6, true)
 				GameTooltip:Show()
 			end)
@@ -3468,7 +3519,7 @@ local function build()
 
 	-- Tabs on the header's foot.
 	local tx = PAD
-	for _, def in ipairs({ { "plan", "Plan" }, { "guide", "Checklist" }, { "dungeons", "Dungeons" }, { "settings", "Settings" } }) do
+	for _, def in ipairs({ { "plan", "Plan" }, { "bis", "BiS" }, { "guide", "Checklist" }, { "dungeons", "Dungeons" }, { "settings", "Settings" } }) do
 		local t = CreateFrame("Button", nil, header)
 		t:SetHeight(22)
 		t.label = text(t, "label", "textMuted", "CENTER")
@@ -3493,6 +3544,8 @@ local function build()
 	pages.settings:SetPoint("TOPLEFT", 0, -84)
 	pages.dungeons:SetPoint("TOPLEFT", 0, -84)
 	if BP.Journal then BP.Journal.Build(pages.dungeons) end
+	pages.bis:SetPoint("TOPLEFT", 0, -84)
+	if BP.BisView then BP.BisView.Build(pages.bis) end
 
 	-----------------------------------------------------------------------
 	-- Plan page: controls card
@@ -3800,6 +3853,15 @@ local function build()
 	p.scroll = scrollArea(p)
 	p.scroll:SetPoint("TOPLEFT", card, "BOTTOMLEFT", 0, -26)
 	p.scroll:SetPoint("BOTTOMRIGHT", -PAD, 58)
+	-- The ladder and effort cards split the list's width: a new width (the
+	-- window resized, or first shown) lays them out again, once, next frame.
+	local lastW, pendingW = 0, false
+	p.scroll.child:HookScript("OnSizeChanged", function(_, w)
+		if math.abs((w or 0) - lastW) < 2 or pendingW then return end
+		lastW, pendingW = w or 0, true
+		local function again() pendingW = false; if plan and p:IsShown() then Refresh() end end
+		if C_Timer and C_Timer.After then C_Timer.After(0, again) else again() end
+	end)
 	local listHead = CreateFrame("Frame", nil, p.scroll.child)
 	listHead:SetHeight(22)
 	controls.listHead = listHead

@@ -2371,9 +2371,137 @@ do
 		assert(ok, "the plan draws with the ladder: " .. tostring(err))
 	end
 	GetInventoryItemID, GetInventoryItemQuality = nil, nil
+	-- Another class's set: the same steps, none of your progress.
+	local look = BP.Sets.Path({ items = { 226975, 226970 } }, true)
+	assert(look.lookup and look.done == 0 and look.stages[1].state == "later" and look.stages[2].steps[1].state == nil, "looked up: nothing done")
+	assert(look.stages[2].steps[3].asks[1].have == nil and look.stages[1].gold == 200000, "no counts of yours; the gold in all")
+	if BP.Journal and BP.Journal.DrawPath and BiSPathFrame then
+		local ok, err = pcall(BP.Journal.DrawPath, look, 0)
+		assert(ok, "a looked-up path draws: " .. tostring(err))
+	end
 	assert(BP.Sets.Path({ items = { 1004 } }) == nil, "not a Tier 0.5 set: no path")
 	P.Codex.Quest, P.Lookup.ChainProgress = oldQ, oldProg
 	ENV.items[226970], ENV.items[226975], ENV.items[16722], ENV.items[16724] = nil, nil, nil, nil
 end
 print("upgrade path ok")
+
+-- Keys and attunements: an instance's lock, a door inside one, the steps.
+do
+	local S = BP.Sets
+	local ony = S.Lock("onyxias-lair")
+	assert(ony and ony.item == 16309 and ony.who == "each", "Onyxia: the Drakefire Amulet, every raider")
+	assert(S.Lock("deadmines") == nil, "no lock on the Deadmines")
+	local P = Polestar
+	local oldNpc = P.Codex.Npc
+	P.Codex.Npc = function(id)
+		if id == 9001 then return { name = "General Drakkisath" } end
+		if id == 9002 then return { name = "Highlord Omokk" } end
+		if id == 9003 then return { name = "Pusillin", wing = "east" } end
+		if id == 9004 then return { name = "Immol'thar", wing = "west" } end
+		return oldNpc(id)
+	end
+	assert(S.Lock("blackrock-spire", 9001) and not S.Lock("blackrock-spire", 9002), "the Seal: Upper Blackrock Spire's bosses, not Lower's")
+	assert(S.Lock("dire-maul", 9004) and not S.Lock("dire-maul", 9003), "the Crescent Key: the West wing, not the East")
+	assert(not S.HasKey(ony), "no amulet yet")
+	local ks = S.KeySteps(ony)
+	assert(ks and ks.total == 2 and ks.done == 1 and ks.steps[2].id == 6502, "the chain to the amulet, one step done")
+	-- A pick that drops behind a lock says so; one in the open part doesn't.
+	assert(BP.LockFor({ row = { type = "drop", instance = "blackrock-spire", src = { npc = 9001 } } }) == S.Lock("blackrock-spire"), "a drop behind the Seal")
+	assert(BP.LockFor({ row = { type = "drop", instance = "blackrock-spire", src = { npc = 9002 } } }) == nil, "a Lower Blackrock Spire drop")
+	assert(BP.LockFor({ row = { type = "quest" }, bundle = { key = "i:onyxias-lair" } }) == ony, "a quest done in Onyxia's Lair")
+	if BP.Journal and BP.Journal.DrawLock and BiSPathFrame then
+		BP.Toggle("dungeons")
+		local ok, err = pcall(BP.Journal.DrawLock, ony, 0)
+		assert(ok, "the lock card draws: " .. tostring(err))
+	end
+	-- A key is a grind: two picks behind the Seal count its chain once.
+	local kn = { key = "key:blackrock-spire", inst = "blackrock-spire", name = "Seal of Ascension", seconds = 3000 }
+	assert(BP.TogetherSeconds({ { seconds = 4000, keyNeed = kn }, { seconds = 5000, keyNeed = kn } }) == 1000 + 2000 + 3000, "the Seal's chain once")
+	assert(BP.KeySeconds(S.Lock("dire-maul")) > 0 and BP.KeySeconds(ony) > 0, "a key's time: a run, or its chain")
+	-- The Plan's grind strip lists it, with the picks it opens.
+	local fake = { slots = { { slot = { key = "head" }, pick = { id = 1001 }, src = { keyNeed = kn } }, { slot = { key = "chest" }, pick = { id = 1002 }, src = { keyNeed = kn } } } }
+	local found
+	for _, f in ipairs(BP.RepSummary(fake)) do if f.keyLock then found = f end end
+	assert(found and found.name == "Seal of Ascension" and #found.picks == 2, "one line for the Seal, two picks")
+	-- A rogue with the Lockpicking opens Scholomance without the key.
+	local oldClass, oldN, oldInfo = UnitClass, GetNumSkillLines, GetSkillLineInfo
+	UnitClass = function() return "Rogue", "ROGUE" end
+	GetNumSkillLines = function() return 1 end
+	GetSkillLineInfo = function() return "Lockpicking", false, nil, 285 end
+	assert(S.HasKey(S.Lock("scholomance")) and not S.HasKey(ony), "picks open Scholomance, not Onyxia")
+	UnitClass, GetNumSkillLines, GetSkillLineInfo = oldClass, oldN, oldInfo
+	-- Every class's sets: the list can widen past yours.
+	assert(#BP.Sets.List(true) >= #BP.Sets.List(), "every class's sets include yours")
+	P.Codex.Npc = oldNpc
+end
+print("keys ok")
+
+-- The BiS tab: each slot's list, 1st to 5th, around the slots.
+do
+	local plan = BP.LastPlan
+	local head
+	for _, e in ipairs(plan and plan.slots or {}) do if (e.slot.key or e.slot) == "head" then head = e end end
+	assert(head and type(head.top) == "table" and #head.top >= 1 and #head.top <= 5 and #head.topScore == #head.top, "the head's list, up to five, with scores")
+	for i = 2, #head.topScore do assert(head.topScore[i] <= head.topScore[i - 1], "best first") end
+	if BP.BisView and BiSPathFrame then
+		BP.Toggle("bis")
+		local ok, err = pcall(BP.BisView.Render)
+		assert(ok, "the BiS tab draws: " .. tostring(err))
+		local r = BP.BisView.ui.rows.head
+		assert(r and r.ranks[1].item == head.top[1] and r.ranks[1].rank == 1, "the head's BiS, first out from it")
+		BP.BisView.state.slot = "head"
+		assert(pcall(BP.BisView.Render), "the chosen slot's list in the middle")
+	end
+end
+print("bis view ok")
+
+-- Look-ups: another class's lists, quietly; your plan and settings untouched.
+do
+	local function drive()
+		for _ = 1, 10000 do
+			local busy = false
+			for _, f in ipairs(frames) do
+				local u = f._scripts.OnUpdate
+				if u then busy = true; u(f, 0.016) end
+			end
+			if not busy then break end
+		end
+	end
+	drive() -- (any run an earlier test started, done first)
+	local mine, real = BP.LastPlan, BP.Settings()
+	local wasMode = real.targetMode
+	local got
+	BP.Optimize(function() end, function(p) got = p end,
+		{ quiet = true, classFile = "WARRIOR", spec = "arms", settings = { targetMode = "bis", target = false, effort = "high", pins = {} } })
+	assert(BP.IsLookingUp() and not BP.IsOptimizing(), "a look-up isn't your plan's run")
+	drive()
+	assert(got and got.classFile == "WARRIOR" and got.exact == false and got.targetMode == "bis", "the warrior's Raid 60 lists, by weights")
+	assert(BP.LastPlan == mine and BP.Settings() == real and real.targetMode == wasMode, "your plan and settings as they were")
+	-- Your plan asked for while a look-up works: it waits, then runs.
+	local order = {}
+	BP.Optimize(function() end, function() order[#order + 1] = "look" end, { quiet = true, classFile = "MAGE" })
+	BP.Optimize(function() end, function() order[#order + 1] = "plan" end)
+	drive()
+	assert(order[1] == "look" and order[2] == "plan", "the plan's run queued behind the look-up")
+	-- Your characters: keys and Tier 0.5 stages recorded.
+	local c = BP.Alts.Record(false)
+	assert(type(c.keys) == "table" and type(c.t05) == "table", "keys and stages recorded")
+	local chars = BP.Alts.Characters()
+	assert(chars[1] and chars[1].me, "you first")
+	-- The Sets view for one class.
+	assert(type(BP.Sets.List("WARRIOR")) == "table", "a class's sets")
+	-- The BiS tab looking up a class: it works it out, then draws.
+	if BP.BisView and BiSPathFrame then
+		BP.Toggle("bis")
+		local V = BP.BisView
+		V.state.class, V.state.stage, V.state.spec = "WARRIOR", "prebis", nil
+		assert(pcall(V.Render), "asks for the warrior's lists")
+		drive()
+		assert(pcall(V.Render), "draws them")
+		assert(V.ui.rows.head.worn:IsShown() == false, "nothing of yours beside another class's lists")
+		V.state.class, V.state.stage = nil, "plan"
+		assert(pcall(V.Render), "back to your plan")
+	end
+end
+print("lookups ok")
 print("harness ok")

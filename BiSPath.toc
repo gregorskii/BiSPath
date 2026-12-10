@@ -25,6 +25,7 @@ Moments.lua
 Events.lua
 Journal.lua
 Sets.lua
+Bis.lua
 Alts.lua
 AuctionUpgrades.lua
 UI.lua

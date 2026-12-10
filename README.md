@@ -69,6 +69,30 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   on), what this step asks (with who drops the items it wants), drop chances and runs, vendor and
   reputation, and **Guide me** for Polestar's guide. A quest-start item's tooltip says which of
   your picks it leads to.
+- **The road to 60.** The Plan tab opens with gearing's stages in a row: leveling gear, dungeon
+  blues, Dungeon Set 1, Tier 0.5 and raid gear. Each shows how many of your worn pieces are at it,
+  and you see where you are and what's next. Hover a stage for what it is and how you get it;
+  click it to open the dungeons, your Dungeon Set 1, its Tier 0.5 steps or the raids.
+- **BiS tab.** Your slots as the character panel lays them out, without the model. Beside each
+  slot is what you wear, and fanning out from it are the slot's best items, BiS to 5th, by your
+  spec's score for your plan's target. Ticks mark what you have, and items worse than yours are
+  dimmed. Pick a slot to list its five in the middle with their share of the best and where they
+  come from; right-click one to pin it. Switch the stage (your plan, your level, Pre-raid 60,
+  Raid 60), the spec, or the class: any class's lists, worked out quietly without changing your
+  plan, handy for alts.
+- **Dungeons and raids.** Every dungeon and raid, boss by boss, with what each drops and what it
+  is for you: an upgrade and by how much, gear for your spec, or not for you. A search finds an
+  item, a boss or a place across all of them.
+- **Sets and Tier 0.5.** Dungeon and raid sets with each piece's drop and which you have. A Tier
+  0.5 set shows how to get each piece step by step: the stages, each quest with who gives it and
+  where, the items, kills and gold it asks for with your counts, and the step you're on lit.
+  Pick any class's sets to look them up, shown without your own progress, and see how far your
+  characters of that class are.
+- **Keys and attunements.** Onyxia's Lair, Upper Blackrock Spire, Scholomance, City of Dalaran
+  and Dire Maul's inner wings show the key they need, who needs one, whether you have it (or, for
+  a rogue, can pick the lock) and the quest chain to it. Picks behind a key say so, and their time
+  counts the key's chain once, as a grind to do first. Keys Forever hasn't confirmed say so.
+  Each card lists which of your characters have the key.
 - **Tracker.** A small window on screen, like Polestar's: the gear you're after now, what to do next
   ("Reach Friendly with the Magram", "Take Brutal Politics from Captain Pentigast", "Run Stratholme"),
   following the pick Polestar's current step is for while you follow the BiS Path tab. **Guide me**
