@@ -6,6 +6,56 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.25-alpha] - 2026-12-09
+
+### Added
+- A BiS tab: your slots laid out as the character panel lays them out, with
+  no model. Next to each slot is what you wear, and fanning out from it the
+  slot's best items, BiS to 5th, by your spec's score for your plan's target.
+  Ticks mark the ones you have, and items worse than what you wear are dimmed.
+  Pick a slot to list its five in the middle with their share of the best
+  and where they come from. Right-click one to pin it to the slot.
+- Looking at another class's Tier 0.5 set shows the steps without your own
+  progress (the side chain is every class's, so yours isn't theirs).
+- Keys and attunements. A dungeon or raid that needs one shows a card at the
+  top of its page in the Dungeons tab: the key, who needs one (every raider
+  for Onyxia, one per group for the rest), whether you have it, and the quest
+  chain to it step by step, with the step you're on lit. Covers Onyxia's Lair
+  (Drakefire Amulet), Upper Blackrock Spire (Seal of Ascension), Scholomance
+  (Skeleton Key), City of Dalaran (Dalaran Sewer Key) and Dire Maul's inner
+  wings (Crescent Key). The Seal and the Skeleton Key say they aren't
+  confirmed on Forever yet.
+- Bosses behind a locked door (Upper Blackrock Spire's, Dire Maul's West and
+  North wings) show the key's name, and so do Plan picks that drop there.
+- The ladder's Raids stage says whether you're attuned to Onyxia, and opens
+  on her steps if you're not.
+- A pick behind a key you don't have counts the time to get it: the rest of
+  the key's quest chain, or a run for the Crescent Key. Like a reputation, it
+  is counted once however many picks it opens, and the Plan's "Grind first"
+  lines list it with its steps and the picks it opens. Click it for the steps.
+- A rogue with enough Lockpicking (280 for Scholomance, 275 for Dire Maul)
+  counts as having the key.
+- The BiS tab calls the ranged slot Relic for paladins, druids and shamans,
+  and dims a ring or trinket you already wear in the other slot.
+- The BiS tab looks things up without touching your plan:
+  - Stages: Your plan, Your level, Pre-raid 60 and Raid 60. Each works out
+    its own lists in the background the first time you pick it.
+  - Any spec of your class, and any class: pick it from the class button
+    (your characters' classes first). Another class's lists come from Forever
+    Leveling BiS's weights for that spec, and nothing of yours is marked on
+    them.
+  - Your plan's Optimize waits for a look-up that's running, then runs.
+- The Sets view's "Your sets" button picks whose sets to list: yours, one
+  class's (your characters' classes first) or every class's.
+- Your characters' progress, saved as you play each one: the keys and
+  attunements it has, and the Tier 0.5 stages it has done. Each key card
+  lists who has the key ("Thrynn ✓  Kazzara —"), and a Tier 0.5 set shows
+  how far your characters of its class are ("Thrynn 2/4").
+
+### Fixed
+- The Plan tab's ladder and effort cards lay themselves out again when the
+  window is resized or first shown, instead of keeping the width they had.
+
 ## [0.2.24-alpha] - 2026-12-09
 
 ### Added
