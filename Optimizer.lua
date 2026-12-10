@@ -116,7 +116,46 @@ end
 
 -- A quest's real kind: a quest whose objectives are inside a dungeon or raid
 -- is that, with a run added to its effort; an elite objective marks a group.
-local function questKind(questId)
+local questKind
+-- Where a quest is done: the dungeon or raid (Codex instance record) its
+-- objectives are inside, else nil. What you already carry enough of doesn't
+-- send you anywhere (a Tier 0.5 stage's Dungeon Set piece you have), nor a
+-- material that comes from disenchanting; of the places left, the one most
+-- objectives are in. The Checklist's quests to have before your runs.
+function BP.QuestInstance(questId)
+	local C = codex()
+	local q = questId and C and C.Quest(questId)
+	if not q then return nil end
+	local F = BP.Forever
+	local count, best, bestN = {}, nil, 0
+	local function at(inst)
+		if not inst then return end
+		count[inst] = (count[inst] or 0) + 1
+		if count[inst] > bestN then best, bestN = inst, count[inst] end
+	end
+	for _, o in ipairs(q.objectives or {}) do
+		if o.type == "kill" and o.id then
+			local npc = C.Npc(o.id)
+			if npc and npc.instance then local _, inst = instanceKind(npc.instance); at(inst) end
+		elseif o.type == "item" and o.id and not (F and F.DISENCHANT and F.DISENCHANT[o.id]) then
+			local Count = (C_Item and C_Item.GetItemCount) or GetItemCount
+			local okC, n = pcall(Count or function() return 0 end, o.id, true)
+			if not (okC and type(n) == "number" and n >= (o.count or 1)) then
+				local it = (F and F.Patch and F.Patch(o.id)) or C.Item(o.id) -- (raids Forever lacks left out)
+				for _, s in ipairs(it and it.sources or {}) do
+					if s.type == "drop" then
+						local inst
+						if s.instance then _, inst = instanceKind(s.instance) else _, inst = npcInstance(s.npc) end
+						if inst then at(inst); break end
+					end
+				end
+			end
+		end
+	end
+	return best
+end
+
+function questKind(questId)
 	local C = codex()
 	local q = questId and C and C.Quest(questId)
 	if not q then return "quests", 0, false end
@@ -252,11 +291,12 @@ local function chainSeconds(questId)
 	local ok, order = pcall(L.QuestChain, questId, okP and p or nil)
 	local level = UnitLevel("player") or 1
 	local G = BP.RepGates
-	local total, reps, flags = 0, nil, { quests = 0 }
+	local total, reps, flags = 0, nil, { quests = 0, steps = {} }
 	local at -- where the last step left you
 	for _, q in ipairs(ok and type(order) == "table" and order or {}) do
 		if type(q) == "number" then q = C.Quest(q) end
 		if type(q) == "table" then
+			local t0 = total
 			total = total + QUEST_BASE
 			flags.quests = flags.quests + 1
 			-- A step that starts from, asks for, or kills something only a raid
@@ -322,6 +362,8 @@ local function chainSeconds(questId)
 					at = finish.spawn
 				end
 			end
+			-- This step's time, so picks sharing a chain count it once.
+			if q.id then flags.steps[q.id] = total - t0 end
 		end
 	end
 	for _, n in ipairs(reps or {}) do total = total + (n.seconds or 0) end
@@ -624,6 +666,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	local unverified -- a quest of the chain new in Forever, its gates unknown
 	local roughStep -- a quest of the chain asks for an item no data places
 	local chainQuests -- quests in the chain, the reward's included
+	local chainSteps -- { [questId] = seconds }: the chain's steps inside this source's time
 	local skillNeed -- a craft's skill-ups, shared per profession
 	local viaCrafter -- a craft someone else makes for you
 	-- Polestar's time for the source; its reputation part is redone below.
@@ -657,6 +700,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		unverified = flags and flags.unverified
 		roughStep = flags and flags.rough
 		chainQuests = flags and flags.quests
+		if errands > 0 and flags and flags.steps and next(flags.steps) then chainSteps = flags.steps end
 		if where and runSec > 0 then
 			-- The quest's dungeon run is shared; its own errands (the chain) are not.
 			bundle = { key = "i:" .. tostring(where.key), name = where.name, runSec = runSec, p = 1, base = base + errands }
@@ -751,7 +795,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	end
 	if not kind then return nil end
 	return { kind = kind, seconds = base + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds, skillNeed = skillNeed, viaCrafter = viaCrafter, unverified = unverified,
-		rough = roughStep, chainQuests = chainQuests,
+		rough = roughStep, chainQuests = chainQuests, chainSteps = chainSteps,
 		-- A raid drop: raids lock for the week, so its runs are weeks.
 		weeks = (kind == "raids" and bundle and bundle.p and bundle.p > 0) and math.ceil(1 / bundle.p) or nil,
 		noGuide = (row.guideable == false) or nil }
@@ -1087,9 +1131,11 @@ BP.GrindsOf = grindsOf
 
 -- Seconds a set of sources takes together: each bundle's runs once (enough
 -- for all of its drops), each reputation and the PvP rank once (to the
--- highest any of them wants), plus every source's own time outside those.
+-- highest any of them wants), each quest of a shared chain once (Tier 0.5's
+-- Crown and Sandals walk the same first steps), plus every source's own time
+-- outside those.
 function BP.TogetherSeconds(srcs)
-	local total, groups, grind = 0, {}, {}
+	local total, groups, grind, steps = 0, {}, {}, {}
 	for _, j in ipairs(srcs) do
 		local b = j.bundle
 		local own
@@ -1107,10 +1153,23 @@ function BP.TogetherSeconds(srcs)
 			inside = inside + g.seconds
 			if g.seconds > (grind[g.key] or 0) then grind[g.key] = g.seconds end
 		end
-		total = total + math.max(0, own - inside)
+		own = math.max(0, own - inside)
+		if type(j.chainSteps) == "table" then
+			local f, sum = j.pace or 1, 0
+			for _, secs in pairs(j.chainSteps) do sum = sum + secs * f end
+			-- Never take out more than the source's own time holds.
+			local scale = (sum > own and sum > 0) and (own / sum) or 1
+			for qid, secs in pairs(j.chainSteps) do
+				local v = secs * f * scale
+				if v > (steps[qid] or 0) then steps[qid] = v end
+			end
+			own = own - sum * scale
+		end
+		total = total + own
 	end
 	for _, g in pairs(groups) do total = total + g.runSec * runsForAll(g.ps) end
 	for _, secs in pairs(grind) do total = total + secs end
+	for _, secs in pairs(steps) do total = total + secs end
 	return total
 end
 
@@ -1365,6 +1424,8 @@ end
 local function run(progress, opts)
 	opts = opts or {}
 	dropEstimates()
+	-- The set pieces you hold may have changed since the last run.
+	if BP.Sets and BP.Sets.ForgetHeld then BP.Sets.ForgetHeld() end
 	local s = BP.Settings()
 	local FLB = BP.FLB()
 	local PS = Polestar
@@ -1560,7 +1621,28 @@ local function run(progress, opts)
 
 	-- 2b. Scores per spec line: FLBiS's own (ScoreItem, per spec line) at the
 	-- character's level, else its weights for the target level.
+	local scoreBase
+	-- A set piece's share of the bonus it helps complete (Sets.lua), on top
+	-- of its own stats: FLBiS's score has the piece alone.
+	local bonusCache = {}
+	local function setBonus(id, line)
+		local k = id .. ":" .. tostring(line.key or line.index or 1)
+		local v = bonusCache[k]
+		if v == nil then
+			local SB = BP.Sets and BP.Sets.BonusCredit
+			local ok, c = pcall(SB or function() return 0 end, id, line.weights)
+			v = (ok and type(c) == "number") and c or 0
+			bonusCache[k] = v
+		end
+		return v
+	end
+	BP._setBonus = setBonus
 	local function scoreOf(e, off, line)
+		local sc, loading = scoreBase(e, off, line)
+		if type(sc) == "number" and sc > 0 then sc = sc + setBonus(e.id, line) end
+		return sc, loading
+	end
+	function scoreBase(e, off, line)
 		if not exact or line.weightsOnly then
 			local rec = e.rec or (scan.byId[e.id] and scan.byId[e.id].rec)
 			return rec and rough(rec, line.weights) or false
@@ -1777,7 +1859,8 @@ local function run(progress, opts)
 
 	-- 3. Picks per slot.
 	phase("pick per slot")
-	local plan = { target = target, targetMode = BP.TargetMode(), effort = s.effort, spec = lines[1].spec or spec, setup = setup, classFile = classFile, slots = {}, lines = lines, exact = exact, specMode = mode }
+	local plan = { target = target, targetMode = BP.TargetMode(), effort = s.effort, spec = lines[1].spec or spec, setup = setup, classFile = classFile, slots = {}, lines = lines, exact = exact, specMode = mode,
+		specPin = (not opts.spec and not lookup and BP.PinnedSpec) and BP.PinnedSpec() or nil }
 	-- FLBiS's gain over what is worn, per line; "have" only when no line gains.
 	local function gains(en, id)
 		en.gains, en.value = {}, 0
@@ -1812,6 +1895,13 @@ local function run(progress, opts)
 				if gn ~= nil then cache.gains[gk] = gc end
 			end
 			local gn = gc.gn
+			-- The set bonuses each side carries (FLBiS's gain has none for a
+			-- set you'd only complete): this piece's share less the worn one's.
+			if gn ~= nil then
+				local inv = en.slot and en.slot.inv
+				local wid = inv and GetInventoryItemID and GetInventoryItemID("player", inv)
+				gn = gn + setBonus(id, line) - (wid and wid ~= id and setBonus(wid, line) or 0)
+			end
 			en.gains[li] = gn
 			if gn ~= nil then
 				known = true
@@ -2194,7 +2284,7 @@ local function srcData(j)
 	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, honor = j.honor, rankNeed = BP.DataCopy(j.rankNeed), skillNeed = BP.DataCopy(j.skillNeed), keyNeed = BP.DataCopy(j.keyNeed), viaCrafter = j.viaCrafter, noGuide = j.noGuide,
 		groupSeconds = j.groupSeconds, pace = j.pace, paceN = j.paceN,
 		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds),
-		unverified = j.unverified, rough = j.rough, chainQuests = j.chainQuests, weeks = j.weeks }
+		unverified = j.unverified, rough = j.rough, chainQuests = j.chainQuests, chainSteps = BP.DataCopy(j.chainSteps), weeks = j.weeks }
 end
 
 local function candData(c)
@@ -2213,7 +2303,7 @@ local function tierData(tiers)
 	return out
 end
 
-local PLAN_FIELDS = { "target", "targetMode", "effort", "spec", "setup", "classFile", "exact", "specMode", "session", "sessionSeconds", "sessionValue",
+local PLAN_FIELDS = { "target", "targetMode", "effort", "spec", "setup", "classFile", "exact", "specMode", "specPin", "session", "sessionSeconds", "sessionValue",
 	"sessionCount", "goldBudget", "goldSpent", "noGold", "limited", "goldAll", "seconds", "alone", "order", "minUpgrade", "savedName" }
 
 -- A plan as saved data (BP.SavePlan, and each of Two sets' plans).

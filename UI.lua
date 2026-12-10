@@ -1177,6 +1177,80 @@ local function renderGuide(page)
 			{ tostring(#reps), #reps == 1 and "reputation to earn" or "reputations to earn" },
 		})
 
+		-- Quests to have before your runs: each dungeon's, what's in your log,
+		-- what to pick up first (and from whom), what opens later.
+		local qb = BP.QuestsBeforeRuns and BP.QuestsBeforeRuns(plan)
+		if qb and #qb.places > 0 then
+			local anyQ = false
+			for _, pl in ipairs(qb.places) do if #pl.quests > 0 then anyQ = true end end
+			if anyQ then
+				head("icon-accept", "Quests to have before your runs",
+					(qb.open > 0 and (qb.open .. " to pick up") or "none to pick up now") .. (qb.log > 0 and ("  ·  " .. qb.log .. " in your log") or ""),
+					qb.open > 0 and "warning" or "success")
+				add("small", "textMuted", "Take these before you go in, so one run does them all. Later ones open after an earlier step: done in order.", G_TEXT - G_INSET - 18, 2)
+				y = y - 4
+				local LABEL = { log = "in your log", open = "pick up", later = "later" }
+				local COLOR = { log = "success", open = "warning", later = "textMuted" }
+				local GLYPH = { log = "check", open = "icon-accept", later = "ring" }
+				for _, pl in ipairs(qb.places) do
+					if #pl.quests > 0 then
+						local r = guideRow(page)
+						rowGlyph(r, pl.kind == "raid" and "icon-elite" or pl.kind == "world" and "icon-explore" or "icon-dungeon",
+							pl.kind == "raid" and "danger" or pl.kind == "world" and "place" or "npc")
+						r.name:SetText(pl.name)
+						r.name:SetTextColor(BP.Color("text"))
+						-- Quests that open later: one line under the place, not a row each.
+						local later = {}
+						for _, qe in ipairs(pl.quests) do if qe.state == "later" then later[#later + 1] = qe end end
+						local what = pl.kind == "world" and "quests outside dungeons" or (pl.runs and "a run your plan makes" or "its quests")
+						if #later > 0 then
+							local names = {}
+							for _, qe in ipairs(later) do names[#names + 1] = qe.title end
+							what = what .. "  ·  later: " .. table.concat(names, ", ")
+						end
+						r.sub:SetText(what)
+						r.right:SetText(pl.now > 0 and (pl.now .. " now") or "later")
+						r.right:SetTextColor(BP.Color(pl.now > 0 and "text" or "textMuted"))
+						r.tip = #later > 0 and function(tt)
+							tt:AddLine(pl.name)
+							tt:AddLine("Open after an earlier step of their chain:", 0.8, 0.8, 0.8, true)
+							for _, qe in ipairs(later) do
+								tt:AddDoubleLine(qe.title, qe.giver and (qe.giver .. (qe.zone and (", " .. qe.zone) or "")) or (qe.zone or ""), 0.7, 0.7, 0.7, 0.5, 0.5, 0.5)
+							end
+						end or nil
+						place(r)
+						for _, qe in ipairs(pl.quests) do if qe.state ~= "later" then
+							local qr = guideRow(page)
+							rowGlyph(qr, GLYPH[qe.state], COLOR[qe.state])
+							qr.glyph:ClearAllPoints(); qr.glyph:SetPoint("LEFT", G_GUTTER + 30, 0)
+							qr.name:ClearAllPoints(); qr.name:SetPoint("TOPLEFT", G_TEXT + 6, -5); qr.name:SetPoint("RIGHT", -(G_INSET + 230), 0)
+							qr.sub:ClearAllPoints(); qr.sub:SetPoint("BOTTOMLEFT", G_TEXT + 6, 6); qr.sub:SetPoint("RIGHT", -(G_INSET + 230), 0)
+							qr.name:SetText(qe.title)
+							qr.name:SetTextColor(BP.Color(qe.state == "later" and "textMuted" or "quest"))
+							local who = qe.giver and ("from " .. qe.giver .. (qe.zone and (", " .. qe.zone) or "")) or (qe.zone or "")
+							local fors = {}
+							for _, pid in ipairs(qe.picks) do fors[#fors + 1] = itemName(pid) end
+							qr.sub:SetText((qe.state == "log" and "in your log" or who) .. "  ·  for " .. table.concat(fors, ", "))
+							qr.right:SetText(LABEL[qe.state]); qr.right:SetTextColor(BP.Color(COLOR[qe.state]))
+							qr.quest = qe
+							qr.onClick = function(self)
+								local q = self.quest
+								if q and BP.PointAtQuest then BP.PointAtQuest(q.id, q.state, q.giver or q.title) end
+							end
+							qr.tip = function(tt)
+								local q = qr.quest
+								tt:AddLine(q.title)
+								tt:AddLine(q.state == "log" and "In your quest log." or q.state == "open" and ("Take it " .. who .. ".")
+									or "Opens after an earlier step of its chain.", 0.8, 0.8, 0.8, true)
+								tt:AddLine("Click: Polestar's arrow to " .. (q.state == "log" and "where it's done or handed in" or "its giver") .. ".", 0.5, 0.5, 0.5, true)
+							end
+							place(qr)
+						end end
+					end
+				end
+			end
+		end
+
 		-- The shopping list: a section a way of getting things, rows you
 		-- can tick, ticked by themselves once your bags, bank and mail hold enough.
 		BP.RefreshMaterials(data)
@@ -1186,6 +1260,7 @@ local function renderGuide(page)
 			{ key = "ah", title = "Auction House", glyph = "icon-buy", hint = "Nothing drops or sells these: buy them, or gather or craft them yourself." },
 			{ key = "vendor", title = "Vendors", glyph = "icon-vendor" },
 			{ key = "loot", title = "Picked up along the way", glyph = "icon-collect", hint = "These drop while you do the quests and runs: no need to buy them." },
+			{ key = "quest", title = "Quest rewards", glyph = "icon-accept", hint = "Only quests give these (the auction house won't have them): Silithus's Cenarion Hold quests for its badges." },
 		}
 		local any = false
 		for _, list in ipairs(LISTS) do
@@ -1198,7 +1273,7 @@ local function renderGuide(page)
 			end
 			if #mats > 0 then
 				any = true
-				head(list.glyph, list.title, (left == 0) and "all set" or (left .. " of " .. #mats .. " to get" .. ((cost > 0 and list.key ~= "loot") and ("  ·  " .. money(cost)) or "")),
+				head(list.glyph, list.title, (left == 0) and "all set" or (left .. " of " .. #mats .. " to get" .. ((cost > 0 and list.key ~= "loot" and list.key ~= "quest") and ("  ·  " .. money(cost)) or "")),
 					left == 0 and "success" or "textMuted")
 				if list.hint then add("small", "textMuted", list.hint, G_TEXT - G_INSET - 18, 2); y = y - 4 end
 				if list.key == "ah" and left > 0 and M and M.ToAuctionator and Auctionator then
@@ -1228,11 +1303,12 @@ local function renderGuide(page)
 					local sub
 					if m.cost and m.cost > 0 and not m.done then sub = money(m.cost)
 					elseif list.key == "loot" and m.ahEach and not m.done then sub = "or " .. money(m.ahEach * m.left) .. " at the Auction House"
+					elseif not m.done and list.key == "quest" then sub = "from quests: not sold"
 					elseif not m.done and list.key ~= "loot" then sub = "no price yet: search it once at the Auction House" end
 					r.sub:SetText(sub or (m.done and "in your bags" or ""))
 					r.right:SetText(string.format("%d / %d", math.min(m.have, m.count), m.count))
 					r.right:SetTextColor(BP.Color(m.done and "success" or "warning"))
-					r.search:SetShown(list.key ~= "vendor" and not m.done and ahOpen and true or false)
+					r.search:SetShown(list.key ~= "vendor" and list.key ~= "quest" and not m.done and ahOpen and true or false)
 					r.onClick = function(self)
 						if IsModifiedClick("CHATLINK") then
 							local _, link = (C_Item and C_Item.GetItemInfo or GetItemInfo)(self.mat.item)
@@ -1361,7 +1437,7 @@ local function renderGuide(page)
 			local r = guideRow(page)
 			rowItem(r, it.id, false)
 			r.name:SetText(itemName(it.id)); r.name:SetTextColor(itemColor(it.id))
-			r.sub:SetText(table.concat(bits, "  ·  ") .. (it.failed and ("  ·  Polestar has no guide (" .. tostring(it.failed) .. ")") or ""))
+			r.sub:SetText(table.concat(bits, "  ·  ") .. (it.failed and ("  ·  " .. BP.InlineIcon("info", 11, "textMuted") .. " no Polestar guide: " .. BP.GuideWhy(it.failed)) or ""))
 			r.right:SetText(BP.EffortText(it.seconds)); r.right:SetTextColor(BP.Color("textDim"))
 			r.tip = function(tt) tt:SetItemByID(it.id) end
 			place(r)
@@ -1650,7 +1726,7 @@ local function buildFlyout()
 		local L = Polestar and Polestar.Lookup
 		if not (e and L and L.Guide) then return end
 		local gid, why = L.Guide("item", e.pick.id, e.src and e.src.row)
-		if not gid then BP.Print("Polestar has no guide for it (" .. tostring(why) .. ").") end
+		if not gid then BP.Print("No Polestar guide for it: " .. BP.GuideWhy(why) .. ".") end
 	end)
 	flyout.guide:SetPoint("LEFT", flyout.go, "RIGHT", 6, 0)
 	flyout.lookup = pill(bar, "Polestar Lookup", function()
@@ -1906,7 +1982,9 @@ function BP.SettingsSummary(p)
 	for _, c in ipairs(BP.CONTENT) do if s.content[c.key] then where[#where + 1] = c.label end end
 	local line = (#where > 0 and table.concat(where, ", ") or "nothing chosen") .. "  ·  " .. table.concat(optionBits(s), " · ")
 	local changed = (p.target and p.target ~= BP.TargetLevel()) or (p.effort and p.effort ~= s.effort)
-		or (p.specMode and BP.EffectiveSpecMode and p.specMode ~= BP.EffectiveSpecMode())
+		or (p.specMode and BP.EffectiveSpecMode and p.specMode ~= BP.EffectiveSpecMode()
+			-- a pinned spec whose line moved with a talent swap is the same plan
+			and not (p.specPin and p.specPin == (BP.PinnedSpec and BP.PinnedSpec())))
 	if changed then title = title .. "   " .. colored("accent", "settings changed: Optimize to use them") end
 	return title, line
 end
@@ -2047,7 +2125,7 @@ local function syncControls()
 	if #specs == 0 then specs = { { key = "main", label = "Main" } } end
 	local mode = s.specMode or "main"
 	local flbLines = 0
-	for _, sp in ipairs(specs) do if not sp.weightsOnly then flbLines = flbLines + 1 end end
+	for _, sp in ipairs(specs) do if sp.pinned then flbLines = flbLines + 1 end end
 	local prevPill = nil
 	for i, sp in ipairs(specs) do
 		local b = controls.specPills[i]
@@ -2060,11 +2138,16 @@ local function syncControls()
 		b:SetScript("OnClick", function() s.specMode = sp.key; syncControls() end)
 		b:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-			GameTooltip:AddLine(sp.spec or sp.label)
-			if sp.weightsOnly then
+			GameTooltip:AddLine(sp.follows and ("Active: " .. tostring(sp.spec)) or (sp.spec or sp.label))
+			if sp.follows then
+				GameTooltip:AddLine("Plans for the spec your talents are on, and follows when you swap.", 0.7, 0.7, 0.7, true)
+			elseif sp.pinned then
+				GameTooltip:AddLine("Plans for " .. tostring(sp.spec) .. " whichever talents you're on: quest as one spec, gear for another.", 0.7, 0.7, 0.7, true)
+			end
+			if not sp.follows and sp.weightsOnly then
 				GameTooltip:AddLine("Not set up in Forever Leveling BiS: scored by its " .. tostring(sp.spec) .. " weights alone, and its gains are over what you wear.", 1, 0.82, 0.4, true)
 				GameTooltip:AddLine("Add it as a spec line in Forever Leveling BiS's settings for exact scores and its own comparison.", 0.6, 0.6, 0.6, true)
-			else
+			elseif not sp.follows then
 				GameTooltip:AddLine("A spec line in Forever Leveling BiS: exact scores.", 0.7, 0.7, 0.7, true)
 				if sp.weights then GameTooltip:AddDoubleLine("Weights", tostring(sp.weights), 0.7, 0.7, 0.7, 1, 1, 1) end
 				GameTooltip:AddDoubleLine("Gains compare with", BP.CompareText(sp.compare), 0.7, 0.7, 0.7, 1, 1, 1)
@@ -2076,6 +2159,7 @@ local function syncControls()
 		b:ClearAllPoints()
 		if prevPill then b:SetPoint("LEFT", prevPill, "RIGHT", 6, 0) else b:SetPoint("LEFT", controls.specAnchor, "RIGHT", 10, 0) end
 		local on = (mode == sp.key) or (sp.key == "main" and (mode == "line:1" or mode == "main"))
+			or (sp.pinned and mode == ("line:" .. tostring(sp.index)) and sp.index ~= 1) -- a line chosen before pins
 		b:SetOn(on)
 		-- Weights-only specs read quieter until chosen.
 		if sp.weightsOnly and not on then b.label:SetTextColor(BP.Color("textMuted")) end
@@ -2091,7 +2175,9 @@ local function syncControls()
 	if controls.specHybrid:IsShown() then prevPill = controls.specHybrid end
 	controls.specSets:ClearAllPoints()
 	controls.specSets:SetPoint("LEFT", prevPill, "RIGHT", 6, 0)
-	controls.specSets:SetShown(#specs >= 2)
+	-- Two sets needs two specs: Active is one of the others.
+	local distinct = #specs - ((specs[1] and specs[1].follows) and 1 or 0)
+	controls.specSets:SetShown(distinct >= 2)
 	controls.specSets:SetOn(mode == "sets")
 	-- Too many to fit (a druid's four specs, a narrow window): one menu instead.
 	local card = controls.card
@@ -2108,7 +2194,7 @@ local function syncControls()
 				items[#items + 1] = { text = (sp.spec or sp.label) .. (sp.weightsOnly and "  (weights only)" or ""), func = function() s.specMode = sp.key; syncControls() end }
 			end
 			if #BP.SpecLines() >= 2 then items[#items + 1] = { text = "Hybrid: one set for every spec line", func = function() s.specMode = "both"; syncControls() end } end
-			if #BP.AllSpecs() >= 2 then items[#items + 1] = { text = "Two sets: main and another", func = function()
+			if #BP.AllSpecs() >= 3 then items[#items + 1] = { text = "Two sets: main and another", func = function()
 				s.specMode = "sets"; s.setB = s.setB or BP.DefaultSetB(); syncControls() end } end
 			showMenu(self, items)
 		end, 120)
@@ -2532,6 +2618,12 @@ function BP.SpecMismatch(p)
 		return "plan", string.format("This plan is for %s; your talents are %s now. Optimize for %s, or plan both with Two sets.",
 			specName(p.spec), specName(st.spec), specName(st.spec)), st
 	end
+	-- Pinned to a spec your talents aren't on: said, not warned (you chose it).
+	local pin = BP.PinnedSpec and BP.PinnedSpec()
+	if pin and pin:lower() ~= st.spec then
+		return "pin", string.format("Planning for %s (pinned)  ·  your talents are %s now. Spec: Active follows your talents.",
+			specName(pin), specName(st.spec)), st
+	end
 	if st.set and not st.setOn and st.wearing and st.wearingSpec ~= st.spec then
 		return "gear", string.format("You're wearing your %s set (%s) with %s talents. Click to put on %s.",
 			specName(st.wearingSpec), st.wearing.name, specName(st.spec), st.set.name), st
@@ -2559,7 +2651,9 @@ local function specLine(list, y)
 	local b = controls.specWarn
 	if not kind then b:Hide(); return y end
 	b.kind, b.st = kind, st
-	b.label:SetText(BP.InlineIcon(kind == "plan" and "reload" or "info", 12, "warning") .. "  " .. msg)
+	local tone = kind == "pin" and "textMuted" or "warning"
+	b.label:SetTextColor(BP.Color(tone))
+	b.label:SetText(BP.InlineIcon(kind == "plan" and "reload" or "info", 12, tone) .. "  " .. msg)
 	b:ClearAllPoints()
 	b:SetPoint("TOPLEFT", 0, -(y + 4)); b:SetPoint("TOPRIGHT", 0, -(y + 4))
 	b:Show()

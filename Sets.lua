@@ -736,3 +736,150 @@ function S.LockFor(src)
 	return lock
 end
 BP.LockFor = S.LockFor
+
+---------------------------------------------------------------------------
+-- Set bonuses in a piece's score
+---------------------------------------------------------------------------
+
+-- A set's bonuses, read from the game's own tooltip (no set data ships):
+-- { { n = pieces, stats = { [FLBiS stat key] = value } } }, lowest first.
+-- A bonus the game shows as active has no count on its line: the active
+-- lines take the counts just below the next one shown, which holds for the
+-- dungeon sets (a bonus at every count from 2). A tooltip whose every line
+-- has its count (none of the set worn) is kept for the account
+-- (BiSPathDB.setBonuses) and wins over that guess.
+-- English text only: in another language no bonus is read (the score is FLBiS's alone).
+local BONUS_STATS = {
+	{ "^Restores (%d+) mana per 5 sec", "manargn" },
+	{ "^Increases damage and healing done by magical spells and effects by up to (%d+)", "splpwr" },
+	{ "^Increases healing done by spells and effects by up to (%d+)", "splheal" },
+	{ "^Increases damage done by Shadow spells and effects by up to (%d+)", "shasplpwr" },
+	{ "^Increases damage done by Fire spells and effects by up to (%d+)", "firsplpwr" },
+	{ "^Increases damage done by Frost spells and effects by up to (%d+)", "frosplpwr" },
+	{ "^Increases damage done by Nature spells and effects by up to (%d+)", "natsplpwr" },
+	{ "^Increases damage done by Arcane spells and effects by up to (%d+)", "arcsplpwr" },
+	{ "^Increases damage done by Holy spells and effects by up to (%d+)", "holsplpwr" },
+	{ "^%+(%d+) Attack Power", "atkpwr" },
+	{ "^%+(%d+) ranged Attack Power", "rgdatkpwr" },
+	{ "^Improves your chance to hit with spells by (%d+)%%", "hitPct" },
+	{ "^Improves your chance to hit by (%d+)%%", "hitPct" },
+	{ "^Improves your chance to get a critical strike with spells by (%d+)%%", "critPct" },
+	{ "^Improves your chance to get a critical strike by (%d+)%%", "critPct" },
+	{ "^%+(%d+) Armor", "armor" },
+	{ "^%+(%d+) Strength", "str" },
+	{ "^%+(%d+) Agility", "agi" },
+	{ "^%+(%d+) Stamina", "sta" },
+	{ "^%+(%d+) Intellect", "int" },
+	{ "^%+(%d+) Spirit", "spi" },
+	{ "^Increased Defense %+(%d+)", "defrtng" },
+}
+-- A cast proc that gives mana ("Your spellcasts have a 5% chance to energize
+-- you for 200 mana"): as mana every 5 seconds, a cast every 2.5 seconds.
+local CAST_SECONDS = 2.5
+local function bonusStats(text)
+	text = text:gsub("^%s+", "")
+	for _, p in ipairs(BONUS_STATS) do
+		local v = text:match(p[1])
+		if v then return { [p[2]] = tonumber(v) } end
+	end
+	local chance, mana = text:match("^Your spellcasts have a (%d+)%% chance to energize you for (%d+) mana")
+	if chance then return { manargn = tonumber(chance) / 100 * tonumber(mana) * 5 / CAST_SECONDS } end
+	return nil -- resistances, a shield proc: not in a spec's weights
+end
+S._bonusStats = bonusStats
+
+local bonusCache = {}
+local function bonusesOf(id, sid)
+	if bonusCache[sid] then return bonusCache[sid] end
+	local db = BP.Account and BP.Account()
+	local kept = db and db.setBonuses and db.setBonuses[sid]
+	if kept then bonusCache[sid] = kept; return kept end
+	local TT = C_TooltipInfo and C_TooltipInfo.GetItemByID
+	if not TT then return nil end
+	local ok, data = pcall(TT, id)
+	if not (ok and data and data.lines) then return nil end
+	local grayPat = "^" .. (ITEM_SET_BONUS_GRAY or "(%d) Set: %s"):gsub("%(", "%%("):gsub("%)", "%%)"):gsub("%%d", "(%%d+)"):gsub("%%s", "(.+)") .. "$"
+	local activePat = "^" .. (ITEM_SET_BONUS or "Set: %s"):gsub("%%s", "(.+)") .. "$"
+	local rows, active = {}, {}
+	for _, line in ipairs(data.lines) do
+		local t = type(line.leftText) == "string" and line.leftText or ""
+		local n, text = t:match(grayPat)
+		if n then rows[#rows + 1] = { n = tonumber(n), text = text }
+		else
+			local a = t:match(activePat)
+			if a then active[#active + 1] = { text = a } end
+		end
+	end
+	if #rows == 0 and #active == 0 then return nil end
+	-- Active lines: the counts just below the lowest one shown.
+	local low = rows[1] and rows[1].n or (#active + 2)
+	for i, a in ipairs(active) do a.n = math.max(2, low - (#active - i + 1)) end
+	local out = {}
+	for _, list in ipairs({ active, rows }) do
+		for _, r in ipairs(list) do out[#out + 1] = { n = r.n, stats = bonusStats(r.text) or {} } end
+	end
+	table.sort(out, function(a, b) return a.n < b.n end)
+	bonusCache[sid] = out
+	if #active == 0 and db then
+		db.setBonuses = db.setBonuses or {}
+		db.setBonuses[sid] = out
+	end
+	return out
+end
+
+-- The slots you hold a piece of each set in (worn or in your bags): { [sid] = { [slot group] = true } }.
+local held
+local function heldSets()
+	if held then return held end
+	held = {}
+	local function note(id)
+		local sid = id and setOf(id)
+		local it = sid and itemDB(id)
+		local g = it and BP.INV_GROUP[it.inv]
+		if g then held[sid] = held[sid] or {}; held[sid][g] = true end
+	end
+	for inv = 1, 19 do note(GetInventoryItemID and GetInventoryItemID("player", inv)) end
+	local Ctr = C_Container
+	for bag = 0, 4 do
+		local n = (Ctr and Ctr.GetContainerNumSlots and Ctr.GetContainerNumSlots(bag)) or (GetContainerNumSlots and GetContainerNumSlots(bag)) or 0
+		for slot = 1, n do
+			note((Ctr and Ctr.GetContainerItemID and Ctr.GetContainerItemID(bag, slot)) or (GetContainerItemID and GetContainerItemID(bag, slot)))
+		end
+	end
+	return held
+end
+-- Forget what's held (Optimize asks again at its start: you may have new pieces).
+function S.ForgetHeld() held = nil end
+
+-- What a set piece's bonuses add to its score, priced with `weights` (a spec
+-- line's, FLBiS keys): its share of the best next bonus the set reaches with
+-- it, counting the pieces you hold in other slots. Three Virtuous pieces give
+-- +8 mana every 5 seconds: with one held, each of the next two carries half
+-- of that. 0 for an item in no set, or with no bonus the weights price.
+function S.BonusCredit(id, weights)
+	if not (id and weights) then return 0 end
+	local sid = setOf(id)
+	if not sid then return 0 end
+	local bonuses = bonusesOf(id, sid)
+	if not bonuses or #bonuses == 0 then return 0 end
+	local it = itemDB(id)
+	local g = it and BP.INV_GROUP[it.inv]
+	local own = 0
+	for slot in pairs(heldSets()[sid] or {}) do if slot ~= g then own = own + 1 end end
+	local function worth(stats)
+		local t = 0
+		for k, v in pairs(stats) do t = t + v * (weights[k] or 0) end
+		return t
+	end
+	-- Each count past the pieces held: the bonuses up to it, shared by the
+	-- pieces it takes; the best share.
+	local best, sum = 0, 0
+	for _, b in ipairs(bonuses) do
+		if b.n > own then
+			sum = sum + worth(b.stats)
+			local share = sum / (b.n - own)
+			if share > best then best = share end
+		end
+	end
+	return best
+end

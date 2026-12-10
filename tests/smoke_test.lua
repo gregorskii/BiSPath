@@ -101,6 +101,13 @@ do
 	assert(BP.TogetherSeconds({ x, y }) == (1 + 14 + 20) * 3600, "one faction, earned once")
 	local z = { seconds = 5 * 3600, repNeeds = { { faction = 609, name = "Cenarion Circle", standing = 6, seconds = 4 * 3600 } } }
 	assert(BP.TogetherSeconds({ x, z }) == (21 + 5) * 3600, "different factions both count")
+	-- Two picks down one quest chain (Tier 0.5's Sandals, then its Crown):
+	-- the steps they share once, each one's own steps and time outside them.
+	local sandals = { seconds = 3000, chainSteps = { [1] = 1000, [2] = 1500 } }
+	local crown = { seconds = 5000, chainSteps = { [1] = 1000, [2] = 1500, [3] = 2000 } }
+	assert(BP.TogetherSeconds({ sandals, crown }) == 500 + 500 + 1000 + 1500 + 2000, "a shared chain's steps once")
+	-- Steps that add up to more than the pick's own time are scaled down to it.
+	assert(BP.TogetherSeconds({ { seconds = 1000, chainSteps = { [9] = 4000 } } }) == 1000, "never more than the pick's own time")
 	-- The strip: the rank as a line of its own, to the highest rank wanted.
 	local p = { slots = {
 		{ slot = { label = "Shoulder" }, pick = { id = 1012 }, src = { kind = "pvp", rank = 13, rankNeed = r13 } },
@@ -1627,8 +1634,18 @@ do
 	local oldSpecs, oldMode, oldB, oldActive, oldPlan = FLB.GetSpecs, S.specMode, S.setB, S.activeSet, BP.LastPlan
 	FLB.GetSpecs = function() return { "holy", "shadow", "discipline" } end
 	local all = BP.AllSpecs()
-	assert(#all == 3 and all[1].key == "main" and all[2].key == "line:2" and all[3].key == "spec:discipline" and all[3].weightsOnly, "lines, then the rest")
-	assert(BP.DefaultSetB() == "line:2", "the second set: the first spec after the main")
+	-- Active (follows your talents), each FLBiS line pinned by name, then the rest.
+	assert(#all == 4 and all[1].key == "main" and all[1].follows and all[2].key == "pin:holy" and all[3].key == "pin:shadow"
+		and all[4].key == "spec:discipline" and all[4].weightsOnly, "active, lines pinned, then the rest")
+	assert(BP.DefaultSetB() == "pin:shadow", "the second set: the first spec that isn't the active one")
+	-- A pin follows its spec's line wherever FLBiS puts it (it moves to the
+	-- front on a talent swap), and a spec with no line falls back to its weights.
+	assert(BP.ResolvePin("pin:shadow") == "line:2" and BP.ResolvePin("pin:holy") == "main", "pinned by name")
+	assert(BP.ResolvePin("pin:discipline") == "spec:discipline", "no line: its weights")
+	local oldLines = BP.SpecLines
+	BP.SpecLines = function() return { { index = 1, spec = "Shadow", label = "Shadow" }, { index = 2, spec = "Holy", label = "Holy" } } end
+	assert(BP.ResolvePin("pin:holy") == "line:2", "talents swapped: Holy is the second line now, still planned")
+	BP.SpecLines = oldLines
 	-- A spec not set up in FLBiS plans by its weights.
 	S.specMode = "spec:discipline"
 	local p = ENV.drive(BP)
@@ -2613,4 +2630,114 @@ do
 	ENV.codexItems[16203], ENV.codexItems[9801] = nil, nil
 end
 print("disenchant ok")
+
+-- Quests to have before your runs: the plan's quests by where they're done.
+do
+	local P = Polestar
+	local oldProg, oldQI = P.Lookup.ChainProgress, BP.QuestInstance
+	P.Lookup.ChainProgress = function(q)
+		return { quests = { { id = 7001, title = "Done Already", state = "done" }, { id = 7002, title = "In The Log", state = "log" },
+			{ id = 7003, title = "Take Me", state = "open" }, { id = q, title = "The Reward", state = "later" } } }
+	end
+	BP.QuestInstance = function(q) if q == 7003 or q == 7002 then return { key = "strat", name = "Stratholme", kind = "dungeon" } end end
+	local plan = { slots = { { pick = { id = 1001 }, src = { row = { type = "quest", src = { quest = 7004 } } } } } }
+	local qb = BP.QuestsBeforeRuns(plan)
+	local strat = qb.places[1]
+	assert(strat and strat.name == "Stratholme" and #strat.quests == 2 and strat.quests[1].state == "log" and strat.quests[2].state == "open", "Stratholme: in the log, then to take")
+	assert(qb.places[#qb.places].kind == "world" and qb.places[#qb.places].quests[1].id == 7004, "the reward quest elsewhere, later")
+	assert(qb.open == 1 and qb.log == 1, "one to pick up, one in the log")
+	P.Lookup.ChainProgress, BP.QuestInstance = oldProg, oldQI
+	if BiSPathFrame then
+		local ok, err = pcall(BP.Toggle, "guide")
+		assert(ok, "the Checklist draws: " .. tostring(err))
+	end
+end
+print("quests before runs ok")
+
+-- The route takes every quest you can take now first, then the runs.
+do
+	local P = Polestar
+	local oldQ, oldBlock, oldInfo, oldK = P.Codex.Quest, P.Lookup.QuestBlock, P.Lookup.PlayerInfo, P.Compat
+	P.Codex.Quest = function(id)
+		if id == 7101 or id == 7102 then return { id = id, pre = {} } end
+		if id == 7103 then return { id = id, pre = { 7101 } } end -- after 7101: not yet
+		return oldQ(id)
+	end
+	P.Lookup.QuestBlock = function() return nil end
+	P.Lookup.PlayerInfo = function() return { class = "PRIEST", level = 60 } end
+	P.Compat = { IsQuestCompleted = function() return false end, IsOnQuest = function() return false end, GetFactionStanding = oldK.GetFactionStanding }
+	local steps = {
+		{ goals = { { t = "accept", quest = 7101 } } },
+		{ goals = { { t = "kill", npc = 1 } } },
+		{ goals = { { t = "accept", quest = 7103 } } },
+		{ goals = { { t = "accept", quest = 7102 } } },
+	}
+	local out = BP.PickupsFirst(steps)
+	local firstTwo = { out[1].goals[1].quest, out[2].goals[1].quest }
+	table.sort(firstTwo)
+	assert(firstTwo[1] == 7101 and firstTwo[2] == 7102, "the two you can take now, first")
+	assert(out[3].goals[1].t == "kill" and out[4].goals[1].quest == 7103, "then the rest, the chain's next one in its turn")
+	P.Codex.Quest, P.Lookup.QuestBlock, P.Lookup.PlayerInfo, P.Compat = oldQ, oldBlock, oldInfo, oldK
+end
+print("pickups first ok")
+
+-- Set bonuses read from the game's tooltip: a piece carries its share of the
+-- next bonus it helps reach, counting the pieces you hold in other slots.
+do
+	local S = BP.Sets
+	assert(S._bonusStats("Restores 8 mana per 5 sec.").manargn == 8, "mana per 5")
+	assert(S._bonusStats("Increases damage and healing done by magical spells and effects by up to 23.").splpwr == 23, "spell power")
+	assert(math.abs(S._bonusStats("Your spellcasts have a 5% chance to energize you for 200 mana.").manargn - 20) < 1e-9, "a mana proc, as mana per 5")
+	assert(S._bonusStats("+8 All Resistances.") == nil, "resistances: not in any weights")
+	local oldGet, oldInfo, oldCInfo, oldTT, oldInv = Polestar.ItemDB.Get, GetItemInfo, C_Item and C_Item.GetItemInfo, C_TooltipInfo, GetInventoryItemID
+	local VIRT = { [8001] = 10, [8002] = 9, [8003] = 6 } -- Mitts (hands), Bracers (wrist), Belt (waist)
+	Polestar.ItemDB.Get = function(id) if VIRT[id] then return { id = id, inv = VIRT[id], quality = 4 } end return oldGet(id) end
+	local function info(id)
+		if not VIRT[id] then return nil end
+		local r = { "Virtuous" .. id }
+		for i = 2, 15 do r[i] = 0 end
+		r[16] = 1675 -- GetItemInfo's 16th value: the set id
+		return unpack(r, 1, 16)
+	end
+	GetItemInfo = info
+	if C_Item then C_Item.GetItemInfo = info end
+	C_TooltipInfo = { GetItemByID = function() return { lines = {
+		{ leftText = "Vestments of the Virtuous (1/8)" },
+		{ leftText = "(2) Set: +8 All Resistances." },
+		{ leftText = "(3) Set: Restores 8 mana per 5 sec." },
+		{ leftText = "(4) Set: Your spellcasts have a 5% chance to energize you for 200 mana." },
+	} } end }
+	GetInventoryItemID = function(_, inv) return inv == 9 and 8002 or nil end -- the Bracers, worn
+	S.ForgetHeld()
+	local w = { manargn = 1.28, int = 0.71 }
+	-- One piece held: three pieces give 8 mp5 (half each for the next two),
+	-- four give 28 (a third each for the next three): the better share.
+	local mitts = S.BonusCredit(8001, w)
+	assert(math.abs(mitts - (8 + 20) * 1.28 / 3) < 1e-6, "a third of the four-piece bonus: " .. tostring(mitts))
+	-- The worn Bracers count their own slot out (as any wrist would): no
+	-- other piece held, a quarter of the four-piece bonus.
+	assert(math.abs(S.BonusCredit(8002, w) - (8 + 20) * 1.28 / 4) < 1e-6, "the worn piece's own slot left out")
+	assert(S.BonusCredit(1004, w) == 0, "an item in no set")
+	Polestar.ItemDB.Get, GetItemInfo, C_TooltipInfo, GetInventoryItemID = oldGet, oldInfo, oldTT, oldInv
+	if C_Item then C_Item.GetItemInfo = oldCInfo end
+	S.ForgetHeld()
+end
+print("set bonuses ok")
+
+-- Near-ties on the BiS tab: scores within 3% of a run's first share its rank.
+do
+	local r, t = BP._tieRanks({ 48, 44.4, 43.5, 43.2, 40 }, 5)
+	assert(r[1] == 1 and not t[1], "the best alone")
+	assert(r[2] == 2 and r[3] == 2 and r[4] == 2 and t[2] and t[4], "44.4, 43.5, 43.2: joint 2nd")
+	assert(r[5] == 5 and not t[5], "40: 5th on its own")
+end
+print("tie ranks ok")
+
+-- How a material is had: only quests give a Cenarion badge, so it is a quest
+-- reward, not something to buy at the auction house.
+do
+	assert(BP._wayOf(1005) == "quest", "a quest reward only: " .. tostring(BP._wayOf(1005)))
+	assert(BP._wayOf(1004) == "loot" and BP._wayOf(1008) == "vendor", "a drop, a vendor's")
+end
+print("material ways ok")
 print("harness ok")

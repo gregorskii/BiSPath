@@ -27,6 +27,26 @@ local LEFT = { "head", "neck", "shoulder", "back", "chest", "wrist" }
 local RIGHT = { "hands", "waist", "legs", "feet", "finger1", "finger2", "trinket1", "trinket2" }
 local BOTTOM = { "mainhand", "offhand", "ranged" }
 local RANK_LABEL = { "BiS", "2nd", "3rd", "4th", "5th" }
+-- Scores this close count as a tie: the badge shows the shared rank ("2="),
+-- so a few tenths of a point don't read as 2nd against 5th.
+local TIE = 0.03
+
+-- Each listed item's shown rank: the first of a run of items within TIE of
+-- the run's first. -> { [i] = rank }, { [i] = true when it shares it }.
+local function tieRanks(scores, n)
+	local rank, tied = {}, {}
+	local head, headScore = 1, scores[1]
+	for i = 1, n do
+		local sc = scores[i]
+		if i > 1 and not (sc and headScore and headScore > 0 and sc >= headScore * (1 - TIE)) then head, headScore = i, sc end
+		rank[i] = head
+	end
+	for i = 1, n do
+		if (rank[i - 1] == rank[i]) or (rank[i + 1] == rank[i]) then tied[i] = true end
+	end
+	return rank, tied
+end
+BP._tieRanks = tieRanks
 
 local function slotDef(key)
 	for _, sl in ipairs(BP.SLOTS) do if sl.key == key then return sl end end
@@ -140,7 +160,7 @@ local function makeIcon(parent)
 		GameTooltip:AddLine(" ")
 		local label = slotLabel(self.slotKey)
 		if self.rank then
-			GameTooltip:AddLine("BiS Path: " .. RANK_LABEL[self.rank] .. " for " .. label
+			GameTooltip:AddLine("BiS Path: " .. (self.tied and "joint " or "") .. RANK_LABEL[self.shown or self.rank] .. " for " .. label
 				.. (self.pct and self.rank > 1 and string.format("  ·  %d%% of the best", math.floor(self.pct * 100 + 0.5)) or ""), BP.Color("accent"))
 		else
 			GameTooltip:AddLine("BiS Path: you wear this" .. (self.wornRank and ("  ·  your " .. RANK_LABEL[self.wornRank]) or "  ·  not on the list"), BP.Color("accent"))
@@ -175,6 +195,7 @@ end
 local function fill(b, id, rank, opts)
 	b.item, b.rank = id, rank
 	b.pct, b.yours, b.pick, b.wornRank, b.other, b.lookup = opts.pct, opts.yours, opts.pick, opts.wornRank, opts.other, opts.lookup
+	b.shown, b.tied = opts.shown, opts.tied
 	b.empty:SetShown(not id)
 	if id then
 		b.icon:SetTexture(K.itemIcon(id)); b.icon:Show()
@@ -186,10 +207,11 @@ local function fill(b, id, rank, opts)
 	end
 	b.icon:SetDesaturated(opts.dim and not opts.yours or false)
 	b:SetAlpha(opts.alpha or 1)
-	local badge = rank and tostring(rank) or (opts.wornRank and tostring(opts.wornRank)) or nil
+	local shown = opts.shown or rank
+	local badge = rank and (tostring(shown) .. (opts.tied and "=" or "")) or (opts.wornRank and tostring(opts.wornRank)) or nil
 	b.badge:SetText(badge or "")
 	b.badge:SetShown(badge ~= nil and id ~= nil)
-	b.badge:SetTextColor(BP.Color((rank == 1 or (not rank and opts.wornRank == 1)) and "accent" or "text"))
+	b.badge:SetTextColor(BP.Color((shown == 1 or (not rank and opts.wornRank == 1)) and "accent" or "text"))
 	b.tick:SetShown(rank ~= nil and opts.yours or false)
 	b.raid = rank ~= nil and isRaidGear(id) or nil
 	b.raidMark:SetShown(b.raid or false)
@@ -558,13 +580,14 @@ function V.Render()
 		for i, id in ipairs(top) do if id == w then wornRank = i end end
 		r.slotKey = key
 		r.worn.slotKey = key
-		fill(r.worn, w, nil, { wornRank = wornRank })
+		local shownRank, tied = tieRanks(scores, #top)
+		fill(r.worn, w, nil, { wornRank = wornRank and shownRank[wornRank] })
 		r.worn:SetShown(not other)
 		for i, b in ipairs(r.ranks) do
 			local id = top[i]
 			b.slotKey = key
 			local pct = (scores[1] and scores[i] and scores[1] > 0) and scores[i] / scores[1] or nil
-			fill(b, id, id and i or nil, { pct = pct, yours = not other and id and (id == w or (BP.Sets and BP.Sets.Have(id))) or false,
+			fill(b, id, id and i or nil, { pct = pct, shown = id and shownRank[i] or nil, tied = id and tied[i] or nil, yours = not other and id and (id == w or (BP.Sets and BP.Sets.Have(id))) or false,
 				pick = not other and id and e and e.pick and e.pick.id == id or false, alpha = 1 - (i - 1) * 0.08,
 				-- Worse than what you wear, or worn in the pair's other slot: dimmed.
 				dim = (wornRank and i > wornRank) or (id ~= nil and id == otherWorn), other = id ~= nil and id == otherWorn, lookup = other })
@@ -629,16 +652,18 @@ function V.Render()
 	local w = not other and worn(key) or nil
 	d.title:SetText((slotLabel(key)) .. "  " .. K.colored("textMuted", other and ("best for " .. className(state.class) .. ", " .. spec) or "best by your spec's score"))
 	local wornRank
+	local shownRank, tied = tieRanks(scores, #top)
 	for i, id in ipairs(top) do if id == w then wornRank = i end end
-	d.sub:SetText(other and "Looked up: not your class, so nothing of yours is marked" or w and ("You wear " .. K.itemName(w) .. (wornRank and K.colored("success", "  ·  your " .. RANK_LABEL[wornRank]) or K.colored("textMuted", "  ·  not on the list")))
+	local function rankText(i) return (tied[i] and "=" or "") .. RANK_LABEL[shownRank[i] or i] end
+	d.sub:SetText(other and "Looked up: not your class, so nothing of yours is marked" or w and ("You wear " .. K.itemName(w) .. (wornRank and K.colored("success", "  ·  your " .. rankText(wornRank)) or K.colored("textMuted", "  ·  not on the list")))
 		or "Nothing worn")
 	local y = 46
 	for i, l in ipairs(d.lines) do
 		local id = top[i]
 		if id then
 			l:ClearAllPoints(); l:SetPoint("TOPLEFT", 8, -y); l:SetPoint("RIGHT", d, "RIGHT", -4, 0)
-			l.n:SetText(RANK_LABEL[i])
-			l.n:SetTextColor(BP.Color(i == 1 and "accent" or "textMuted"))
+			l.n:SetText(rankText(i))
+			l.n:SetTextColor(BP.Color(shownRank[i] == 1 and "accent" or "textMuted"))
 			local mine = not other and (id == w or (BP.Sets and BP.Sets.Have(id)))
 			local r, g, b = K.itemColor(id)
 			l.name:SetText(K.itemName(id) .. (mine and ("  " .. BP.InlineIcon("check", 11, "success")) or "")

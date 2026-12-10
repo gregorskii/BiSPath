@@ -6,6 +6,38 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- Set bonuses count in a piece's score. Each set piece carries its share of
+  the next bonus it helps reach, counting the pieces you hold in other slots
+  (three Virtuous pieces give 8 mana every 5 seconds: with one held, the next
+  two carry half each). The bonuses are read from the game's own tooltip, so
+  every set works; English clients only. Mana procs count as mana every 5
+  seconds; resistances and shields don't count.
+- Spec: Active follows your talents, and each spec pill now pins its spec, so
+  the plan stays Holy while you quest as Shadow. A muted line under the plan
+  says when you're planning for a spec your talents aren't on.
+- Near-ties on the BiS tab: items within 3% of each other share a rank ("2="),
+  so a few tenths of a point don't read as 2nd against 5th.
+- Checklist: quest-only materials (Cenarion Hold's badges) get a Quest rewards
+  list instead of sitting under Auction House.
+- Quests to have before your runs, at the top of the Checklist: every quest
+  still to do in your plan's chains, under the dungeon its objectives are in.
+  Each shows whether it's in your log, yours to pick up now (from whom and
+  where; click for Polestar's arrow). Quests that open later after an earlier
+  step sit on one line under their place (hover for the givers). Places with
+  something to take now come first, outside dungeons too. Items you already
+  carry don't send a quest anywhere (a Tier 0.5 stage's Dungeon Set piece you
+  have).
+
+### Changed
+- Picks down the same quest chain count its shared steps once in the plan's
+  time: Tier 0.5's pieces walked the chain's first steps again for every piece.
+- The Polestar route takes every quest you can pick up now first, nearest
+  next, then does the rest: grab them all, then run the dungeons, instead of
+  one quest at a time between runs.
+- A pick Polestar can't build a guide for says why in words, not its code
+  ("noguide").
+
 ## [0.2.28-alpha] - 2026-12-10
 
 ### Fixed

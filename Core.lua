@@ -548,26 +548,53 @@ local CAPITALS = {
 }
 function BP.EnemyCapitals() return CAPITALS[UnitFactionGroup("player") or ""] or {} end
 
+-- A spec pinned by name ("pin:holy"): the FLBiS line that is that spec now
+-- (FLBiS puts the line your talents are on first, so a line's number moves
+-- when you swap) as "line:N", else "spec:<name>" (its weights alone).
+function BP.ResolvePin(mode)
+	local want = type(mode) == "string" and mode:match("^pin:(.+)$")
+	if not want then return mode end
+	for _, l in ipairs(BP.SpecLines()) do
+		if tostring(l.spec):lower() == want:lower() then return l.index == 1 and "main" or ("line:" .. l.index) end
+	end
+	return "spec:" .. want
+end
+
 -- The spec the plan is for now: Settings' Spec, or in Two sets the set on
--- show (set 1: FLBiS's main line; set 2: s.setB). main | line:N | both | spec:<name>
+-- show (set 1: FLBiS's main line; set 2: s.setB).
+-- main (your talents' spec) | line:N | both | spec:<name>; a pin:<name> is
+-- resolved to one of those.
 function BP.EffectiveSpecMode()
 	local s = BP.Settings()
 	local mode = s.specMode or "main"
 	if mode == "sets" then
-		if (s.activeSet or 1) == 2 then return s.setB or BP.DefaultSetB() or "main" end
+		if (s.activeSet or 1) == 2 then return BP.ResolvePin(s.setB or BP.DefaultSetB() or "main") end
 		return "main"
 	end
-	return mode
+	return BP.ResolvePin(mode)
+end
+
+-- The spec pinned in Settings (Plan for: Holy), or nil when the plan follows your talents.
+function BP.PinnedSpec()
+	local m = BP.Settings().specMode
+	return type(m) == "string" and m:match("^pin:(.+)$") or nil
 end
 
 -- Every spec of your class for the picker: your FLBiS spec lines first
 -- (exact scores), then the class's other specs, scored by FLBiS's weights
 -- alone. -> { { key (a spec mode), label, spec, weightsOnly, compare, weights } }
+-- First "Active": the spec your talents are on, whichever that is; then each
+-- FLBiS line pinned by name, so the plan stays on it when you swap talents.
 function BP.AllSpecs()
 	local out, seen = {}, {}
-	for _, l in ipairs(BP.SpecLines()) do
-		out[#out + 1] = { key = (l.index == 1) and "main" or ("line:" .. l.index), label = l.label, spec = l.spec,
-			compare = l.compare, weights = l.weights, index = l.index }
+	local lines = BP.SpecLines()
+	if lines[1] then
+		out[1] = { key = "main", label = "Active", spec = lines[1].spec, follows = true,
+			compare = lines[1].compare, weights = lines[1].weights, index = 1 }
+	end
+	for _, l in ipairs(lines) do
+		out[#out + 1] = { key = "pin:" .. tostring(l.spec):lower(), label = l.label, spec = l.spec,
+			compare = l.compare, weights = l.weights, index = l.index, pinned = true }
 		if l.spec then seen[l.spec:lower()] = true end
 	end
 	local FLB = BP.FLB()
@@ -588,10 +615,14 @@ end
 -- FLBiS's spec keys whose names need more than a capital letter.
 BP.SPEC_NAMES = { beastmastery = "Beast Mastery", survivalmelee = "Survival (melee)", bear = "Bear" }
 
--- Two sets' second set: the first spec after your main one.
+-- Two sets' second set: the first spec that isn't your active one.
 function BP.DefaultSetB()
 	local all = BP.AllSpecs()
-	return all[2] and all[2].key or nil
+	local main = all[1] and all[1].follows and tostring(all[1].spec):lower()
+	for _, sp in ipairs(all) do
+		if sp.key ~= "main" and tostring(sp.spec):lower() ~= main then return sp.key end
+	end
+	return nil
 end
 
 function BP.SpecLines()

@@ -31,6 +31,12 @@ function BP.GuideDef(id, row)
 end
 function BP.ClearGuideDefs() defs = {} end
 
+-- Why Polestar couldn't build a pick's guide, in words (its codes: "noguide"...).
+local GUIDE_WHY = { noguide = "it has no steps for this one", error = "building its steps failed", ["source gone"] = "its source isn't in Forever" }
+function BP.GuideWhy(code)
+	return GUIDE_WHY[tostring(code)] or "it can't build steps for this one"
+end
+
 ---------------------------------------------------------------------------
 -- Reagents, from Polestar's profession guides (their craft goals)
 ---------------------------------------------------------------------------
@@ -79,20 +85,24 @@ local function vendorPrice(item)
 	return best
 end
 
--- How an item is had: "loot" (drops or objects), "vendor", or "ah" (nothing
--- drops or sells it: the Auction House, or fishing and crafting).
+-- How an item is had: "loot" (drops or objects), "vendor", "quest" (only
+-- quests give it: Cenarion Hold's badges), or "ah" (nothing drops, sells or
+-- gives it: the Auction House, or fishing and crafting).
 local function wayOf(item)
 	local C = codex()
 	local rec = C and C.Item(item)
-	local loot, vendor = false, false
+	local loot, vendor, quest = false, false, false
 	for _, s in ipairs(rec and rec.sources or {}) do
 		if s.type == "drop" or s.type == "object" or s.type == "container" then loot = true
-		elseif s.type == "vendor" then vendor = true end
+		elseif s.type == "vendor" then vendor = true
+		elseif s.type == "quest" then quest = true end
 	end
 	if vendor then return "vendor" end
 	if loot then return "loot" end
+	if quest then return "quest" end
 	return "ah"
 end
+BP._wayOf = wayOf
 
 local function ahPrice(item, count)
 	local M = Polestar and Polestar.Materials
@@ -215,7 +225,7 @@ function BP.ClearChecklist() cached, cachedFor = nil, nil end
 -- The shopping list's live part: what you hold now (bags, bank, mail), what
 -- is still missing, which list it is on and what it costs. Cheap: run again
 -- on every bag change while the Checklist is open.
---   m.list: "ah" (nothing drops or sells it), "vendor", "loot" (drops on the way)
+--   m.list: "ah" (nothing drops or sells it), "vendor", "loot" (drops on the way), "quest" (quests give it)
 --   m.done: held in full, or ticked off by hand (BiSPathChar.shopDone)
 function BP.RefreshMaterials(data)
 	if not data then return end
@@ -223,7 +233,7 @@ function BP.RefreshMaterials(data)
 	data.money.vendor, data.money.ah, data.money.unpriced = data.money.items or 0, 0, 0
 	for _, m in ipairs(data.materials) do
 		m.have = have(m.item)
-		m.list = (m.way == "ah" and "ah") or (m.way == "vendor" and "vendor") or "loot"
+		m.list = (m.way == "ah" and "ah") or (m.way == "vendor" and "vendor") or (m.way == "quest" and "quest") or "loot"
 		m.ticked = ticked[m.item] and true or false
 		m.left = (m.ticked and 0) or math.max(0, m.count - m.have)
 		m.done = m.left == 0
@@ -251,3 +261,87 @@ function BP.RefreshMaterials(data)
 end
 
 BP.Have = have
+
+---------------------------------------------------------------------------
+-- Quests to have before your runs
+---------------------------------------------------------------------------
+
+-- Every quest still to do in the plan's picks (their chains, from Polestar's
+-- progress), by the dungeon or raid their objectives are in: so you take
+-- them all before a run, not one at a time. -> { places = { { key, name,
+-- kind ("dungeon" | "raid" | "world"), quests = { { id, title, state ("log"
+-- in your log, "open" yours to take now, "later" after an earlier step),
+-- giver, zone, picks = { itemId } } }, runs (a plan pick drops there) } },
+-- open (to take now), log (in your log) }.
+local STATE_ORDER = { log = 1, open = 2, later = 3 }
+function BP.QuestsBeforeRuns(plan)
+	local out = { places = {}, open = 0, log = 0 }
+	if not (plan and plan.slots) then return out end
+	local L = Polestar and Polestar.Lookup
+	local C = codex()
+	local byPlace, byQuest = {}, {}
+	local function placeFor(inst)
+		local key = inst and inst.key or "world"
+		local p = byPlace[key]
+		if not p then
+			p = { key = key, name = inst and inst.name or "Elsewhere", kind = inst and (inst.kind == "raid" and "raid" or "dungeon") or "world",
+				quests = {}, runs = false }
+			byPlace[key] = p
+			out.places[#out.places + 1] = p
+		end
+		return p
+	end
+	for _, e in ipairs(plan.slots) do
+		local id = e.pick and e.pick.id
+		local src = e.src
+		local row = src and src.row
+		if id and not e.have and row then
+			-- A pick that drops in a dungeon: its run.
+			local bkey = src.bundle and type(src.bundle.key) == "string" and src.bundle.key:match("^i:(.+)$")
+			local inst = (row.instance or bkey) and C and C.Instance and C.Instance(row.instance or bkey)
+			if inst then placeFor(inst).runs = true end
+			-- A quest pick: its chain's quests still to do.
+			local q = row.type == "quest" and row.src and row.src.quest
+			if q and L and L.ChainProgress then
+				local ok, prog = pcall(L.ChainProgress, q)
+				for _, st in ipairs(ok and type(prog) == "table" and type(prog.quests) == "table" and prog.quests or {}) do
+					if st.state ~= "done" and st.id then
+						local known = byQuest[st.id]
+						if known then
+							local dup = false
+							for _, p in ipairs(known.picks) do if p == id then dup = true end end
+							if not dup then known.picks[#known.picks + 1] = id end
+						else
+							local where = BP.QuestInstance and BP.QuestInstance(st.id)
+							local step = BP.Sets and BP.Sets.Step and BP.Sets.Step(st.id, st.title, st.state) or {}
+							local state = (st.state == "log" and "log") or (st.state == "open" and "open") or "later"
+							local entry = { id = st.id, title = st.title or step.title or ("Quest " .. st.id), state = state,
+								giver = step.npc, zone = step.zone, picks = { id } }
+							byQuest[st.id] = entry
+							local p = placeFor(where)
+							p.quests[#p.quests + 1] = entry
+							if state == "open" then out.open = out.open + 1 elseif state == "log" then out.log = out.log + 1 end
+						end
+					end
+				end
+			end
+		end
+	end
+	for _, p in ipairs(out.places) do
+		table.sort(p.quests, function(a, b)
+			if STATE_ORDER[a.state] ~= STATE_ORDER[b.state] then return STATE_ORDER[a.state] < STATE_ORDER[b.state] end
+			return tostring(a.title) < tostring(b.title)
+		end)
+		local n = 0
+		for _, qe in ipairs(p.quests) do if qe.state ~= "later" then n = n + 1 end end
+		p.now = n
+	end
+	-- Places with quests to take (or in your log) now first, wherever they are;
+	-- then the runs whose quests open later, the rest of the world last.
+	table.sort(out.places, function(a, b)
+		if (a.now > 0) ~= (b.now > 0) then return a.now > 0 end
+		if (a.kind == "world") ~= (b.kind == "world") then return b.kind == "world" end
+		return tostring(a.name) < tostring(b.name)
+	end)
+	return out
+end

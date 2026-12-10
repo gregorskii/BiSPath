@@ -276,6 +276,54 @@ local function basicQuestSteps(questId)
 end
 BP.BasicQuestSteps = basicQuestSteps
 
+-- A quest you could take right now: Polestar sees nothing barring you (side,
+-- race, class, profession, level, done), it isn't in your log, and what
+-- comes before it is done.
+local function canTakeNow(qid)
+	local C, L = Polestar and Polestar.Codex, Polestar and Polestar.Lookup
+	local K = Polestar and Polestar.Compat
+	local q = qid and C and C.Quest(qid)
+	if not (q and L and L.QuestBlock and K) then return false end
+	local okP, p = pcall(L.PlayerInfo)
+	if not okP then return false end
+	local okB, why = pcall(L.QuestBlock, q, p)
+	if not okB or why then return false end
+	if K.IsOnQuest and K.IsOnQuest(qid) then return false end
+	for _, pid in ipairs(q.pre or {}) do
+		if not K.IsQuestCompleted(pid) then return false end
+	end
+	if q.preAny and #q.preAny > 0 then
+		local any = false
+		for _, pid in ipairs(q.preAny) do if K.IsQuestCompleted(pid) then any = true; break end end
+		if not any then return false end
+	end
+	return true
+end
+BP.CanTakeQuestNow = canTakeNow
+
+-- Every quest you can take now first, nearest next, then the rest as built:
+-- you pick the whole lot up before the runs, not one at a time between them.
+-- (A step that only takes quests; a later stage of a chain waits its turn.)
+local function pickupsFirst(steps)
+	local first, rest = {}, {}
+	for _, st in ipairs(steps) do
+		local goals = st.goals or {}
+		local onlyTakes = #goals > 0
+		for _, g in ipairs(goals) do
+			if not (g.t == "accept" and g.quest and canTakeNow(g.quest)) then onlyTakes = false; break end
+		end
+		if onlyTakes then first[#first + 1] = st else rest[#rest + 1] = st end
+	end
+	if #first < 2 then return steps end
+	-- Nearest next from where you are (as the picks are interleaved).
+	local segs = {}
+	for i, st in ipairs(first) do segs[i] = { st } end
+	local out = interleave(segs)
+	for _, st in ipairs(rest) do out[#out + 1] = st end
+	return out
+end
+BP.PickupsFirst = pickupsFirst
+
 local function buildSteps(list)
 	local PS = Polestar
 	local segments, failed = {}, {}
@@ -343,10 +391,10 @@ local function buildSteps(list)
 			segments[#segments + 1] = seg
 		else
 			local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(p.id) or ("item " .. p.id)
-			failed[#failed + 1] = (name or "?") .. " (" .. tostring(why) .. ")"
+			failed[#failed + 1] = (name or "?") .. " (" .. BP.GuideWhy(why) .. ")"
 		end
 	end
-	local steps = interleave(segments)
+	local steps = pickupsFirst(interleave(segments))
 	local deduped, dropped = dedupe(steps)
 	if dropped > 0 and BP.LastLog then BP.LastLog.routeDropped = dropped end
 	return deduped, failed

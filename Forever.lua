@@ -46,6 +46,8 @@ F.DISENCHANT = {
 	[10978] = true, [11084] = true, [11138] = true, [11139] = true, [11177] = true, [11178] = true, [14343] = true, [14344] = true, -- shards
 	[20725] = true, -- Nexus Crystal
 }
+-- Quests Forever doesn't have: none confirmed yet. Add one only with a source that checked it in game.
+F.GONE_QUESTS = {}
 -- Darkmoon Card trinkets: Heroism, Blue Dragon, Maelstrom, Twisting Nether.
 F.GONE_ITEMS = { [19287] = true, [19288] = true, [19289] = true, [19290] = true }
 -- Reputations whose rewards came from raids Forever lacks: Brood of
@@ -346,6 +348,8 @@ local function goneFor(id, s)
 		return true
 	elseif s.type == "craft" and s.spell and F.CraftGone(s.spell) then
 		return true
+	elseif s.type == "quest" and s.quest and F.GONE_QUESTS[s.quest] then
+		return true
 	end
 	return false
 end
@@ -442,6 +446,7 @@ questGone = function(q, depth)
 	local C = codex()
 	local ok, rec = pcall(function() return C and C.Quest(q) end)
 	local gone = false
+	if F.GONE_QUESTS[tonumber(q) or q] then gone = true end
 	if ok and rec then
 		-- Gated on a reputation Forever lacks (Brood of Nozdormu's signet quests).
 		if rec.repFaction and F.GONE_FACTIONS[rec.repFaction] then gone = true end
