@@ -6,6 +6,41 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.27-alpha] - 2026-12-10
+
+### Added
+- Dual talent: BiS Path follows the talent set you're in (Forever Leveling
+  BiS's spec line linked to Primary or Secondary). With Two sets, swapping
+  talents shows that spec's plan, and the tracker and route follow it. With
+  one plan, the Plan tab says when it was made for the other spec.
+- Gear sets: BiS Path works out which of your equipment manager sets is each
+  spec's (a set named for the spec, else the one its gear suits best). The
+  Plan tab says when you wear the other spec's set, and a click puts yours on.
+  The BiS tab compares a spec's lists with that spec's set, and a dot marks
+  the spec your talents are in.
+
+### Changed
+- The BiS tab's look-ups (stages and other classes) count any armor a class
+  can wear, as BiS lists do: a warrior's leather, a paladin's cloth. Your plan
+  still follows Forever Leveling BiS's armor type.
+- Another class's lists use the weapons Forever's BiS guides use: a one-hander
+  and an off-hand item for casters and healers, not a two-hander.
+
+### Fixed
+- Loot from raid chests Forever doesn't have is left out: Naxxramas's Four
+  Horsemen Chest (Corrupted Ashbringer, Soulstring, Leggings of Apocalypse)
+  showed up in pre-raid lists because the chest's loot wasn't tied to its raid.
+- Gahz'ranka's loot (Foror's Eyepatch) is left out: Polestar's data files
+  Zul'Gurub's fishing boss under Zul'Farrak.
+- Battleground reputation rewards (Arathi Basin's, Alterac Valley's, Warsong
+  Gulch's) count as PvP: with PvP off they no longer show up as plain vendor
+  buys (Ironbark Staff, Don Julio's Band).
+- The BiS tab's second ring and trinket leave out the first one's BiS (you'd
+  wear it already; most are unique), instead of repeating the same list.
+- Try on shows your whole character: the model takes the middle's full
+  height (the weapon rows step aside while it's open), the camera starts
+  pulled back, and the mouse wheel zooms.
+
 ## [0.2.26-alpha] - 2026-12-09
 
 ### Fixed
