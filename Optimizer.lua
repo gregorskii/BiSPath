@@ -84,6 +84,9 @@ end
 -- An item you only get in a raid: every source of it a raid drop (the Eye of
 -- C'Thun that starts The Savior of Kalimdor).
 local function raidOnly(itemId)
+	-- An enchanting material comes from disenchanting whatever drops the data
+	-- lists (Greater Eternal Essence: Gri'lek's and Maexxna's): never raid-only.
+	if itemId and BP.Forever and BP.Forever.DISENCHANT and BP.Forever.DISENCHANT[itemId] then return false end
 	local C = codex()
 	local it = itemId and C and C.Item(itemId)
 	local raid = false
@@ -1485,10 +1488,24 @@ local function run(progress, opts)
 			local rec = PS.ItemDB.Get(id)
 			local group = rec and BP.INV_GROUP[rec.inv]
 			if group and need[group] and (rec.req or 0) <= target and BP.Usable(rec, classFile, target, opts.anyArmor) then
-				local item = PS.Codex.Item(id)
+				-- Its sources with Forever's truth in (F.Patch: content Forever lacks
+				-- out), and quest rewards only from quests this class can do that
+				-- Forever has: else Naxxramas's Tier 3 quests and other classes'
+				-- rewards fill the few places each kind keeps, and pieces that can
+				-- be had (the Virtuous Cowl) never get looked at.
+				local F = BP.Forever
+				local item = (F and F.Patch and F.Patch(id)) or PS.Codex.Item(id)
 				local kinds = {}
 				for _, src in ipairs(item and item.sources or {}) do
 					local k = sourceKind(src)
+					if k == "quests" and src.quest then
+						if F and F.QuestGone and F.QuestGone(src.quest) then
+							k = nil
+						else
+							local q = PS.Codex.Quest(src.quest)
+							if q and q.classes and not BP.ClassAllowed(q.classes, classFile) then k = nil end
+						end
+					end
 					if k then kinds[k] = true end
 				end
 				if next(kinds) then

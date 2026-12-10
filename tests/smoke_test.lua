@@ -2600,4 +2600,17 @@ do
 	BP.ForgetGearSets()
 end
 print("spec sets ok")
+
+-- An enchanting material comes from disenchanting: not gone, whatever drops
+-- the data lists (Greater Eternal Essence, The Ectoplasmic Distiller's).
+do
+	ENV.codexItems[16203] = { name = "Greater Eternal Essence", sources = { { type = "drop", instance = "naxxramas", npc = 1 } } }
+	assert(not BP.Forever.ItemGone(16203), "disenchanted, so never gone")
+	ENV.codexItems[16203].sources = { { type = "drop", instance = "zulgurub", npc = 1 } }
+	assert(not BP.RaidOnly(16203), "nor raid-only")
+	ENV.codexItems[9801] = { name = "Some Naxx Thing", sources = { { type = "drop", instance = "naxxramas", npc = 1 } } }
+	assert(BP.Forever.ItemGone(9801), "a raid-only thing still is")
+	ENV.codexItems[16203], ENV.codexItems[9801] = nil, nil
+end
+print("disenchant ok")
 print("harness ok")

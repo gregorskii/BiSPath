@@ -33,6 +33,19 @@ F.GONE_NPCS = { [6109] = true, [12397] = true, [14435] = true, [14887] = true, [
 	-- Gahz'ranka: Zul'Gurub's fishing boss, which Polestar's data files under
 	-- Zul'Farrak (Foror's Eyepatch came up as Zul'Farrak loot).
 	[15114] = true }
+-- Enchanting materials, which come from disenchanting gear (and the Auction
+-- House): never gone, whatever drops Polestar lists for them. Polestar's data
+-- has no disenchanting, so a raid drop it lists (Greater Eternal Essence's,
+-- from raids Forever lacks) left them looking unobtainable, and The
+-- Ectoplasmic Distiller (4 of them) took Tier 0.5's stages 2 to 4 with it.
+-- Classic's essences, dusts, shards and the Nexus Crystal.
+F.DISENCHANT = {
+	[10938] = true, [10939] = true, [10998] = true, [11082] = true, [11134] = true, [11135] = true, [11174] = true, [11175] = true,
+	[16202] = true, [16203] = true, -- Lesser and Greater Eternal Essence
+	[10940] = true, [11083] = true, [11137] = true, [11176] = true, [16204] = true, -- dusts: Strange .. Illusion
+	[10978] = true, [11084] = true, [11138] = true, [11139] = true, [11177] = true, [11178] = true, [14343] = true, [14344] = true, -- shards
+	[20725] = true, -- Nexus Crystal
+}
 -- Darkmoon Card trinkets: Heroism, Blue Dragon, Maelstrom, Twisting Nether.
 F.GONE_ITEMS = { [19287] = true, [19288] = true, [19289] = true, [19290] = true }
 -- Reputations whose rewards came from raids Forever lacks: Brood of
@@ -409,6 +422,7 @@ function F.NpcGone(npc) return F.Gone({ npc = npc }) ~= nil end
 local goneCache = {}
 local questGone
 local function itemGone(id, depth)
+	if F.DISENCHANT[id] then return false end
 	local rec = F.Patch(id)
 	if not rec then return false end
 	if rec.bpGone ~= nil then return true end
