@@ -6,6 +6,20 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.28-alpha] - 2026-12-10
+
+### Fixed
+- Tier 0.5 is pre-raid gear again. Stages 2 to 4 (Virtuous, Soulforge and the
+  other sets' hands, waist, legs, feet, shoulders, head and chest) were left
+  out: The Ectoplasmic Distiller asks for Greater Eternal Essence, which
+  Polestar's data lists only as a Zul'Gurub and Naxxramas drop, so the chain
+  looked like raid content Forever doesn't have. Enchanting materials come
+  from disenchanting, so they no longer count as raid-only or gone.
+- Gear you can get was crowded out of the lists by gear you can't: when BiS
+  Path first narrows each slot to its best few quest rewards, Naxxramas's Tier
+  3 quests and other classes' quest rewards took those places (the Virtuous
+  Cowl never got looked at). They're left out from the start now.
+
 ## [0.2.27-alpha] - 2026-12-10
 
 ### Added
