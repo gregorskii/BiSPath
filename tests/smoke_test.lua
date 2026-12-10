@@ -2451,6 +2451,15 @@ do
 		assert(r and r.ranks[1].item == head.top[1] and r.ranks[1].rank == 1, "the head's BiS, first out from it")
 		BP.BisView.state.slot = "head"
 		assert(pcall(BP.BisView.Render), "the chosen slot's list in the middle")
+		-- Try on: your character in the BiS, over your race's Dressing Room backdrop.
+		UnitRace = function() return "Human", "Human" end
+		BP.BisView.state.tryOn = true
+		local okT, errT = pcall(BP.BisView.Render)
+		assert(okT, "the try-on draws: " .. tostring(errT))
+		assert(BP.BisView.ui.detail.model:IsShown(), "the model in the middle")
+		BP.BisView.state.tryOn = false
+		assert(pcall(BP.BisView.Render) and not BP.BisView.ui.detail.model:IsShown(), "back to the list")
+		UnitRace = nil
 	end
 end
 print("bis view ok")
@@ -2470,6 +2479,7 @@ do
 	drive() -- (any run an earlier test started, done first)
 	local mine, real = BP.LastPlan, BP.Settings()
 	local wasMode = real.targetMode
+	BP._forgetLog() -- as after logging in, before any Optimize
 	local got
 	BP.Optimize(function() end, function(p) got = p end,
 		{ quiet = true, classFile = "WARRIOR", spec = "arms", settings = { targetMode = "bis", target = false, effort = "high", pins = {} } })
@@ -2504,4 +2514,21 @@ do
 	end
 end
 print("lookups ok")
+
+-- A craft whose every pattern is gone on Forever (a Zandalar Tribe pattern,
+-- Zul'Gurub's) can't be made: its craft source goes; a trainer's stays.
+do
+	local P = Polestar
+	local oldT, oldI = P.Codex.RecipeTrainers, P.Codex.RecipeItems
+	ENV.codexItems[9555] = { name = "Pattern: Bloodvine Vest", sources = { { type = "vendor", npc = 1, cost = 50000 }, { type = "rep", faction = 270, npc = 1, standing = 7 } } }
+	ENV.codexItems[9556] = { name = "Bloodvine Vest", sources = { { type = "craft", spell = 555, skillLine = 197, skill = 300 } } }
+	ENV.codexItems[9557] = { name = "Trained Robe", sources = { { type = "craft", spell = 556, skillLine = 197, skill = 250 } } }
+	P.Codex.RecipeTrainers = function(sp) if sp == 556 then return { 2 } end end
+	P.Codex.RecipeItems = function(sp) if sp == 555 or sp == 556 then return { 9555 } end end
+	assert(BP.Forever.CraftGone(555) and not BP.Forever.CraftGone(556), "Zandalar's pattern gone; a trainer's craft stays")
+	assert(#BP.Forever.Patch(9556).sources == 0 and #BP.Forever.Patch(9557).sources == 1, "the vest has no way left; the robe does")
+	ENV.codexItems[9555], ENV.codexItems[9556], ENV.codexItems[9557] = nil, nil, nil
+	P.Codex.RecipeTrainers, P.Codex.RecipeItems = oldT, oldI
+end
+print("crafts ok")
 print("harness ok")

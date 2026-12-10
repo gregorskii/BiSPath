@@ -16,7 +16,7 @@ local page, ui
 -- stage: "plan" (your plan's lists) or a target looked up on its own
 -- ("now", "prebis", "bis"); class: nil for yours, else a class file looked
 -- up; spec: nil for your plan's, else a spec key.
-local state = { slot = nil, stage = "plan", class = nil, spec = nil }
+local state = { slot = nil, stage = "plan", class = nil, spec = nil, tryOn = false }
 V.state = state -- for tests
 
 local ICON, GAP, INSET = 34, 6, 16
@@ -43,6 +43,11 @@ local function slotLabel(key)
 end
 -- Rings and trinkets come in pairs: what the other one wears.
 local PAIR = { finger1 = "finger2", finger2 = "finger1", trinket1 = "trinket2", trinket2 = "trinket1" }
+
+local function isRaidGear(id)
+	local F = BP.Forever
+	return id ~= nil and ((F and F.RAID_ITEMS and F.RAID_ITEMS[id]) or (BP.RaidOnly and BP.RaidOnly(id))) or false
+end
 
 local function entryFor(plan, key)
 	for _, e in ipairs(plan and plan.slots or {}) do
@@ -93,6 +98,11 @@ local function makeIcon(parent)
 	b.tick:SetTexture(K.MEDIA .. "check"); b.tick:SetSize(12, 12)
 	b.tick:SetPoint("TOPRIGHT", 3, 3)
 	b.tick:SetVertexColor(BP.Color("success"))
+	-- Raid gear: the raid skull in the top left corner.
+	b.raidMark = b:CreateTexture(nil, "OVERLAY")
+	b.raidMark:SetTexture(K.MEDIA .. "icon-elite"); b.raidMark:SetSize(12, 12)
+	b.raidMark:SetPoint("TOPLEFT", -3, 3)
+	b.raidMark:SetVertexColor(BP.Color("danger"))
 	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	b:SetScript("OnEnter", function(self)
 		if not self.item then
@@ -117,6 +127,7 @@ local function makeIcon(parent)
 		if self.other then GameTooltip:AddLine("You wear it in your other " .. (self.slotKey:find("finger") and "ring" or "trinket") .. " slot", BP.Color("success"))
 		elseif self.yours and self.rank then GameTooltip:AddLine("You have it", BP.Color("success")) end
 		if self.pick then GameTooltip:AddLine("Your plan's pick for this slot", BP.Color("accent")) end
+		if self.raid then GameTooltip:AddLine("Raid gear", BP.Color("danger")) end
 		for _, w in ipairs(whereText(self.item, 2)) do GameTooltip:AddLine(w, 0.8, 0.8, 0.8, true) end
 		if self.rank then GameTooltip:AddLine(self.lookup and "Click: show the slot." or "Click: show the slot.  Right-click: pin it to the slot.", 0.5, 0.5, 0.5, true) end
 		GameTooltip:Show()
@@ -159,6 +170,8 @@ local function fill(b, id, rank, opts)
 	b.badge:SetShown(badge ~= nil and id ~= nil)
 	b.badge:SetTextColor(BP.Color((rank == 1 or (not rank and opts.wornRank == 1)) and "accent" or "text"))
 	b.tick:SetShown(rank ~= nil and opts.yours or false)
+	b.raid = rank ~= nil and isRaidGear(id) or nil
+	b.raidMark:SetShown(b.raid or false)
 	b:Show()
 end
 
@@ -210,6 +223,7 @@ local STAGES = {
 	{ key = "bis", label = "Raid 60" },
 }
 local looked = {} -- stage|class|spec -> plan (this session)
+local failed = {} -- stage|class|spec -> why its run failed (not run again until asked)
 local working, progressText = nil, nil
 
 local function myClass() return select(2, UnitClass("player")) end
@@ -239,27 +253,27 @@ local function current()
 	if state.stage == "plan" and not lookingAtOther() and not state.spec then return BP.LastPlan end
 	local key = lookupKey()
 	if looked[key] then return looked[key] end
+	if failed[key] then return nil end
 	if working ~= key then
 		working, progressText = key, "Working out the lists…"
 		BP.Optimize(function(f, msg)
 			if working == key then progressText = string.format("Working out the lists… %d%%", math.floor((f or 0) * 100)); if V.ui then V.ui.empty:SetText(progressText) end end
 		end, function(p, err)
-			if p then looked[key] = p end
+			if p then looked[key] = p else failed[key] = tostring(err or "something went wrong") end
 			if working == key then working = nil end
-			if not p then BP.Print("BiS lists: " .. tostring(err or "couldn't work them out")) end
 			V.Render()
 		end, { quiet = true, classFile = state.class, spec = state.spec, settings = stageSettings(state.stage == "plan" and (BP.TargetMode()) or state.stage) })
 	end
 	return nil
 end
-V.Forget = function() looked = {} end
+V.Forget = function() looked = {}; failed = {} end
 
 local function controls(p)
 	ui.stages = {}
 	local prev
 	for i = #STAGES, 1, -1 do
 		local st = STAGES[i]
-		local b = K.pill(p, st.label, function() state.stage = st.key; V.Render() end)
+		local b = K.pill(p, st.label, function() state.stage = st.key; failed[lookupKey()] = nil; V.Render() end)
 		b:SetHeight(22); b:SetWidth(b.label:GetStringWidth() + 22)
 		if prev then b:SetPoint("RIGHT", prev, "LEFT", -4, 0) else b:SetPoint("TOPRIGHT", -INSET, -INSET) end
 		b.key = st.key
@@ -327,6 +341,9 @@ function V.Build(p)
 	ui.title:SetText("Best in slot")
 	ui.sub = K.text(p, "small", "textDim")
 	ui.sub:SetPoint("TOPLEFT", ui.title, "BOTTOMLEFT", 0, -4)
+	ui.note = K.text(p, "small", "warning")
+	ui.note:SetPoint("TOPLEFT", ui.sub, "BOTTOMLEFT", 0, -4)
+	ui.note:SetPoint("RIGHT", p, "RIGHT", -360, 0) -- (clear of the spec and class buttons)
 	ui.legend = K.text(p, "small", "textMuted")
 	ui.legend:SetPoint("BOTTOMLEFT", INSET, 6)
 	controls(p)
@@ -341,6 +358,41 @@ function V.Build(p)
 	-- The middle: the chosen slot's list in words.
 	local d = CreateFrame("Frame", nil, ui.doll)
 	d.bg = K.tex(d, "BACKGROUND", "panelAlt"); d.bg:SetAllPoints(); d.bg:SetAlpha(0.6)
+	-- Your race's backdrop from the game's Dressing Room (its four pieces,
+	-- 318 by 383 as the Dressing Room lays them), faded behind the list.
+	d.backdrop = CreateFrame("Frame", nil, d)
+	d.backdrop:SetSize(318, 383)
+	d.backdrop:SetPoint("CENTER")
+	d.backdrop:SetAlpha(0.35)
+	local PIECES = { { 256, 255, 0, 1, "TOPLEFT", 0, 0 }, { 62, 255, 0, 62 / 64, "TOPLEFT", 256, 0 },
+		{ 256, 128, 0, 1, "TOPLEFT", 0, -255 }, { 62, 128, 0, 62 / 64, "TOPLEFT", 256, -255 } }
+	d.backPieces = {}
+	for i, pc in ipairs(PIECES) do
+		local t = d.backdrop:CreateTexture(nil, "BACKGROUND", nil, 1)
+		t:SetSize(pc[1], pc[2]); t:SetPoint(pc[5], pc[6], pc[7])
+		t:SetTexCoord(pc[3], pc[4], 0, 1)
+		d.backPieces[i] = t
+	end
+	-- Try on: your character in the stage's BiS, in the game's model frame.
+	d.model = CreateFrame("DressUpModel", nil, d)
+	d.model:SetPoint("TOPLEFT", 4, -40); d.model:SetPoint("BOTTOMRIGHT", -4, 4)
+	d.model:EnableMouse(true)
+	d.model:SetScript("OnMouseDown", function(self) self.turning = GetCursorPosition() end)
+	d.model:SetScript("OnMouseUp", function(self) self.turning = nil end)
+	d.model:SetScript("OnUpdate", function(self)
+		if not self.turning then return end
+		local x = GetCursorPosition()
+		self.facing = (self.facing or 0) + (x - self.turning) * 0.02
+		self.turning = x
+		if self.SetFacing then self:SetFacing(self.facing) end
+	end)
+	d.model:Hide()
+	d.try = K.pill(d, "Try on", function() state.tryOn = not state.tryOn; V.Render() end)
+	d.try:SetHeight(22); d.try:SetPoint("TOPRIGHT", -8, -8)
+	d.try.tooltip = function(tt)
+		tt:AddLine("Try on")
+		tt:AddLine("Your character wearing each slot's BiS on these lists. Drag to turn.", 0.7, 0.7, 0.7, true)
+	end
 	d.title = K.text(d, "label", "text"); d.title:SetPoint("TOPLEFT", 12, -10)
 	d.sub = K.text(d, "small", "textMuted"); d.sub:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -3)
 	d.lines = {}
@@ -360,6 +412,17 @@ function V.Build(p)
 		for k in pairs(looked) do if not k:find("|%u") then looked[k] = nil end end
 		if page and page:IsShown() then V.Render() end
 	end)
+end
+
+-- Raid gear as some slot's BiS: a raid-only drop, or Forever's Tier 1 (its
+-- Malleable Essence comes from raid loot). Lower on a list doesn't count:
+-- then the raid lists are pre-raid's.
+local function raidSlots(plan)
+	local out = {}
+	for _, e in ipairs(plan and plan.slots or {}) do
+		if isRaidGear(e.top and e.top[1]) then out[#out + 1] = slotLabel(e.slot and e.slot.key or e.slot):lower() end
+	end
+	return out
 end
 
 local function targetText(plan)
@@ -387,15 +450,24 @@ function V.Render()
 	ui.legend:SetShown(any)
 	if not any then
 		ui.sub:SetText("")
+		ui.note:Hide()
 		if working then ui.empty:SetText(progressText or "Working out the lists…")
 		elseif state.stage == "plan" then
 			ui.empty:SetText(plan and "This plan was made before BiS Path kept each slot's list. Optimize in the Plan tab once to fill it in, or pick a stage above."
 				or "Optimize in the Plan tab, or pick a stage above: Your level, Pre-raid 60 or Raid 60.")
+		elseif failed[lookupKey()] then
+			ui.empty:SetText("Couldn't work out these lists: " .. failed[lookupKey()] .. "\nPick the stage again to retry.")
 		else ui.empty:SetText("No lists for this one.") end
 		ui.empty:Show()
 		return
 	end
 	ui.empty:Hide()
+	-- Raids on, and still none of their gear: say why, so it doesn't look broken.
+	local raidsOn = plan.targetMode == "bis"
+	local rs = raidsOn and raidSlots(plan) or {}
+	ui.note:SetShown(raidsOn and #rs <= 3)
+	ui.note:SetText((#rs == 0 and "No slot's best is raid gear yet" or ("Only " .. table.concat(rs, ", ") .. (#rs == 1 and " has" or " have") .. " raid gear as its best"))
+		.. ". Hyjal Summit and Barrow Deeps loot isn't in Polestar's data yet.")
 	local spec = specName(plan.spec)
 	local stageLabel = state.stage == "plan" and ("from your plan (" .. targetText(plan) .. ")") or targetText(plan)
 	ui.sub:SetText((other and (className(state.class) .. " · ") or "") .. spec .. "  ·  " .. stageLabel
@@ -447,6 +519,33 @@ function V.Render()
 	d:ClearAllPoints()
 	d:SetPoint("TOPLEFT", ui.doll, "TOPLEFT", midX, 0)
 	d:SetSize(math.max(200, midW), math.max(120, wy - 12))
+	-- The backdrop: your race's Dressing Room scene, fit to the middle.
+	local race = UnitRace and select(2, UnitRace("player"))
+	if race and d.backRace ~= race then
+		d.backRace = race
+		for i, t in ipairs(d.backPieces) do t:SetTexture("Interface\\DressUpFrame\\DressUpBackground-" .. race .. i) end
+	end
+	d.backdrop:SetScale(math.max(0.3, math.min(1.4, (math.max(120, wy - 12)) / 383, math.max(200, midW) / 318)))
+	-- Try on (your own class only: it's your character): the model in place of the list.
+	d.try:SetShown(not other)
+	local trying = state.tryOn and not other
+	d.try.label:SetText(trying and "List" or "Try on")
+	d.try:SetWidth(d.try.label:GetStringWidth() + 26)
+	d.try:SetOn(trying)
+	d.model:SetShown(trying)
+	d.backdrop:SetAlpha(trying and 0.9 or 0.14) -- the scene behind the model; a hint behind the list
+	if trying then
+		d.model:SetUnit("player") -- (what you wear stays where a slot has no list)
+		for _, en in ipairs(plan.slots or {}) do
+			local id = en.top and en.top[1]
+			if id then pcall(d.model.TryOn, d.model, "item:" .. id) end
+		end
+		d.title:SetText("Your character in this BiS  " .. K.colored("textMuted", "· " .. (state.stage == "plan" and "your plan" or targetText(plan))))
+		d.sub:SetText("Each slot's BiS on these lists. Drag to turn.")
+		for _, l in ipairs(d.lines) do l:Hide() end
+		d:Show()
+		return
+	end
 	local key = state.slot
 	local e = entryFor(plan, key)
 	local top, scores = e and e.top or {}, e and e.topScore or {}

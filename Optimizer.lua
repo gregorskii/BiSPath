@@ -1250,6 +1250,7 @@ local function phase(name)
 	log.cur, log.curAt = name, now
 end
 local function count(k, n) log.counts[k] = (log.counts[k] or 0) + (n or 1) end
+BP._forgetLog = function() log = nil end -- (tests: a session with no run yet)
 local function logEnd(err)
 	phase(nil)
 	log.totalMs = debugprofilestop() - log.t0
@@ -2344,7 +2345,9 @@ function BP.Optimize(onProgress, onDone, opts)
 		onDone(nil, "Not in combat: try again once you are out of it.")
 		return
 	end
-	if not opts.quiet then logStart() end
+	-- Every run keeps a log while it works; only your plan's is saved
+	-- (/bpath log). A look-up before any Optimize this session had none.
+	logStart()
 	local co = coroutine.create(function()
 		return run(function(f, text) onProgress(f, text) end, opts)
 	end)

@@ -321,10 +321,33 @@ local function goneFor(id, s)
 		if s.faction == 609 and classic and lv >= 70 then return true end -- Cenarion Circle: Ahn'Qiraj's
 	elseif s.type == "pvp" and classic then
 		return true
+	elseif s.type == "craft" and s.spell and F.CraftGone(s.spell) then
+		return true
 	end
 	return false
 end
 F.GoneFor = goneFor
+
+-- A craft no one can learn on Forever: no trainer teaches it, and every
+-- pattern for it comes from content Forever lacks (Bloodvine Vest: the
+-- Zandalar Tribe's, from Zul'Gurub). Unknown either way: not gone.
+local craftCache = {}
+function F.CraftGone(spell)
+	if craftCache[spell] ~= nil then return craftCache[spell] end
+	craftCache[spell] = false -- (a loop back to it: not gone on that account)
+	local C = codex()
+	local okT, trainers = pcall(function() return C and C.RecipeTrainers and C.RecipeTrainers(spell) end)
+	local okI, items = pcall(function() return C and C.RecipeItems and C.RecipeItems(spell) end)
+	local gone = false
+	if not (okT and trainers and #trainers > 0) and okI and items and #items > 0 then
+		gone = true
+		for _, it in ipairs(items) do
+			if not F.ItemGone(it) then gone = false; break end
+		end
+	end
+	craftCache[spell] = gone
+	return gone
+end
 
 -- The item's Codex record, Forever's truth put in (once; kept): sources
 -- Forever lacks out, the T0.5 chain quests in for the "vendors", missing
@@ -338,8 +361,14 @@ function F.Patch(id)
 	local out, removed = {}, 0
 	if not F.GONE_ITEMS[id] then
 		local t05 = F.T05[id]
+		-- A faction Forever lacks: its quartermaster's plain vendor row for the
+		-- item goes too (Rin'wosho sells Zandalar patterns both ways).
+		local goneNpc = {}
 		for _, s in ipairs(rec.sources or {}) do
-			if goneFor(id, s) then removed = removed + 1
+			if s.type == "rep" and s.npc and F.GONE_FACTIONS[s.faction] then goneNpc[s.npc] = true end
+		end
+		for _, s in ipairs(rec.sources or {}) do
+			if goneFor(id, s) or (s.type == "vendor" and goneNpc[s.npc]) then removed = removed + 1
 			elseif not (t05 and s.type == "vendor") then out[#out + 1] = s end
 		end
 		if t05 then
@@ -416,4 +445,4 @@ function BP.ItemSources(id, direct)
 end
 
 -- Codex has been reloaded (a record decoded anew): patch again on next ask.
-function F.Forget() wipe(held); wipe(goneCache) end
+function F.Forget() wipe(held); wipe(goneCache); wipe(craftCache) end

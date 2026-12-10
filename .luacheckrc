@@ -22,7 +22,7 @@ read_globals = {
 	"GetFactionInfoByID", "GetItemCount", "GetItemIcon", "GetItemInfo", "GetItemStats", "GameFontHighlightSmall", "GetMoneyString", "GetNumSkillLines",
 	"GetPVPRankInfo", "GetPVPRankProgress", "GetSkillLineInfo", "GetTime", "InCombatLockdown", "IsAltKeyDown", "IsModifiedClick",
 	"ITEM_QUALITY_COLORS", "LOCALIZED_CLASS_NAMES_MALE", "STANDARD_TEXT_FONT", "time", "tinsert", "UIParent",
-	"UISpecialFrames", "UnitClass", "UnitFactionGroup", "UnitGUID", "UnitIsAFK", "UnitIsPlayer", "UnitLevel", "UnitReaction", "strsplit", "UnitPVPRank", "wipe",
+	"UISpecialFrames", "UnitClass", "UnitRace", "UnitFactionGroup", "UnitGUID", "UnitIsAFK", "UnitIsPlayer", "UnitLevel", "UnitReaction", "strsplit", "UnitPVPRank", "wipe",
 	"C_Container", "GetContainerNumSlots", "GetContainerItemID", "GetContainerItemInfo", "GetInventoryItemID", "GetInventoryItemQuality",
 	"GetInventoryItemLink", "GetLootRollItemLink", "GroupLootContainer", "GroupLootFrame1", "GetNumBuybackItems",
 	"GetBuybackItemLink", "GetBuybackItemInfo", "BuybackItem", "GetMoney", "StaticPopup_Show", "YES", "NO",

@@ -79,7 +79,8 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   dimmed. Pick a slot to list its five in the middle with their share of the best and where they
   come from; right-click one to pin it. Switch the stage (your plan, your level, Pre-raid 60,
   Raid 60), the spec, or the class: any class's lists, worked out quietly without changing your
-  plan, handy for alts.
+  plan, handy for alts. **Try on** shows your character wearing the BiS, on your race's Dressing
+  Room backdrop.
 - **Dungeons and raids.** Every dungeon and raid, boss by boss, with what each drops and what it
   is for you: an upgrade and by how much, gear for your spec, or not for you. A search finds an
   item, a boss or a place across all of them.
