@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.29-alpha] - 2026-12-10
+
 ### Added
 - Set bonuses count in a piece's score. Each set piece carries its share of
   the next bonus it helps reach, counting the pieces you hold in other slots
