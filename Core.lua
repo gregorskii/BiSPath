@@ -306,7 +306,9 @@ end
 
 -- rec: a Polestar.ItemDB record. Returns true when the class can wear it as
 -- its own armor type (the default of Forever Leveling BiS's Armor type).
-function BP.Usable(rec, classFile, level)
+-- anyArmor: any armor the class can wear (a warrior in leather, a paladin in
+-- cloth), as BiS lists count it; else its own type only.
+function BP.Usable(rec, classFile, level, anyArmor)
 	if rec.allow and rec.allow > 0 and not hasBit(rec.allow, CLASS_BIT[classFile] or 0) then return false end
 	if rec.class == 4 then -- armor
 		if rec.inv == 28 then return RELIC[classFile] == rec.subclass end
@@ -315,7 +317,9 @@ function BP.Usable(rec, classFile, level)
 		if rec.inv == 16 then return rec.subclass == 1 end -- every cloak is cloth
 		local a = ARMOR[classFile]
 		if not a then return false end
-		return rec.subclass == ((level >= 40) and a[1] or a[2])
+		local own = (level >= 40) and a[1] or a[2]
+		if anyArmor then return rec.subclass >= 1 and rec.subclass <= own end
+		return rec.subclass == own
 	elseif rec.class == 2 then
 		local w = WEAPONS[classFile]
 		if not (w and w[rec.subclass]) then return false end
@@ -604,6 +608,161 @@ function BP.SpecLines()
 			compare = l.compare, weights = l.weights }
 	end
 	return out
+end
+
+---------------------------------------------------------------------------
+-- Dual talent and gear sets: which spec you're in, which set is whose
+---------------------------------------------------------------------------
+
+-- The active talent set: 1 (Primary) or 2 (Secondary). Forever has Retail's
+-- C_SpecializationInfo.GetActiveSpecGroup (Polestar's Compat reads it too).
+function BP.ActiveTalentSet()
+	local S = C_SpecializationInfo
+	local ok, g = pcall(function() return S and S.GetActiveSpecGroup and S.GetActiveSpecGroup() end)
+	g = ok and BP.Known(g) or nil
+	return type(g) == "number" and g or 1
+end
+
+-- The spec your active talents are: the FLBiS spec line linked to that
+-- talent set (Settings: each line can be linked to Primary or Secondary),
+-- else FLBiS's main spec. -> spec key ("shadow"), linked (true when a line
+-- is linked to the active set).
+function BP.ActiveSpec()
+	local FLB = BP.FLB()
+	if not FLB then return nil, false end
+	local g = BP.ActiveTalentSet()
+	if FLB.GetSpecLines then
+		local ok, lines = pcall(FLB.GetSpecLines)
+		for _, l in ipairs(ok and type(lines) == "table" and lines or {}) do
+			if l.talents == g and l.spec then return tostring(l.spec):lower(), true end
+		end
+	end
+	local ok, spec = pcall(FLB.GetSpec)
+	return ok and spec and tostring(spec):lower() or nil, false
+end
+
+-- Your equipment manager sets: { { id, name, icon, equipped, items = { [invSlot] = itemId } } }.
+function BP.GearSets()
+	local E = C_EquipmentSet
+	local out = {}
+	if not (E and E.GetEquipmentSetIDs and E.GetEquipmentSetInfo) then return out end
+	local ok, ids = pcall(E.GetEquipmentSetIDs)
+	for _, id in ipairs(ok and type(ids) == "table" and ids or {}) do
+		local okI, name, icon, _, equipped = pcall(E.GetEquipmentSetInfo, id)
+		if okI and name then
+			local items = {}
+			local okL, list = pcall(function() return E.GetItemIDs and E.GetItemIDs(id) end)
+			for slot, item in pairs(okL and type(list) == "table" and list or {}) do
+				if type(item) == "number" and item > 0 then items[slot] = item end
+			end
+			out[#out + 1] = { id = id, name = name, icon = icon, equipped = BP.Known(equipped) and true or false, items = items }
+		end
+	end
+	return out
+end
+
+-- Which of your gear sets is each spec's: a set named for the spec ("Shadow",
+-- "Holy DPS"?) first, then by what the sets hold: each spec takes the set
+-- that scores best by its own weights (sets compared under one spec's
+-- weights, so the specs' different scales don't matter), the clearest pick
+-- first. -> { [spec] = set }. Cached until a set, your talents or FLBiS change.
+local setSpecCache
+function BP.ForgetGearSets() setSpecCache = nil end
+function BP.GearSetSpecs()
+	if setSpecCache then return setSpecCache end
+	local out = {}
+	local sets = BP.GearSets()
+	local FLB = BP.FLB()
+	local _, classFile = UnitClass("player")
+	local specs = {}
+	if FLB and FLB.GetSpecLines then
+		local ok, lines = pcall(FLB.GetSpecLines)
+		local seen = {}
+		for _, l in ipairs(ok and type(lines) == "table" and lines or {}) do
+			local sp = l.spec and tostring(l.spec):lower()
+			if sp and not seen[sp] then seen[sp] = true; specs[#specs + 1] = { spec = sp, setup = l.setup } end
+		end
+	end
+	if #sets == 0 or #specs == 0 then setSpecCache = out; return out end
+	local taken = {}
+	-- 1. Named for the spec.
+	for _, sp in ipairs(specs) do
+		for _, gs in ipairs(sets) do
+			if not taken[gs] and gs.name:lower():find(sp.spec, 1, true) then out[sp.spec], taken[gs] = gs, true; break end
+		end
+	end
+	-- 2. By what they hold.
+	local IDB = Polestar and Polestar.ItemDB
+	local level = UnitLevel and UnitLevel("player") or 60
+	local scores = {}
+	for _, sp in ipairs(specs) do
+		if not out[sp.spec] and FLB.GetWeights and IDB and IDB.Get and BP.RoughScore then
+			local okW, w = pcall(FLB.GetWeights, classFile, sp.spec, level, sp.setup)
+			local row = {}
+			for _, gs in ipairs(sets) do
+				local total = 0
+				for _, item in pairs(gs.items) do
+					local okR, rec = pcall(IDB.Get, item)
+					if okR and rec and okW and w then total = total + (BP.RoughScore(rec, w) or 0) end
+				end
+				row[gs] = total
+			end
+			scores[sp.spec] = row
+		end
+	end
+	local pending = {}
+	for spec in pairs(scores) do pending[#pending + 1] = spec end
+	while #pending > 0 do
+		-- The spec whose best free set leads its second best by the most.
+		local bestI, bestSet, bestLead
+		for i, spec in ipairs(pending) do
+			local a, b, aSet = -1, -1, nil
+			for gs, v in pairs(scores[spec]) do
+				if not taken[gs] then
+					if v > a then b, a, aSet = a, v, gs elseif v > b then b = v end
+				end
+			end
+			if aSet and a > 0 then
+				local lead = a - math.max(b, 0)
+				if not bestLead or lead > bestLead then bestI, bestSet, bestLead = i, aSet, lead end
+			end
+		end
+		if not bestI then break end
+		out[pending[bestI]], taken[bestSet] = bestSet, true
+		table.remove(pending, bestI)
+	end
+	setSpecCache = out
+	return out
+end
+
+-- Where you stand: { group (talent set), spec (the active talents'), set (that
+-- spec's gear set, or nil), setOn (it's what you wear), wearing (the set you
+-- wear, if any), wearingSpec (whose that set is) }.
+function BP.SpecState()
+	local spec = BP.ActiveSpec()
+	local bySpec = BP.GearSetSpecs()
+	local st = { group = BP.ActiveTalentSet(), spec = spec, set = spec and bySpec[spec] or nil }
+	for sp, gs in pairs(bySpec) do
+		if gs.equipped then st.wearing, st.wearingSpec = gs, sp end
+	end
+	st.setOn = st.set ~= nil and st.set.equipped or false
+	return st
+end
+
+-- Talents swapped, a set saved or put on: BP.Fire("SPEC") once things settle.
+do
+	local f = CreateFrame("Frame")
+	for _, e in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_TALENT_UPDATE", "TRAIT_CONFIG_UPDATED", "EQUIPMENT_SETS_CHANGED", "EQUIPMENT_SWAP_FINISHED" }) do
+		pcall(f.RegisterEvent, f, e)
+	end
+	local pending = false
+	f:SetScript("OnEvent", function()
+		setSpecCache = nil
+		if pending then return end
+		pending = true
+		local function go() pending = false; BP.Fire("SPEC") end
+		if C_Timer and C_Timer.After then C_Timer.After(0.5, go) else go() end
+	end)
 end
 
 -- A copy of plain data for the saved variables: tables, strings, numbers,

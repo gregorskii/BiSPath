@@ -503,6 +503,10 @@ BP.PremierRank = premierRank
 -- PvP gear: "rank" for an item the Codex lists with a PvP rank source (its
 -- vendor sells it only at that rank, so none of its other sources count),
 -- "honor" for one a PvP vendor sells for honor without a rank, or false.
+-- Battleground reputations: Arathi Basin's (League of Arathor, Defilers),
+-- Alterac Valley's (Stormpike, Frostwolf), Warsong Gulch's (Silverwing,
+-- Warsong Outriders). Their rewards are PvP's, earned in battlegrounds.
+local BG_FACTIONS = { [509] = true, [510] = true, [729] = true, [730] = true, [889] = true, [890] = true }
 local function isPvpItem(itemId)
 	local C = codex()
 	local rec = itemId and C and C.Item(itemId)
@@ -510,6 +514,7 @@ local function isPvpItem(itemId)
 	for _, src in ipairs(rec and rec.sources or {}) do
 		if src.type == "pvp" then return "rank" end
 		if src.type == "vendor" and PVP_VENDORS[src.npc] then honor = "honor" end
+		if not honor and src.type == "rep" and BG_FACTIONS[src.faction] then honor = "bgrep" end
 	end
 	return honor
 end
@@ -582,7 +587,9 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		return { kind = "pvp", seconds = seconds, honor = true, honorNote = note,
 			rank = rank, rankNeed = rankNeed, row = row }
 	end
-	if pvpItem and row.type ~= "pvp" then return nil end
+	-- (a battleground reputation's reward: its quartermaster and standing, judged
+	-- as any reputation's, then filed under PvP in judgeRow)
+	if pvpItem and pvpItem ~= "bgrep" and row.type ~= "pvp" then return nil end
 	if row.type == "pvp" then
 		if row.available == false and BLOCKS[row.why] then return nil end
 		if not rowFitsCharacter(row, p) then return nil end
@@ -994,6 +1001,7 @@ local function judgeRow(row, target, bl, itemId, p)
 	local j = judgeRowRaw(row, target, bl, itemId, p)
 	if not j then return nil end
 	if row.src and row.src.npc and eventNpc(row.src.npc) == "faire" then j.kind = "faire" end
+	if isPvpItem(itemId) == "bgrep" then j.kind = "pvp" end
 	local copper, extra, note = goldCost(row, itemId)
 	j.gold, j.goldNote = copper, note
 	if j.honorNote then j.goldNote = j.honorNote end
@@ -1300,14 +1308,17 @@ local function tick()
 	end
 end
 
--- A spec's default weapon setup (FLBiS's API: its first), for looking up
--- another class.
+-- A spec's weapon setup when looking up another class: what Forever's BiS
+-- lists use (timesaver.gg, conquestcapped.com, method.gg, 2026-12-09):
+-- casters and healers a one-hander and an off-hand item or shield ("held"
+-- takes both), not FLBiS's first setup (a two-hander for every caster).
 local DEFAULT_SETUP = {
 	WARRIOR = { arms = "twohand", fury = "dualwield", protection = "shield" },
 	PALADIN = { holy = "held", protection = "shield", retribution = "twohand" },
 	HUNTER = "twohand", ROGUE = "dualwield",
 	SHAMAN = { elemental = "held", restoration = "held", enhancement = "twohand" },
-	PRIEST = "twohand", MAGE = "twohand", WARLOCK = "twohand", DRUID = "twohand",
+	PRIEST = "held", MAGE = "held", WARLOCK = "held",
+	DRUID = { balance = "held", restoration = "held", feral = "twohand", bear = "twohand" },
 }
 function BP.DefaultSetup(classFile, spec)
 	local d = DEFAULT_SETUP[classFile]
@@ -1453,7 +1464,7 @@ local function run(progress, opts)
 	local exact = (target == (UnitLevel("player") or target)) and not lookup
 
 	-- 1. Candidates (cached per class, spec lines and target level).
-	local keyParts = { classFile, target }
+	local keyParts = { classFile, target, opts.anyArmor and "any" or "own" }
 	for _, l in ipairs(lines) do keyParts[#keyParts + 1] = tostring(l.spec) .. "/" .. tostring(l.setup) .. (l.weightsOnly and "/w" or "") end
 	local key = table.concat(keyParts, "|")
 	local scan = cache.scan
@@ -1473,7 +1484,7 @@ local function run(progress, opts)
 		for i, id in ipairs(ids) do
 			local rec = PS.ItemDB.Get(id)
 			local group = rec and BP.INV_GROUP[rec.inv]
-			if group and need[group] and (rec.req or 0) <= target and BP.Usable(rec, classFile, target) then
+			if group and need[group] and (rec.req or 0) <= target and BP.Usable(rec, classFile, target, opts.anyArmor) then
 				local item = PS.Codex.Item(id)
 				local kinds = {}
 				for _, src in ipairs(item and item.sources or {}) do

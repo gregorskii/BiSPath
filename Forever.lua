@@ -29,7 +29,10 @@ F.GONE_INSTANCES = {
 	["ruins-of-ahnqiraj"] = true, ["ahnqiraj-temple"] = true, ["naxxramas"] = true,
 }
 -- World bosses: in the client, not spawned (Azuregos, Kazzak, Thunderaan, the Emerald Dragons).
-F.GONE_NPCS = { [6109] = true, [12397] = true, [14435] = true, [14887] = true, [14888] = true, [14889] = true, [14890] = true }
+F.GONE_NPCS = { [6109] = true, [12397] = true, [14435] = true, [14887] = true, [14888] = true, [14889] = true, [14890] = true,
+	-- Gahz'ranka: Zul'Gurub's fishing boss, which Polestar's data files under
+	-- Zul'Farrak (Foror's Eyepatch came up as Zul'Farrak loot).
+	[15114] = true }
 -- Darkmoon Card trinkets: Heroism, Blue Dragon, Maelstrom, Twisting Nether.
 F.GONE_ITEMS = { [19287] = true, [19288] = true, [19289] = true, [19290] = true }
 -- Reputations whose rewards came from raids Forever lacks: Brood of
@@ -292,6 +295,13 @@ function F.Gone(src)
 		local C = codex()
 		local ok, n = pcall(function() return C and C.Npc(src.npc) end)
 		if ok and n and n.instance and F.GONE_INSTANCES[n.instance] then return "instance" end
+	end
+	-- A chest in a raid Forever lacks (the Four Horsemen's, the Cache of the
+	-- Firelord): its loot is that raid's.
+	if src.object then
+		local C = codex()
+		local ok, o = pcall(function() return C and C.Object and C.Object(src.object) end)
+		if ok and o and o.instance and F.GONE_INSTANCES[o.instance] then return "instance" end
 	end
 	return nil
 end

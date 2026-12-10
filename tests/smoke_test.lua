@@ -2449,6 +2449,9 @@ do
 		assert(ok, "the BiS tab draws: " .. tostring(err))
 		local r = BP.BisView.ui.rows.head
 		assert(r and r.ranks[1].item == head.top[1] and r.ranks[1].rank == 1, "the head's BiS, first out from it")
+		-- The second ring leaves out the first ring's BiS.
+		local f1, f2 = BP.BisView.ui.rows.finger1, BP.BisView.ui.rows.finger2
+		if f1.ranks[1].item then assert(f2.ranks[1].item ~= f1.ranks[1].item, "ring 2 isn't ring 1's BiS again") end
 		BP.BisView.state.slot = "head"
 		assert(pcall(BP.BisView.Render), "the chosen slot's list in the middle")
 		-- Try on: your character in the BiS, over your race's Dressing Room backdrop.
@@ -2531,4 +2534,70 @@ do
 	P.Codex.RecipeTrainers, P.Codex.RecipeItems = oldT, oldI
 end
 print("crafts ok")
+
+-- A raid chest Forever lacks (Naxxramas's Four Horsemen Chest) takes its loot
+-- with it; a battleground reputation's reward is PvP's.
+do
+	local P = Polestar
+	local oldObj = P.Codex.Object
+	P.Codex.Object = function(id) if id == 181366 then return { name = "Four Horsemen Chest", instance = "naxxramas" } end end
+	assert(BP.Forever.Gone({ type = "object", object = 181366 }) == "instance", "the chest's raid is gone")
+	assert(BP.Forever.Gone({ type = "object", object = 1 }) == nil, "another object stays")
+	P.Codex.Object = oldObj
+	ENV.codexItems[9600] = { name = "Ironbark Staff", sources = { { type = "vendor", npc = 7 }, { type = "rep", faction = 509, npc = 7, standing = 8 } } }
+	assert(BP.IsPvpItem(9600) == "bgrep", "League of Arathor's staff: PvP")
+	ENV.codexItems[9600] = nil
+end
+print("gone chests ok")
+
+-- BiS lists count any armor a class wears; the plan, its own type only.
+do
+	local leather = { inv = 3, class = 4, subclass = 2, req = 58 }
+	assert(not BP.Usable(leather, "WARRIOR", 60) and BP.Usable(leather, "WARRIOR", 60, true), "a warrior's leather: a BiS list's, not the plan's")
+	assert(not BP.Usable({ inv = 3, class = 4, subclass = 4, req = 58 }, "ROGUE", 60, true), "never heavier than yours")
+	assert(BP.DefaultSetup("MAGE", "frost") == "held" and BP.DefaultSetup("DRUID", "feral") == "twohand", "the guides' weapons")
+	assert(BP.Forever.NpcGone(15114), "Gahz'ranka is Zul'Gurub's")
+end
+print("armor ok")
+
+-- Dual talent and gear sets: the active talents' spec, each set's spec.
+do
+	local FLB = BP.FLB()
+	local oldLines, oldW = FLB.GetSpecLines, FLB.GetWeights
+	FLB.GetSpecLines = function() return { { spec = "holy", setup = "twohand", talents = 1 }, { spec = "shadow", setup = "twohand", talents = 2 } } end
+	FLB.GetWeights = function(_, spec) if spec == "shadow" then return { sp = 1, splpwr = 1, hitPct = 10 } end return { splheal = 1, spi = 0.5 } end
+	C_SpecializationInfo = { GetActiveSpecGroup = function() return 2 end }
+	ENV.items[9701] = { inv = 1, req = 58, class = 4, subclass = 1, stats = { heal = 40, spi = 10 } } -- a healer's hood
+	ENV.items[9702] = { inv = 1, req = 58, class = 4, subclass = 1, stats = { sp = 25, hit = 1 } }    -- a caster's hood
+	C_EquipmentSet = {
+		GetEquipmentSetIDs = function() return { 1, 2 } end,
+		GetEquipmentSetInfo = function(id) if id == 1 then return "Raid", 1, 1, true else return "Dungeons", 1, 2, false end end,
+		GetItemIDs = function(id) return { [1] = id == 1 and 9701 or 9702 } end,
+	}
+	BP.ForgetGearSets()
+	assert(BP.ActiveTalentSet() == 2 and BP.ActiveSpec() == "shadow", "Secondary talents: Shadow")
+	local by = BP.GearSetSpecs()
+	assert(by.holy and by.holy.name == "Raid" and by.shadow and by.shadow.name == "Dungeons", "each set to the spec its gear is for")
+	local st = BP.SpecState()
+	assert(st.set and st.set.name == "Dungeons" and not st.setOn and st.wearingSpec == "holy", "Shadow talents in the Holy set")
+	local kind = BP.SpecMismatch(nil)
+	assert(kind == "gear", "says so, with a click to swap")
+	-- A plan made for Holy, talents now Shadow.
+	local k2 = BP.SpecMismatch({ spec = "holy" })
+	assert(k2 == "plan", "a Holy plan in Shadow talents")
+	-- Two sets: swapping talents shows the set for the spec you're in now.
+	local st2 = BP.Settings()
+	local oldMode, oldActive, oldPlans, oldPlan = st2.specMode, st2.activeSet, BP.SetPlans, BP.LastPlan
+	local function copyPlan(spec) local p = {}; for k2, v in pairs(BP.LastPlan) do p[k2] = v end; p.spec = spec; return p end
+	BP.SetPlans = { copyPlan("holy"), copyPlan("shadow") }
+	st2.specMode, st2.activeSet = "sets", 1
+	BP.Fire("SPEC")
+	assert(st2.activeSet == 2 and BP.LastPlan == BP.SetPlans[2], "Shadow talents: the Shadow set's plan")
+	st2.specMode, st2.activeSet, BP.SetPlans, BP.LastPlan = oldMode, oldActive, oldPlans, oldPlan
+	FLB.GetSpecLines, FLB.GetWeights = oldLines, oldW
+	C_SpecializationInfo, C_EquipmentSet = nil, nil
+	ENV.items[9701], ENV.items[9702] = nil, nil
+	BP.ForgetGearSets()
+end
+print("spec sets ok")
 print("harness ok")

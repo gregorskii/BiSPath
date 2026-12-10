@@ -2290,6 +2290,26 @@ function BP.OtherSetIds()
 	return ids
 end
 
+-- Talents swapped (or a gear set changed): with Two sets, the set for the
+-- spec you're in now becomes the plan, the tracker and route following;
+-- the window redraws either way (its line about spec and gear).
+BP.On("SPEC", function()
+	if BP.ForgetGearSets then BP.ForgetGearSets() end
+	local s = BP.Settings()
+	local spec = BP.ActiveSpec and BP.ActiveSpec()
+	if spec and s.specMode == "sets" and BP.SetPlans then
+		for i = 1, 2 do
+			local p = BP.SetPlans[i]
+			if p and p.spec and tostring(p.spec):lower() == spec and (s.activeSet or 1) ~= i then
+				BP.ShowSet(i)
+				BP.Note("Your talents are " .. (BP.SetNames()[i] or spec) .. " now: showing that set's plan.")
+				break
+			end
+		end
+	end
+	if frame and frame:IsShown() and Refresh then Refresh() end
+end)
+
 -- Shows set i: its plan becomes the plan (the tracker and route follow it).
 function BP.ShowSet(i)
 	local s = BP.Settings()
@@ -2497,6 +2517,53 @@ function BP.WrongGearWarning(p)
 	local name = (line and line.spec) or (p.lines and p.lines[1] and p.lines[1].label) or "this spec"
 	return string.format("Gains look high (the middle pick is +%d%%): are you wearing another spec's gear? %s compares with what you wear.",
 		math.floor(mid + 0.5), name), name
+end
+
+-- Your talents and gear against the plan: a plan made for the other spec
+-- (Optimize, or plan both with Two sets), or the other spec's gear set on
+-- (one click puts yours on).
+local function specName(spec) spec = tostring(spec or ""); return (BP.SPEC_NAMES and BP.SPEC_NAMES[spec:lower()]) or (spec:gsub("^%l", string.upper)) end
+function BP.SpecMismatch(p)
+	local st = BP.SpecState and BP.SpecState()
+	if not (st and st.spec) then return nil end
+	local s = BP.Settings()
+	if p and p.spec and s.specMode ~= "sets" and BP.EffectiveSpecMode() == "main"
+		and tostring(p.spec):lower() ~= st.spec then
+		return "plan", string.format("This plan is for %s; your talents are %s now. Optimize for %s, or plan both with Two sets.",
+			specName(p.spec), specName(st.spec), specName(st.spec)), st
+	end
+	if st.set and not st.setOn and st.wearing and st.wearingSpec ~= st.spec then
+		return "gear", string.format("You're wearing your %s set (%s) with %s talents. Click to put on %s.",
+			specName(st.wearingSpec), st.wearing.name, specName(st.spec), st.set.name), st
+	end
+	return nil
+end
+
+local function specLine(list, y)
+	local kind, msg, st = BP.SpecMismatch(plan)
+	if not controls.specWarn then
+		local b = CreateFrame("Button", nil, list)
+		b:SetHeight(26)
+		b.label = text(b, "small", "warning")
+		b.label:SetPoint("LEFT", 10, 0); b.label:SetPoint("RIGHT", -10, 0)
+		b.hl = b:CreateTexture(nil, "HIGHLIGHT"); b.hl:SetAllPoints(); b.hl:SetColorTexture(1, 1, 1, 0.05)
+		b:SetScript("OnClick", function(self)
+			if self.kind == "plan" then BP.RunOptimize()
+			elseif self.kind == "gear" and self.st and self.st.set and C_EquipmentSet and C_EquipmentSet.UseEquipmentSet then
+				if InCombatLockdown and InCombatLockdown() then BP.Print("Not in combat: put your set on once you're out of it."); return end
+				pcall(C_EquipmentSet.UseEquipmentSet, self.st.set.id)
+			end
+		end)
+		controls.specWarn = b
+	end
+	local b = controls.specWarn
+	if not kind then b:Hide(); return y end
+	b.kind, b.st = kind, st
+	b.label:SetText(BP.InlineIcon(kind == "plan" and "reload" or "info", 12, "warning") .. "  " .. msg)
+	b:ClearAllPoints()
+	b:SetPoint("TOPLEFT", 0, -(y + 4)); b:SetPoint("TOPRIGHT", 0, -(y + 4))
+	b:Show()
+	return y + 30
 end
 
 local function wrongGearLine(list, y)
@@ -3059,6 +3126,7 @@ function Refresh()
 	if grid then
 		if setsBar then setsBar:Hide() end
 		if controls.gearWarn then controls.gearWarn:Hide() end
+		if controls.specWarn then controls.specWarn:Hide() end
 		if controls.repHead then controls.repHead:Hide() end
 		for _, l in ipairs(repLines) do l:Hide() end
 		y = fillCompare(list, y)
@@ -3069,6 +3137,7 @@ function Refresh()
 	end
 	for _, r in ipairs(compareRows) do r:Hide() end
 	y = setsLine(list, y)
+	y = specLine(list, y)
 	y = wrongGearLine(list, y)
 	y = repStrip(list, y)
 	controls.listHead:ClearAllPoints()

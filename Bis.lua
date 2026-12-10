@@ -55,9 +55,30 @@ local function entryFor(plan, key)
 	end
 end
 
+-- A slot's list and scores. The second ring or trinket leaves out the first's
+-- BiS: you'd wear that one already, and most are unique.
+local SECOND = { finger2 = "finger1", trinket2 = "trinket1" }
+local function listFor(plan, key)
+	local e = entryFor(plan, key)
+	local top, scores = e and e.top or {}, e and e.topScore or {}
+	local firstOf = SECOND[key] and entryFor(plan, SECOND[key])
+	local skip = firstOf and firstOf.top and firstOf.top[1]
+	if not skip then return top, scores, e end
+	local t, sc = {}, {}
+	for i, id in ipairs(top) do
+		if id ~= skip then t[#t + 1] = id; sc[#sc + 1] = scores[i] end
+	end
+	return t, sc, e
+end
+
+-- What "you wear" means on the lists shown: a spec's gear set when you look
+-- at a spec whose set you don't have on (V.Render sets it), else your gear.
+local wornFrom
 local function worn(key)
 	local sl = slotDef(key)
-	return sl and GetInventoryItemID and GetInventoryItemID("player", sl.inv) or nil
+	if not sl then return nil end
+	if wornFrom and wornFrom[sl.inv] then return wornFrom[sl.inv] end
+	return GetInventoryItemID and GetInventoryItemID("player", sl.inv) or nil
 end
 
 -- Where an item comes from, in a few words: its first sources' kind and place.
@@ -262,7 +283,7 @@ local function current()
 			if p then looked[key] = p else failed[key] = tostring(err or "something went wrong") end
 			if working == key then working = nil end
 			V.Render()
-		end, { quiet = true, classFile = state.class, spec = state.spec, settings = stageSettings(state.stage == "plan" and (BP.TargetMode()) or state.stage) })
+		end, { quiet = true, anyArmor = true, classFile = state.class, spec = state.spec, settings = stageSettings(state.stage == "plan" and (BP.TargetMode()) or state.stage) })
 	end
 	return nil
 end
@@ -326,6 +347,13 @@ local function specPills(p)
 		b:SetWidth(b.label:GetStringWidth() + 22)
 		b:ClearAllPoints(); b:SetPoint("RIGHT", prev, "LEFT", -4, 0)
 		b:SetOn(state.spec ~= nil and tostring(state.spec):lower() == tostring(key):lower())
+		-- Your active talents' spec: a dot after its name.
+		local active = not state.class or state.class == myClass()
+		local act = active and BP.ActiveSpec and BP.ActiveSpec()
+		if act and act == tostring(key):lower() then
+			b.label:SetText(specName(key) .. " " .. K.colored("success", "•"))
+			b:SetWidth(b.label:GetStringWidth() + 22)
+		end
 		b:Show()
 		prev = b
 	end
@@ -386,12 +414,26 @@ function V.Build(p)
 		self.turning = x
 		if self.SetFacing then self:SetFacing(self.facing) end
 	end)
+	-- The whole body in view: the camera back from the game's close default,
+	-- set again once the model has loaded; the wheel zooms.
+	function d.model:Frame()
+		if self.SetPortraitZoom then pcall(self.SetPortraitZoom, self, 0) end
+		if self.SetCamDistanceScale then pcall(self.SetCamDistanceScale, self, state.zoom or 1.35) end
+		if self.SetPosition then pcall(self.SetPosition, self, 0, 0, 0) end
+		if self.SetFacing then pcall(self.SetFacing, self, self.facing or 0) end
+	end
+	d.model:SetScript("OnModelLoaded", function(self) self:Frame() end)
+	d.model:EnableMouseWheel(true)
+	d.model:SetScript("OnMouseWheel", function(self, delta)
+		state.zoom = math.max(0.8, math.min(2.4, (state.zoom or 1.35) - delta * 0.1))
+		self:Frame()
+	end)
 	d.model:Hide()
 	d.try = K.pill(d, "Try on", function() state.tryOn = not state.tryOn; V.Render() end)
 	d.try:SetHeight(22); d.try:SetPoint("TOPRIGHT", -8, -8)
 	d.try.tooltip = function(tt)
 		tt:AddLine("Try on")
-		tt:AddLine("Your character wearing each slot's BiS on these lists. Drag to turn.", 0.7, 0.7, 0.7, true)
+		tt:AddLine("Your character wearing each slot's BiS on these lists. Drag to turn, scroll to zoom.", 0.7, 0.7, 0.7, true)
 	end
 	d.title = K.text(d, "label", "text"); d.title:SetPoint("TOPLEFT", 12, -10)
 	d.sub = K.text(d, "small", "textMuted"); d.sub:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -3)
@@ -405,8 +447,24 @@ function V.Build(p)
 		l.pct = K.text(l, "number", "textDim", "RIGHT"); l.pct:SetPoint("TOPRIGHT", -8, -1)
 		d.lines[i] = l
 	end
+	-- Layers, back to front: the backdrop, the character, then the words and
+	-- the button (a child frame draws over its parent's own text).
+	local base = d:GetFrameLevel() or 1
+	d.backdrop:SetFrameLevel(base + 1)
+	d.model:SetFrameLevel(base + 2)
+	d.front = CreateFrame("Frame", nil, d)
+	d.front:SetAllPoints()
+	d.front:SetFrameLevel(base + 4)
+	d.title:SetParent(d.front); d.sub:SetParent(d.front)
+	for _, l in ipairs(d.lines) do l:SetFrameLevel(base + 4) end
+	d.try:SetFrameLevel(base + 5)
 	ui.detail = d
 	p:SetScript("OnSizeChanged", function() if p:IsShown() then V.Render() end end)
+	-- Talents swapped: your own look-ups follow your new main spec.
+	BP.On("SPEC", function()
+		for k in pairs(looked) do if not k:find("|%u") then looked[k] = nil end end
+		if page and page:IsShown() then V.Render() end
+	end)
 	-- A new plan: your own look-ups may have changed with it (spec lines, content).
 	BP.On("PLAN", function()
 		for k in pairs(looked) do if not k:find("|%u") then looked[k] = nil end end
@@ -470,8 +528,21 @@ function V.Render()
 		.. ". Hyjal Summit and Barrow Deeps loot isn't in Polestar's data yet.")
 	local spec = specName(plan.spec)
 	local stageLabel = state.stage == "plan" and ("from your plan (" .. targetText(plan) .. ")") or targetText(plan)
+	-- The spec's gear set: what "you wear" means here when it isn't on.
+	wornFrom = nil
+	local setNote = ""
+	if not other and plan.spec and BP.GearSetSpecs then
+		local gs = BP.GearSetSpecs()[tostring(plan.spec):lower()]
+		if gs then
+			if gs.equipped then setNote = "  ·  " .. K.colored("success", "wearing your " .. spec .. " set (" .. gs.name .. ")")
+			else
+				wornFrom = gs.items
+				setNote = "  ·  " .. K.colored("textDim", "compared with your " .. spec .. " set (" .. gs.name .. ")")
+			end
+		end
+	end
 	ui.sub:SetText((other and (className(state.class) .. " · ") or "") .. spec .. "  ·  " .. stageLabel
-		.. (other and K.colored("warning", "  ·  looked up: another class, by its weights") or ""))
+		.. (other and K.colored("warning", "  ·  looked up: another class, by its weights") or "") .. setNote)
 	ui.legend:SetText((other and "" or "What you wear, then ") .. K.colored("accent", "BiS") .. ", 2nd … 5th, outward"
 		.. (other and "" or ("    " .. BP.InlineIcon("check", 11, "success") .. " yours    Right-click: pin")))
 	local W = ui.doll:GetWidth() or 900
@@ -480,8 +551,7 @@ function V.Render()
 	local first
 	local function draw(key, r, x, y, anchor)
 		local e = entryFor(plan, key)
-		local top = e and e.top or {}
-		local scores = e and e.topScore or {}
+		local top, scores = listFor(plan, key)
 		local w = not other and worn(key) or nil
 		local otherWorn = not other and PAIR[key] and worn(PAIR[key]) or nil
 		local wornRank
@@ -511,24 +581,30 @@ function V.Render()
 	local midX = FAN_W + 24
 	local midW = W - 2 * (FAN_W + 24)
 	local wy = #RIGHT * ROW_H - #BOTTOM * ROW_H
-	for i, key in ipairs(BOTTOM) do draw(key, ui.rows[key], midX + math.max(0, (midW - FAN_W) / 2), wy + (i - 1) * ROW_H, "TOPLEFT") end
+	-- Trying on: the model takes the middle's full height (a body is tall); the
+	-- weapons it wears, so their rows step aside.
+	local trying = state.tryOn and not other
+	for i, key in ipairs(BOTTOM) do
+		draw(key, ui.rows[key], midX + math.max(0, (midW - FAN_W) / 2), wy + (i - 1) * ROW_H, "TOPLEFT")
+		ui.rows[key]:SetShown(not trying)
+	end
 	-- The middle: the chosen slot, else the first not at its best.
 	if not (state.slot and ui.rows[state.slot]) then state.slot = first or "head" end
 	for k, r in pairs(ui.rows) do r.wash:SetShown(k == state.slot) end
 	local d = ui.detail
 	d:ClearAllPoints()
 	d:SetPoint("TOPLEFT", ui.doll, "TOPLEFT", midX, 0)
-	d:SetSize(math.max(200, midW), math.max(120, wy - 12))
+	local fullH = (ui.doll:GetHeight() or (#RIGHT * ROW_H)) - 4
+	d:SetSize(math.max(200, midW), trying and math.max(240, fullH) or math.max(120, wy - 12))
 	-- The backdrop: your race's Dressing Room scene, fit to the middle.
 	local race = UnitRace and select(2, UnitRace("player"))
 	if race and d.backRace ~= race then
 		d.backRace = race
 		for i, t in ipairs(d.backPieces) do t:SetTexture("Interface\\DressUpFrame\\DressUpBackground-" .. race .. i) end
 	end
-	d.backdrop:SetScale(math.max(0.3, math.min(1.4, (math.max(120, wy - 12)) / 383, math.max(200, midW) / 318)))
+	d.backdrop:SetScale(math.max(0.3, math.min(1.4, (d:GetHeight() or 240) / 383, math.max(200, midW) / 318)))
 	-- Try on (your own class only: it's your character): the model in place of the list.
 	d.try:SetShown(not other)
-	local trying = state.tryOn and not other
 	d.try.label:SetText(trying and "List" or "Try on")
 	d.try:SetWidth(d.try.label:GetStringWidth() + 26)
 	d.try:SetOn(trying)
@@ -536,19 +612,20 @@ function V.Render()
 	d.backdrop:SetAlpha(trying and 0.9 or 0.14) -- the scene behind the model; a hint behind the list
 	if trying then
 		d.model:SetUnit("player") -- (what you wear stays where a slot has no list)
+		d.model:Frame()
 		for _, en in ipairs(plan.slots or {}) do
 			local id = en.top and en.top[1]
 			if id then pcall(d.model.TryOn, d.model, "item:" .. id) end
 		end
 		d.title:SetText("Your character in this BiS  " .. K.colored("textMuted", "· " .. (state.stage == "plan" and "your plan" or targetText(plan))))
-		d.sub:SetText("Each slot's BiS on these lists. Drag to turn.")
+		d.sub:SetText("Each slot's BiS on these lists. Drag to turn, scroll to zoom.")
 		for _, l in ipairs(d.lines) do l:Hide() end
 		d:Show()
 		return
 	end
 	local key = state.slot
 	local e = entryFor(plan, key)
-	local top, scores = e and e.top or {}, e and e.topScore or {}
+	local top, scores = listFor(plan, key)
 	local w = not other and worn(key) or nil
 	d.title:SetText((slotLabel(key)) .. "  " .. K.colored("textMuted", other and ("best for " .. className(state.class) .. ", " .. spec) or "best by your spec's score"))
 	local wornRank

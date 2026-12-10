@@ -81,6 +81,10 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   Raid 60), the spec, or the class: any class's lists, worked out quietly without changing your
   plan, handy for alts. **Try on** shows your character wearing the BiS, on your race's Dressing
   Room backdrop.
+- **Dual talent and gear sets.** BiS Path follows the talent set you're in: with Two sets, a swap
+  shows that spec's plan, tracker and route. It works out which of your equipment manager sets is
+  each spec's (by name, else by what the set holds), says when you wear the other spec's set (a
+  click puts yours on), and the BiS tab compares each spec's lists with that spec's set.
 - **Dungeons and raids.** Every dungeon and raid, boss by boss, with what each drops and what it
   is for you: an upgrade and by how much, gear for your spec, or not for you. A search finds an
   item, a boss or a place across all of them.
@@ -274,6 +278,12 @@ it to pin, skip or pick another. **Build Polestar route** opens the plan in Pole
 - Forever Leveling BiS scores exactly only at your own level; for another target level BiS Path
   uses its weights for that level, an estimate.
 - Forever Leveling BiS cannot yet be opened on a given item from another add-on.
+- Raid loot: Hyjal Summit and Barrow Deeps opened on 9 December 2026 and their loot isn't in
+  Polestar's data yet, so Raid 60 lists are mostly pre-raid gear plus Onyxia and Forever's crafted
+  Tier 1. They fill in as Polestar's data catches up.
+- Another class's BiS lists are scored by Forever Leveling BiS's weights alone, item by item: hit
+  counts in full on every piece (a pre-raid set seldom reaches the hit cap), and the lists can
+  differ from guides that use their own weights.
 - Reputation is costed at 750 an hour, and travel between a chain's places is a straight-line
   estimate held to what flights make of it: both are estimates, kept on the long side.
 - Quests new in WoW: Forever may have requirements no data records yet; BiS Path says *rough
