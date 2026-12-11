@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.33-alpha] - 2026-12-11
+
 ### Changed
 - BiS Path now leaves browsing every item to Forever Leveling BiS and keeps
   to your plan:
