@@ -1,10 +1,13 @@
--- BiS Path's BiS tab: your slots laid out as the character panel lays them
+-- BiS Path's Gear tab: your slots laid out as the character panel lays them
 -- out, no model: the left column's slots down the left, the right column's
 -- down the right, the weapons under the middle. Next to each slot, toward
--- the middle, what you wear; fanning out from it, the slot's best items 1st
--- to 5th by your spec's score (the plan's BiS list: any source, raids and
--- PvP only when the plan has them on). Picking a slot fills the middle with
--- its list in words: each item, its share of the best, where it comes from.
+-- the middle, what you wear; then your plan's pick for it, and the slot's
+-- best when that's another item. A slot you've done (you wear its best, or
+-- the plan's pick) is framed in gold. The middle: your character wearing
+-- the plan's picks, and under it the chosen slot's pick and best in words
+-- (where each comes from, its share of the best); the weapons along the
+-- bottom. Every item for a slot, by source, is Forever Leveling BiS's page:
+-- "Open FLBiS" opens it.
 local _, ns = ...
 local BP = ns.BP
 
@@ -13,16 +16,14 @@ BP.BisView = V
 
 local K
 local page, ui
--- stage: "plan" (your plan's lists) or a target looked up on its own
--- ("now", "prebis", "bis"); class: nil for yours, else a class file looked
--- up; spec: nil for your plan's, else a spec key.
-local state = { slot = nil, stage = "plan", class = nil, spec = nil, tryOn = false }
+local state = { slot = nil }
 V.state = state -- for tests
 
 local ICON, GAP, INSET = 34, 6, 16
 local ROW_H = 50 -- set to fit the page in V.Render (50 to 64)
-local RANKS = 5
-local FAN_W = (RANKS + 1) * (ICON + GAP) -- a side's worn item and its five
+local FAN_W = 3 * (ICON + GAP) -- a side's worn item, its pick and its best
+local TEXT_H = 46 + 2 * 34 -- the middle's words, under your character
+local MID_MAX = 520 -- the middle's widest: on a wide window the columns move in to it
 local LEFT = { "head", "neck", "shoulder", "back", "chest", "wrist" }
 local RIGHT = { "hands", "waist", "legs", "feet", "finger1", "finger2", "trinket1", "trinket2" }
 local BOTTOM = { "mainhand", "offhand", "ranged" }
@@ -56,7 +57,7 @@ end
 local RELIC = { PALADIN = true, DRUID = true, SHAMAN = true }
 local function slotLabel(key)
 	if key == "ranged" then
-		local classFile = state.class or select(2, UnitClass("player"))
+		local classFile = select(2, UnitClass("player"))
 		if RELIC[classFile] then return "Relic" end
 	end
 	return (slotDef(key) or {}).label or key
@@ -91,8 +92,8 @@ local function listFor(plan, key)
 	return t, sc, e
 end
 
--- What "you wear" means on the lists shown: a spec's gear set when you look
--- at a spec whose set you don't have on (V.Render sets it), else your gear.
+-- What "you wear" means here: your plan's spec's gear set when it isn't on
+-- (V.Render sets it), else your gear.
 local wornFrom
 local function worn(key)
 	local sl = slotDef(key)
@@ -101,12 +102,44 @@ local function worn(key)
 	return GetInventoryItemID and GetInventoryItemID("player", sl.inv) or nil
 end
 
+-- A slot as the tab shows it: what you wear, the plan's pick, the slot's
+-- best, and whether it's done (you wear the best or the pick).
+local function slotView(plan, key)
+	local e = entryFor(plan, key)
+	local top, scores = listFor(plan, key)
+	local shownRank, tied = tieRanks(scores, #top)
+	local w = worn(key)
+	local v = { e = e, top = top, scores = scores, shownRank = shownRank, tied = tied, worn = w,
+		pick = e and e.pick and e.pick.id or nil, best = top[1] }
+	for i, id in ipairs(top) do
+		if id == w then v.wornRank = i end
+		if id == v.pick then v.pickRank = i end
+	end
+	-- `have`: the plan found nothing better than what you wear, set bonuses
+	-- counted (the Virtuous Mitts with their set, over a better-scoring
+	-- Hands of the Exalted Herald alone).
+	v.beats = w ~= nil and e ~= nil and e.have and v.pick ~= w or false
+	v.done = w ~= nil and ((v.wornRank and shownRank[v.wornRank] == 1) or v.pick == w or v.beats) or false
+	return v
+end
+V._slotView = slotView -- for tests
+
 -- Where an item comes from, in a few words: its first sources' kind and place.
 local KIND_WORD = { drop = "Drop", quest = "Quest", vendor = "Vendor", craft = "Crafted", rep = "Reputation", pvp = "PvP", object = "Found", gift = "Gift" }
+-- Quests first, containers last: the Virtuous Crown is Saving the Best for
+-- Last's reward, not the bag that also holds it.
+local ORDER = { quest = 0, container = 2 }
 local function whereText(id, n)
-	local rows = BP.ItemSources and BP.ItemSources(id, true) or {}
+	local rows = {}
+	for i, row in ipairs(BP.ItemSources and BP.ItemSources(id, true) or {}) do rows[#rows + 1] = { row = row, i = i } end
+	table.sort(rows, function(a, b)
+		local oa, ob = ORDER[a.row.type] or 1, ORDER[b.row.type] or 1
+		if oa ~= ob then return oa < ob end
+		return a.i < b.i
+	end)
 	local out = {}
-	for _, row in ipairs(rows) do
+	for _, it in ipairs(rows) do
+		local row = it.row
 		if #out >= (n or 2) then break end
 		local bits = { KIND_WORD[row.type] or row.type or "?" }
 		if row.label then bits[#bits + 1] = row.label end
@@ -117,8 +150,18 @@ local function whereText(id, n)
 	return out
 end
 
+-- Forever Leveling BiS's window: every item for every slot, by source. Its
+-- only way in is its slash command, which opens or closes it.
+local function openFLBiS()
+	local f = SlashCmdList and SlashCmdList.FOREVERLEVELINGBIS
+	if f and pcall(f, "") then return true end
+	BP.Print("Forever Leveling BiS isn't loaded.")
+	return false
+end
+V.OpenFLBiS = openFLBiS
+
 -- An item button: its icon in a quality frame, a rank badge in the corner,
--- a tick when it's yours.
+-- a tick when it's yours. role: "pick", "best", or nil for what you wear.
 local function makeIcon(parent)
 	local b = CreateFrame("Button", nil, parent)
 	b:SetSize(ICON, ICON)
@@ -144,7 +187,7 @@ local function makeIcon(parent)
 			if self.slotKey then
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				GameTooltip:AddLine(slotLabel(self.slotKey))
-				GameTooltip:AddLine(self.rank and "Nothing more on the list." or "Nothing worn.", 0.7, 0.7, 0.7)
+				GameTooltip:AddLine("Nothing worn.", 0.7, 0.7, 0.7)
 				GameTooltip:Show()
 			end
 			return
@@ -153,18 +196,23 @@ local function makeIcon(parent)
 		GameTooltip:SetItemByID(self.item)
 		GameTooltip:AddLine(" ")
 		local label = slotLabel(self.slotKey)
-		if self.rank then
-			GameTooltip:AddLine("BiS Path: " .. (self.tied and "joint " or "") .. RANK_LABEL[self.shown or self.rank] .. " for " .. label
-				.. (self.pct and self.rank > 1 and string.format("  ·  %d%% of the best", math.floor(self.pct * 100 + 0.5)) or ""), BP.Color("accent"))
+		local rank = self.shown and ((self.tied and "joint " or "") .. RANK_LABEL[self.shown]) or nil
+		if self.role == "pick" then
+			GameTooltip:AddLine("BiS Path: your plan's pick for " .. label
+				.. (rank and ("  ·  " .. rank) or "")
+				.. (self.pct and self.shown ~= 1 and string.format("  ·  %d%% of the best", math.floor(self.pct * 100 + 0.5)) or ""), BP.Color("accent"))
+		elseif self.role == "best" then
+			GameTooltip:AddLine("BiS Path: the best for " .. label .. " by your spec's score", BP.Color("accent"))
 		else
-			GameTooltip:AddLine("BiS Path: you wear this" .. (self.wornRank and ("  ·  your " .. RANK_LABEL[self.wornRank]) or "  ·  not on the list"), BP.Color("accent"))
+			GameTooltip:AddLine("BiS Path: you wear this" .. (self.done and "  ·  done" or (rank and ("  ·  your " .. rank)) or "  ·  not on the list"), BP.Color("accent"))
 		end
 		if self.other then GameTooltip:AddLine("You wear it in your other " .. (self.slotKey:find("finger") and "ring" or "trinket") .. " slot", BP.Color("success"))
-		elseif self.yours and self.rank then GameTooltip:AddLine("You have it", BP.Color("success")) end
-		if self.pick then GameTooltip:AddLine("Your plan's pick for this slot", BP.Color("accent")) end
+		elseif self.yours and self.role then GameTooltip:AddLine("You have it", BP.Color("success")) end
 		if self.raid then GameTooltip:AddLine("Raid gear", BP.Color("danger")) end
+		local note = self.role and BP.UnscoredNote and BP.UnscoredNote(self.item)
+		if note then local wr, wg, wb = BP.Color("warning"); GameTooltip:AddLine(note, wr, wg, wb, true) end
 		for _, w in ipairs(whereText(self.item, 2)) do GameTooltip:AddLine(w, 0.8, 0.8, 0.8, true) end
-		if self.rank then GameTooltip:AddLine(self.lookup and "Click: show the slot." or "Click: show the slot.  Right-click: pin it to the slot.", 0.5, 0.5, 0.5, true) end
+		GameTooltip:AddLine(self.role and "Click: show the slot.  Right-click: pin it to the slot." or "Click: show the slot.", 0.5, 0.5, 0.5, true)
 		GameTooltip:Show()
 	end)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -173,7 +221,7 @@ local function makeIcon(parent)
 			BP.LinkInChat(self.item)
 			return
 		end
-		if button == "RightButton" and self.rank and self.item and self.slotKey and not self.lookup then
+		if button == "RightButton" and self.role and self.item and self.slotKey then
 			BP.Settings().pins[self.slotKey] = self.item
 			BP.Print("Pinned " .. K.itemName(self.item) .. " to " .. (slotLabel(self.slotKey)) .. ". Optimizing your plan around it.")
 			if BP.RunOptimize then BP.RunOptimize() end
@@ -206,9 +254,9 @@ local function doneFrame(b, on)
 	for _, t in ipairs(b.doneEdge) do t:SetShown(on) end
 end
 
-local function fill(b, id, rank, opts)
-	b.item, b.rank = id, rank
-	b.pct, b.yours, b.pick, b.wornRank, b.other, b.lookup = opts.pct, opts.yours, opts.pick, opts.wornRank, opts.other, opts.lookup
+local function fill(b, id, role, opts)
+	b.item, b.role = id, role
+	b.pct, b.yours, b.other, b.done = opts.pct, opts.yours, opts.other, opts.done
 	b.shown, b.tied = opts.shown, opts.tied
 	b.empty:SetShown(not id)
 	if id then
@@ -220,179 +268,51 @@ local function fill(b, id, rank, opts)
 		BP.Border(b, 1, 1, 1, 0.08)
 	end
 	b.icon:SetDesaturated(opts.dim and not opts.yours or false)
-	b:SetAlpha(opts.alpha or 1)
-	local shown = opts.shown or rank
-	local badge = rank and (tostring(shown) .. (opts.tied and "=" or "")) or (opts.wornRank and tostring(opts.wornRank)) or nil
+	local badge = (id and opts.shown) and (tostring(opts.shown) .. (opts.tied and "=" or "")) or nil
 	b.badge:SetText(badge or "")
-	b.badge:SetShown(badge ~= nil and id ~= nil)
-	b.badge:SetTextColor(BP.Color((shown == 1 or (not rank and opts.wornRank == 1)) and "accent" or "text"))
-	b.tick:SetShown(rank ~= nil and opts.yours or false)
-	b.raid = rank ~= nil and isRaidGear(id) or nil
+	b.badge:SetShown(badge ~= nil)
+	b.badge:SetTextColor(BP.Color(opts.shown == 1 and "accent" or "text"))
+	b.tick:SetShown(role ~= nil and opts.yours or false)
+	b.raid = role ~= nil and isRaidGear(id) or nil
 	b.raidMark:SetShown(b.raid or false)
-	b:Show()
+	b:SetShown(id ~= nil or role == nil)
 end
 
--- One slot's row: its name, what you wear, then its 1st to 5th, the fan
--- running away from the middle (dir -1 on the left, 1 on the right).
+-- One slot's row: its name, what you wear, then its pick and its best, the
+-- fan running away from the middle (dir -1 on the left, 1 on the right).
 local function makeRow(parent)
 	local r = CreateFrame("Frame", nil, parent)
 	r:SetSize(FAN_W + 4, ROW_H)
 	r.wash = K.tex(r, "BACKGROUND", "accent"); r.wash:SetAllPoints(); r.wash:SetAlpha(0.08)
 	r.label = K.text(r, "small", "textMuted")
 	r.worn = makeIcon(r)
-	r.ranks = {}
-	for i = 1, RANKS do r.ranks[i] = makeIcon(r) end
-	r.rule = K.tex(r, "ARTWORK", "text"); r.rule:SetHeight(1); r.rule:SetAlpha(0.1)
+	r.fan = { makeIcon(r), makeIcon(r) }
 	return r
 end
 
 local function layoutRow(r, dir)
 	r.worn:ClearAllPoints()
 	r.label:ClearAllPoints()
-	r.rule:ClearAllPoints()
 	if dir < 0 then
 		r.worn:SetPoint("TOPRIGHT", r, "TOPRIGHT", 0, -2)
-		for i, b in ipairs(r.ranks) do
-			b:ClearAllPoints(); b:SetPoint("RIGHT", i == 1 and r.worn or r.ranks[i - 1], "LEFT", -(i == 1 and GAP + 6 or GAP), 0)
+		for i, b in ipairs(r.fan) do
+			b:ClearAllPoints(); b:SetPoint("RIGHT", i == 1 and r.worn or r.fan[i - 1], "LEFT", -(i == 1 and GAP + 6 or GAP), 0)
 		end
 		r.label:SetPoint("TOPRIGHT", r.worn, "BOTTOMRIGHT", 0, -1)
 		r.label:SetJustifyH("RIGHT")
-		r.rule:SetPoint("RIGHT", r.worn, "LEFT", -1, 0); r.rule:SetPoint("LEFT", r.ranks[RANKS], "LEFT", 0, 0)
 	else
 		r.worn:SetPoint("TOPLEFT", r, "TOPLEFT", 0, -2)
-		for i, b in ipairs(r.ranks) do
-			b:ClearAllPoints(); b:SetPoint("LEFT", i == 1 and r.worn or r.ranks[i - 1], "RIGHT", i == 1 and GAP + 6 or GAP, 0)
+		for i, b in ipairs(r.fan) do
+			b:ClearAllPoints(); b:SetPoint("LEFT", i == 1 and r.worn or r.fan[i - 1], "RIGHT", i == 1 and GAP + 6 or GAP, 0)
 		end
 		r.label:SetPoint("TOPLEFT", r.worn, "BOTTOMLEFT", 0, -1)
 		r.label:SetJustifyH("LEFT")
-		r.rule:SetPoint("LEFT", r.worn, "RIGHT", 1, 0); r.rule:SetPoint("RIGHT", r.ranks[RANKS], "RIGHT", 0, 0)
 	end
 end
 
----------------------------------------------------------------------------
--- Stages, classes and specs: look-ups (BP.Optimize, quietly)
----------------------------------------------------------------------------
-
-local STAGES = {
-	{ key = "plan", label = "Your plan" },
-	{ key = "now", label = "Your level" },
-	{ key = "prebis", label = "Pre-raid 60" },
-	{ key = "bis", label = "Raid 60" },
-}
-local looked = {} -- stage|class|spec -> plan (this session)
-local failed = {} -- stage|class|spec -> why its run failed (not run again until asked)
-local working, progressText = nil, nil
-
-local function myClass() return select(2, UnitClass("player")) end
-local function className(cls)
-	return LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[cls] or cls
-end
 local function specName(spec)
 	spec = tostring(spec or "")
 	return (BP.SPEC_NAMES and BP.SPEC_NAMES[spec:lower()]) or (spec:gsub("^%l", string.upper))
-end
-local function lookupKey() return state.stage .. "|" .. tostring(state.class or "") .. "|" .. tostring(state.spec or "") end
-local function lookingAtOther() return state.class ~= nil and state.class ~= myClass() end
-
--- A stage's settings over yours, for its run only: its target, raids on for
--- Raid 60, every source however long, no pins, stars, gold cap or session.
-local function stageSettings(stage)
-	local real = BP.Settings()
-	local content = {}
-	for k, v in pairs(real.content or {}) do content[k] = v end
-	content.raids = (stage == "bis")
-	return { targetMode = stage, target = false, content = content, effort = "high", slotEffort = {}, pins = {},
-		useWishLists = false, session = false, goldBudget = false, minUpgrade = false }
-end
-
--- The plan the tab shows now: yours, a look-up's, or nil while one works.
-local function current()
-	if state.stage == "plan" and not lookingAtOther() and not state.spec then return BP.LastPlan end
-	local key = lookupKey()
-	if looked[key] then return looked[key] end
-	if failed[key] then return nil end
-	if working ~= key then
-		working, progressText = key, "Working out the lists…"
-		BP.Optimize(function(f, msg)
-			if working == key then progressText = string.format("Working out the lists… %d%%", math.floor((f or 0) * 100)); if V.ui then V.ui.empty:SetText(progressText) end end
-		end, function(p, err)
-			if p then looked[key] = p else failed[key] = tostring(err or "something went wrong") end
-			if working == key then working = nil end
-			V.Render()
-		end, { quiet = true, anyArmor = true, classFile = state.class, spec = state.spec, settings = stageSettings(state.stage == "plan" and (BP.TargetMode()) or state.stage) })
-	end
-	return nil
-end
-V.Forget = function() looked = {}; failed = {} end
-
-local function controls(p)
-	ui.stages = {}
-	local prev
-	for i = #STAGES, 1, -1 do
-		local st = STAGES[i]
-		local b = K.pill(p, st.label, function() state.stage = st.key; failed[lookupKey()] = nil; V.Render() end)
-		b:SetHeight(22); b:SetWidth(b.label:GetStringWidth() + 22)
-		if prev then b:SetPoint("RIGHT", prev, "LEFT", -4, 0) else b:SetPoint("TOPRIGHT", -INSET, -INSET) end
-		b.key = st.key
-		ui.stages[st.key] = b
-		prev = b
-	end
-	-- The class: yours, your characters', any.
-	ui.class = K.pill(p, "Class", function(self)
-		local items = { { text = className(myClass()) .. "  (you)", func = function() state.class, state.spec = nil, nil; V.Render() end } }
-		local seen = { [myClass()] = true }
-		for _, ch in ipairs(BP.Alts and BP.Alts.Characters and BP.Alts.Characters() or {}) do
-			if not seen[ch.class] then
-				seen[ch.class] = true
-				local cls = ch.class
-				items[#items + 1] = { text = className(cls) .. "  (" .. ch.name .. ")", func = function() state.class, state.spec = cls, nil; if state.stage == "plan" then state.stage = "prebis" end; V.Render() end }
-			end
-		end
-		for _, cls in ipairs(BP.CLASSES) do
-			if not seen[cls] then
-				items[#items + 1] = { text = className(cls), func = function() state.class, state.spec = cls, nil; if state.stage == "plan" then state.stage = "prebis" end; V.Render() end }
-			end
-		end
-		if BP.ShowMenu then BP.ShowMenu(self, items) end
-	end)
-	ui.class:SetHeight(22)
-	ui.class:SetPoint("TOPRIGHT", -INSET, -INSET - 28)
-	ui.specs = {}
-end
-
--- The spec pills for the class shown, left of the class pill.
-local function specPills(p)
-	local cls = state.class or myClass()
-	local FLB = BP.FLB and BP.FLB()
-	local ok, specs = false, nil
-	if FLB and FLB.GetSpecs then ok, specs = pcall(FLB.GetSpecs, cls) end
-	specs = ok and type(specs) == "table" and specs or {}
-	for _, b in ipairs(ui.specs) do b:Hide() end
-	local prev = ui.class
-	for i = #specs, 1, -1 do
-		local sp = specs[i]
-		local key = type(sp) == "table" and (sp.key or sp.spec) or sp
-		local b = ui.specs[i]
-		if not b then
-			b = K.pill(p, "", function(self) state.spec = self.spec; if state.stage == "plan" then state.stage = "prebis" end; V.Render() end)
-			b:SetHeight(22)
-			ui.specs[i] = b
-		end
-		b.spec = key
-		b.label:SetText(specName(key))
-		b:SetWidth(b.label:GetStringWidth() + 22)
-		b:ClearAllPoints(); b:SetPoint("RIGHT", prev, "LEFT", -4, 0)
-		b:SetOn(state.spec ~= nil and tostring(state.spec):lower() == tostring(key):lower())
-		-- Your active talents' spec: a dot after its name.
-		local active = not state.class or state.class == myClass()
-		local act = active and BP.ActiveSpec and BP.ActiveSpec()
-		if act and act == tostring(key):lower() then
-			b.label:SetText(specName(key) .. " " .. K.colored("success", "•"))
-			b:SetWidth(b.label:GetStringWidth() + 22)
-		end
-		b:Show()
-		prev = b
-	end
 end
 
 function V.Build(p)
@@ -402,15 +322,21 @@ function V.Build(p)
 	V.ui = ui
 	ui.title = K.text(p, "display", "text")
 	ui.title:SetPoint("TOPLEFT", INSET, -INSET)
-	ui.title:SetText("Best in slot")
+	ui.title:SetText("Gear")
 	ui.sub = K.text(p, "small", "textDim")
 	ui.sub:SetPoint("TOPLEFT", ui.title, "BOTTOMLEFT", 0, -4)
 	ui.note = K.text(p, "small", "warning")
 	ui.note:SetPoint("TOPLEFT", ui.sub, "BOTTOMLEFT", 0, -4)
-	ui.note:SetPoint("RIGHT", p, "RIGHT", -360, 0) -- (clear of the spec and class buttons)
+	ui.note:SetPoint("RIGHT", p, "RIGHT", -180, 0) -- (clear of the FLBiS button)
 	ui.legend = K.text(p, "small", "textMuted")
 	ui.legend:SetPoint("BOTTOMLEFT", INSET, 6)
-	controls(p)
+	ui.flbis = K.pill(p, "Open FLBiS", openFLBiS)
+	ui.flbis:SetHeight(22); ui.flbis:SetWidth(ui.flbis.label:GetStringWidth() + 26)
+	ui.flbis:SetPoint("TOPRIGHT", -INSET, -INSET)
+	ui.flbis.tooltip = function(tt)
+		tt:AddLine("Forever Leveling BiS")
+		tt:AddLine("Every item for each slot, by source, with its gain. This tab keeps to your plan.", 0.7, 0.7, 0.7, true)
+	end
 	ui.empty = K.text(p, "body", "textMuted", "CENTER")
 	ui.empty:SetPoint("CENTER")
 	ui.empty:SetWordWrap(true); ui.empty:SetWidth(420)
@@ -419,15 +345,15 @@ function V.Build(p)
 	for _, key in ipairs(LEFT) do local r = makeRow(ui.doll); layoutRow(r, -1); ui.rows[key] = r end
 	for _, key in ipairs(RIGHT) do local r = makeRow(ui.doll); layoutRow(r, 1); ui.rows[key] = r end
 	for _, key in ipairs(BOTTOM) do local r = makeRow(ui.doll); layoutRow(r, 1); ui.rows[key] = r end
-	-- The middle: the chosen slot's list in words.
+	-- The middle: your character, then the chosen slot's pick and best in words.
 	local d = CreateFrame("Frame", nil, ui.doll)
 	d.bg = K.tex(d, "BACKGROUND", "panelAlt"); d.bg:SetAllPoints(); d.bg:SetAlpha(0.6)
 	-- Your race's backdrop from the game's Dressing Room (its four pieces,
-	-- 318 by 383 as the Dressing Room lays them), faded behind the list.
+	-- 318 by 383 as the Dressing Room lays them), behind your character.
 	d.backdrop = CreateFrame("Frame", nil, d)
 	d.backdrop:SetSize(318, 383)
-	d.backdrop:SetPoint("CENTER")
-	d.backdrop:SetAlpha(0.35)
+	d.backdrop:SetPoint("CENTER", d, "CENTER", 0, TEXT_H / 2)
+	d.backdrop:SetAlpha(0.9)
 	local PIECES = { { 256, 255, 0, 1, "TOPLEFT", 0, 0 }, { 62, 255, 0, 62 / 64, "TOPLEFT", 256, 0 },
 		{ 256, 128, 0, 1, "TOPLEFT", 0, -255 }, { 62, 128, 0, 62 / 64, "TOPLEFT", 256, -255 } }
 	d.backPieces = {}
@@ -437,9 +363,32 @@ function V.Build(p)
 		t:SetTexCoord(pc[3], pc[4], 0, 1)
 		d.backPieces[i] = t
 	end
-	-- Try on: your character in the stage's BiS, in the game's model frame.
+	-- The words: under your character, the chosen slot's pick and best.
+	d.text = CreateFrame("Frame", nil, d)
+	d.text:SetPoint("BOTTOMLEFT"); d.text:SetPoint("BOTTOMRIGHT")
+	d.text:SetHeight(TEXT_H)
+	d.textBg = K.tex(d.text, "BACKGROUND", "panelAlt"); d.textBg:SetAllPoints(); d.textBg:SetAlpha(0.8)
+	-- Your character in the plan's picks, in the game's model frame.
 	d.model = CreateFrame("DressUpModel", nil, d)
-	d.model:SetPoint("TOPLEFT", 4, -40); d.model:SetPoint("BOTTOMRIGHT", -4, 4)
+	d.model:SetPoint("TOPLEFT", 4, -4); d.model:SetPoint("BOTTOMRIGHT", d.text, "TOPRIGHT", -4, 4)
+	-- The backdrop fills the character's part, cut at its edges.
+	d.scene = CreateFrame("Frame", nil, d)
+	d.scene:SetAllPoints(d.model)
+	if d.scene.SetClipsChildren then d.scene:SetClipsChildren(true) end
+	d.backdrop:SetParent(d.scene)
+	d.backdrop:ClearAllPoints(); d.backdrop:SetPoint("CENTER")
+	-- Its four pieces stretched to fill the area exactly, from its laid-out
+	-- size (a scale left a band under it).
+	d.scene:SetScript("OnSizeChanged", function(self, w, h)
+		w, h = w or self:GetWidth() or 0, h or self:GetHeight() or 0
+		if not (w > 0 and h > 0) then return end
+		local lw, rw, th, bh = w * 256 / 318, w * 62 / 318, h * 255 / 383, h * 128 / 383
+		local P = d.backPieces
+		P[1]:SetSize(lw, th); P[1]:ClearAllPoints(); P[1]:SetPoint("TOPLEFT", self, "TOPLEFT", 0, 0)
+		P[2]:SetSize(rw, th); P[2]:ClearAllPoints(); P[2]:SetPoint("TOPLEFT", self, "TOPLEFT", lw, 0)
+		P[3]:SetSize(lw, bh); P[3]:ClearAllPoints(); P[3]:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -th)
+		P[4]:SetSize(rw, bh); P[4]:ClearAllPoints(); P[4]:SetPoint("TOPLEFT", self, "TOPLEFT", lw, -th)
+	end)
 	d.model:EnableMouse(true)
 	d.model:SetScript("OnMouseDown", function(self) self.turning = GetCursorPosition() end)
 	d.model:SetScript("OnMouseUp", function(self) self.turning = nil end)
@@ -464,48 +413,37 @@ function V.Build(p)
 		state.zoom = math.max(0.8, math.min(2.4, (state.zoom or 1.35) - delta * 0.1))
 		self:Frame()
 	end)
-	d.model:Hide()
-	d.try = K.pill(d, "Try on", function() state.tryOn = not state.tryOn; V.Render() end)
-	d.try:SetHeight(22); d.try:SetPoint("TOPRIGHT", -8, -8)
-	d.try.tooltip = function(tt)
-		tt:AddLine("Try on")
-		tt:AddLine("Your character wearing each slot's BiS on these lists. Drag to turn, scroll to zoom.", 0.7, 0.7, 0.7, true)
-	end
-	d.title = K.text(d, "label", "text"); d.title:SetPoint("TOPLEFT", 12, -10)
-	d.sub = K.text(d, "small", "textMuted"); d.sub:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -3)
+	d.model:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine("Your character in your plan's picks")
+		GameTooltip:AddLine("Drag to turn, scroll to zoom.", 0.7, 0.7, 0.7)
+		GameTooltip:Show()
+	end)
+	d.model:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	d.title = K.text(d.text, "label", "text"); d.title:SetPoint("TOPLEFT", 12, -10)
+	d.sub = K.text(d.text, "small", "textMuted"); d.sub:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -3)
+	d.sub:SetPoint("RIGHT", -8, 0); d.sub:SetJustifyH("LEFT")
 	d.lines = {}
-	for i = 1, RANKS do
-		local l = CreateFrame("Frame", nil, d)
+	for i = 1, 2 do
+		local l = CreateFrame("Frame", nil, d.text)
 		l:SetHeight(32)
-		l.n = K.text(l, "label", "textMuted", "CENTER"); l.n:SetPoint("LEFT", 0, 0); l.n:SetWidth(30)
-		l.name = K.text(l, "body", "text"); l.name:SetPoint("TOPLEFT", 34, -1); l.name:SetPoint("RIGHT", -60, 0)
+		l.n = K.text(l, "label", "textMuted", "CENTER"); l.n:SetPoint("LEFT", 0, 0); l.n:SetWidth(36)
+		l.name = K.text(l, "body", "text"); l.name:SetPoint("TOPLEFT", 40, -1); l.name:SetPoint("RIGHT", -60, 0)
 		l.where = K.text(l, "small", "textMuted"); l.where:SetPoint("TOPLEFT", l.name, "BOTTOMLEFT", 0, -2); l.where:SetPoint("RIGHT", -8, 0)
 		l.pct = K.text(l, "number", "textDim", "RIGHT"); l.pct:SetPoint("TOPRIGHT", -8, -1)
 		d.lines[i] = l
 	end
-	-- Layers, back to front: the backdrop, the character, then the words and
-	-- the button (a child frame draws over its parent's own text).
+	-- Layers, back to front: the backdrop, the character, the words.
 	local base = d:GetFrameLevel() or 1
+	d.scene:SetFrameLevel(base + 1)
 	d.backdrop:SetFrameLevel(base + 1)
 	d.model:SetFrameLevel(base + 2)
-	d.front = CreateFrame("Frame", nil, d)
-	d.front:SetAllPoints()
-	d.front:SetFrameLevel(base + 4)
-	d.title:SetParent(d.front); d.sub:SetParent(d.front)
-	for _, l in ipairs(d.lines) do l:SetFrameLevel(base + 4) end
-	d.try:SetFrameLevel(base + 5)
+	d.text:SetFrameLevel(base + 4)
 	ui.detail = d
 	p:SetScript("OnSizeChanged", function() if p:IsShown() then V.Render() end end)
-	-- Talents swapped: your own look-ups follow your new main spec.
-	BP.On("SPEC", function()
-		for k in pairs(looked) do if not k:find("|%u") then looked[k] = nil end end
-		if page and page:IsShown() then V.Render() end
-	end)
-	-- A new plan: your own look-ups may have changed with it (spec lines, content).
-	BP.On("PLAN", function()
-		for k in pairs(looked) do if not k:find("|%u") then looked[k] = nil end end
-		if page and page:IsShown() then V.Render() end
-	end)
+	-- A new plan, or talents swapped: draw again.
+	BP.On("SPEC", function() if page and page:IsShown() then V.Render() end end)
+	BP.On("PLAN", function() if page and page:IsShown() then V.Render() end end)
 end
 
 -- Raid gear as some slot's BiS: a raid-only drop, or Forever's Tier 1 (its
@@ -527,17 +465,7 @@ end
 
 function V.Render()
 	if not (page and page:IsShown()) then return end
-	local other = lookingAtOther()
-	if other and state.stage == "plan" then state.stage = "prebis" end
-	for k, b in pairs(ui.stages) do
-		b:SetOn(k == state.stage)
-		b:SetShown(k ~= "plan" or not other)
-	end
-	ui.class.label:SetText(className(state.class or myClass()) .. "  " .. BP.InlineIcon("chevron-down", 9, "textDim"))
-	ui.class:SetWidth(ui.class.label:GetStringWidth() + 22)
-	ui.class:SetOn(other)
-	specPills(page)
-	local plan = current()
+	local plan = BP.LastPlan
 	local any = false
 	for _, e in ipairs(plan and plan.slots or {}) do if e.top and #e.top > 0 then any = true; break end end
 	ui.doll:SetShown(any)
@@ -545,13 +473,8 @@ function V.Render()
 	if not any then
 		ui.sub:SetText("")
 		ui.note:Hide()
-		if working then ui.empty:SetText(progressText or "Working out the lists…")
-		elseif state.stage == "plan" then
-			ui.empty:SetText(plan and "This plan was made before BiS Path kept each slot's list. Optimize in the Plan tab once to fill it in, or pick a stage above."
-				or "Optimize in the Plan tab, or pick a stage above: Your level, Pre-raid 60 or Raid 60.")
-		elseif failed[lookupKey()] then
-			ui.empty:SetText("Couldn't work out these lists: " .. failed[lookupKey()] .. "\nPick the stage again to retry.")
-		else ui.empty:SetText("No lists for this one.") end
+		ui.empty:SetText(plan and "This plan was made before BiS Path kept each slot's list. Optimize in the Plan tab once to fill it in."
+			or "Optimize in the Plan tab: this tab shows your plan's pick for each slot.\nTo browse every item for a slot, open Forever Leveling BiS.")
 		ui.empty:Show()
 		return
 	end
@@ -563,11 +486,10 @@ function V.Render()
 	ui.note:SetText((#rs == 0 and "No slot's best is raid gear yet" or ("Only " .. table.concat(rs, ", ") .. (#rs == 1 and " has" or " have") .. " raid gear as its best"))
 		.. ". Hyjal Summit and Barrow Deeps loot isn't in Polestar's data yet.")
 	local spec = specName(plan.spec)
-	local stageLabel = state.stage == "plan" and ("from your plan (" .. targetText(plan) .. ")") or targetText(plan)
 	-- The spec's gear set: what "you wear" means here when it isn't on.
 	wornFrom = nil
 	local setNote = ""
-	if not other and plan.spec and BP.GearSetSpecs then
+	if plan.spec and BP.GearSetSpecs then
 		local gs = BP.GearSetSpecs()[tostring(plan.spec):lower()]
 		if gs then
 			if gs.equipped then setNote = "  ·  " .. K.colored("success", "wearing your " .. spec .. " set (" .. gs.name .. ")")
@@ -577,39 +499,41 @@ function V.Render()
 			end
 		end
 	end
-	ui.sub:SetText((other and (className(state.class) .. " · ") or "") .. spec .. "  ·  " .. stageLabel
-		.. (other and K.colored("warning", "  ·  looked up: another class, by its weights") or "") .. setNote)
-	ui.legend:SetText((other and "" or "What you wear, then ") .. K.colored("accent", "BiS") .. ", 2nd … 5th, outward"
-		.. (other and "" or ("    " .. BP.InlineIcon("check", 11, "success") .. " yours    Right-click: pin")))
 	local W = ui.doll:GetWidth() or 900
 	ROW_H = math.max(50, math.min(64, math.floor(((ui.doll:GetHeight() or 400)) / #RIGHT)))
 	-- Rows down each side; the weapons under the middle.
 	local first
+	local doneCount, slotCount = 0, 0
 	local function draw(key, r, x, y, anchor)
-		local e = entryFor(plan, key)
-		local top, scores = listFor(plan, key)
-		local w = not other and worn(key) or nil
-		local otherWorn = not other and PAIR[key] and worn(PAIR[key]) or nil
-		local wornRank
-		for i, id in ipairs(top) do if id == w then wornRank = i end end
+		local v = slotView(plan, key)
+		local otherWorn = PAIR[key] and worn(PAIR[key]) or nil
 		r.slotKey = key
 		r.worn.slotKey = key
-		local shownRank, tied = tieRanks(scores, #top)
-		fill(r.worn, w, nil, { wornRank = wornRank and shownRank[wornRank] })
-		r.worn:SetShown(not other)
+		fill(r.worn, v.worn, nil, { shown = v.wornRank and v.shownRank[v.wornRank], tied = v.wornRank and v.tied[v.wornRank], done = v.done })
 		-- Already wearing the slot's best, or the plan's pick for it: the slot in gold.
-		local done = w ~= nil and ((wornRank and shownRank[wornRank] == 1) or (e and e.pick and e.pick.id == w)) or false
-		if done then BP.Border(r.worn, 1, 0.82, 0, 1) end
-		doneFrame(r.worn, done)
-		r.done = done
-		for i, b in ipairs(r.ranks) do
-			local id = top[i]
+		if v.done then BP.Border(r.worn, 1, 0.82, 0, 1) end
+		doneFrame(r.worn, v.done)
+		r.done = v.done
+		-- Out from it: the pick, then the best when it's another item. A done
+		-- slot shows neither: there's nothing left to get.
+		local show = {}
+		if not v.done then
+			if v.pick and v.pick ~= v.worn then show[#show + 1] = { v.pick, "pick", v.pickRank } end
+			if v.best and v.best ~= v.pick and v.best ~= v.worn then show[#show + 1] = { v.best, "best", 1 } end
+		end
+		for i, b in ipairs(r.fan) do
+			local s = show[i]
 			b.slotKey = key
-			local pct = (scores[1] and scores[i] and scores[1] > 0) and scores[i] / scores[1] or nil
-			fill(b, id, id and i or nil, { pct = pct, shown = id and shownRank[i] or nil, tied = id and tied[i] or nil, yours = not other and id and (id == w or (BP.Sets and BP.Sets.Have(id))) or false,
-				pick = not other and id and e and e.pick and e.pick.id == id or false, alpha = 1 - (i - 1) * 0.08,
-				-- Worse than what you wear, or worn in the pair's other slot: dimmed.
-				dim = (wornRank and i > wornRank) or (id ~= nil and id == otherWorn), other = id ~= nil and id == otherWorn, lookup = other })
+			if s then
+				local id, rank = s[1], s[3]
+				local pct = (s[2] == "pick") and v.e and v.e.pct or nil
+				fill(b, id, s[2], { pct = pct, shown = rank and v.shownRank[rank], tied = rank and v.tied[rank] or nil,
+					yours = (BP.Sets and BP.Sets.Have(id)) or false,
+					-- Worn in the pair's other slot: dimmed.
+					dim = id == otherWorn, other = id == otherWorn })
+			else
+				fill(b, nil, "pick", {})
+			end
 		end
 		r.label:SetText(slotLabel(key))
 		r.label:SetTextColor(BP.Color(r.done and "accent" or "textMuted"))
@@ -617,86 +541,91 @@ function V.Render()
 		r:SetHeight(ROW_H - 2)
 		r:ClearAllPoints(); r:SetPoint(anchor, ui.doll, "TOPLEFT", x, -y)
 		r:Show()
-		if not first and wornRank ~= 1 and #top > 0 then first = key end
+		if #v.top > 0 or v.pick then
+			slotCount = slotCount + 1
+			if v.done then doneCount = doneCount + 1 end
+		end
+		if not first and not v.done and #show > 0 then first = key end
 	end
-	for i, key in ipairs(LEFT) do draw(key, ui.rows[key], FAN_W + 4, (i - 1) * ROW_H, "TOPRIGHT") end
-	for i, key in ipairs(RIGHT) do draw(key, ui.rows[key], W - FAN_W - 4, (i - 1) * ROW_H, "TOPLEFT") end
-	local midX = FAN_W + 24
-	local midW = W - 2 * (FAN_W + 24)
-	local wy = #RIGHT * ROW_H - #BOTTOM * ROW_H
-	-- Trying on: the model takes the middle's full height (a body is tall); the
-	-- weapons it wears, so their rows step aside.
-	local trying = state.tryOn and not other
+	-- The middle at most MID_MAX wide, the columns beside it, all centred.
+	local midW = math.min(MID_MAX, W - 2 * (FAN_W + 24))
+	local m = math.max(0, (W - midW - 2 * (FAN_W + 24)) / 2)
+	local midX = m + FAN_W + 24
+	for i, key in ipairs(LEFT) do draw(key, ui.rows[key], m + FAN_W + 4, (i - 1) * ROW_H, "TOPRIGHT") end
+	for i, key in ipairs(RIGHT) do draw(key, ui.rows[key], W - m - FAN_W - 4, (i - 1) * ROW_H, "TOPLEFT") end
+	local fullH = ui.doll:GetHeight() or (#RIGHT * ROW_H)
+	-- The weapons side by side along the bottom of the middle.
+	local rowW, wgap = FAN_W + 4, 12
+	local wx = midX + math.max(0, (midW - (#BOTTOM * rowW + (#BOTTOM - 1) * wgap)) / 2)
 	for i, key in ipairs(BOTTOM) do
-		draw(key, ui.rows[key], midX + math.max(0, (midW - FAN_W) / 2), wy + (i - 1) * ROW_H, "TOPLEFT")
-		ui.rows[key]:SetShown(not trying)
+		draw(key, ui.rows[key], wx + (i - 1) * (rowW + wgap), fullH - ROW_H, "TOPLEFT")
 	end
-	-- The middle: the chosen slot, else the first not at its best.
+	ui.sub:SetText(spec .. "  ·  from your plan (" .. targetText(plan) .. ")  ·  "
+		.. K.colored(doneCount == slotCount and "success" or "text", doneCount .. " of " .. slotCount .. " slots done") .. setNote)
+	ui.legend:SetText("What you wear, then your plan's pick, then the slot's " .. K.colored("accent", "BiS") .. " when it's another item.    "
+		.. K.colored("accent", "Gold frame") .. ": done    " .. BP.InlineIcon("check", 11, "success") .. " you have it    Right-click: pin")
+	-- The middle: the chosen slot, else the first with something to get.
 	if not (state.slot and ui.rows[state.slot]) then state.slot = first or "head" end
 	for k, r in pairs(ui.rows) do r.wash:SetShown(k == state.slot) end
 	local d = ui.detail
 	d:ClearAllPoints()
 	d:SetPoint("TOPLEFT", ui.doll, "TOPLEFT", midX, 0)
-	local fullH = (ui.doll:GetHeight() or (#RIGHT * ROW_H)) - 4
-	d:SetSize(math.max(200, midW), trying and math.max(240, fullH) or math.max(120, wy - 12))
-	-- The backdrop: your race's Dressing Room scene, fit to the middle.
+	d:SetSize(math.max(200, midW), math.max(TEXT_H + 160, fullH - ROW_H - 8))
+	-- The backdrop: your race's Dressing Room scene, fit to the character's part.
 	local race = UnitRace and select(2, UnitRace("player"))
 	if race and d.backRace ~= race then
 		d.backRace = race
 		for i, t in ipairs(d.backPieces) do t:SetTexture("Interface\\DressUpFrame\\DressUpBackground-" .. race .. i) end
 	end
-	d.backdrop:SetScale(math.max(0.3, math.min(1.4, (d:GetHeight() or 240) / 383, math.max(200, midW) / 318)))
-	-- Try on (your own class only: it's your character): the model in place of the list.
-	d.try:SetShown(not other)
-	d.try.label:SetText(trying and "List" or "Try on")
-	d.try:SetWidth(d.try.label:GetStringWidth() + 26)
-	d.try:SetOn(trying)
-	d.model:SetShown(trying)
-	d.backdrop:SetAlpha(trying and 0.9 or 0.14) -- the scene behind the model; a hint behind the list
-	if trying then
-		d.model:SetUnit("player") -- (what you wear stays where a slot has no list)
+	-- Your character in the plan's picks (what you wear stays where a slot is
+	-- done or has no pick), dressed again when the plan changes.
+	if d.dressed ~= plan then
+		d.dressed = plan
+		d.model:SetUnit("player")
 		d.model:Frame()
 		for _, en in ipairs(plan.slots or {}) do
-			local id = en.top and en.top[1]
+			local id = en.pick and en.pick.id
 			if id then pcall(d.model.TryOn, d.model, "item:" .. id) end
 		end
-		d.title:SetText("Your character in this BiS  " .. K.colored("textMuted", "· " .. (state.stage == "plan" and "your plan" or targetText(plan))))
-		d.sub:SetText("Each slot's BiS on these lists. Drag to turn, scroll to zoom.")
-		for _, l in ipairs(d.lines) do l:Hide() end
-		d:Show()
-		return
 	end
+	d.model:Show()
 	local key = state.slot
-	local e = entryFor(plan, key)
-	local top, scores = listFor(plan, key)
-	local w = not other and worn(key) or nil
-	d.title:SetText((slotLabel(key)) .. "  " .. K.colored("textMuted", other and ("best for " .. className(state.class) .. ", " .. spec) or "best by your spec's score"))
-	local wornRank
-	local shownRank, tied = tieRanks(scores, #top)
-	for i, id in ipairs(top) do if id == w then wornRank = i end end
-	local function rankText(i) return (tied[i] and "=" or "") .. RANK_LABEL[shownRank[i] or i] end
-	d.sub:SetText(other and "Looked up: not your class, so nothing of yours is marked" or w and ("You wear " .. K.itemName(w) .. (wornRank and K.colored("success", "  ·  your " .. rankText(wornRank)) or K.colored("textMuted", "  ·  not on the list")))
-		or "Nothing worn")
+	local v = slotView(plan, key)
+	local function rankText(i) return (v.tied[i] and "=" or "") .. RANK_LABEL[v.shownRank[i] or i] end
+	d.title:SetText((slotLabel(key)) .. "  " .. K.colored("textMuted", "your plan's pick, and the best by your spec's score"))
+	local wornLine = v.worn and ("You wear " .. K.itemName(v.worn)
+		.. (v.beats and K.colored("success", "  ·  done: nothing on the list beats it, set bonuses counted")
+			or v.done and K.colored("success", "  ·  done")
+			or (v.wornRank and K.colored("textMuted", "  ·  your " .. rankText(v.wornRank))) or K.colored("textMuted", "  ·  not on the list")))
+		or "Nothing worn"
+	d.sub:SetText(wornLine)
+	-- The lines: the pick, then the best when it's another item.
+	local lines = {}
+	if v.pick then lines[#lines + 1] = { id = v.pick, label = (v.pick == v.best) and "BiS" or "Pick", pick = true, rank = v.pickRank } end
+	if v.best and v.best ~= v.pick then lines[#lines + 1] = { id = v.best, label = "BiS", rank = 1 } end
 	local y = 46
 	for i, l in ipairs(d.lines) do
-		local id = top[i]
-		if id then
-			l:ClearAllPoints(); l:SetPoint("TOPLEFT", 8, -y); l:SetPoint("RIGHT", d, "RIGHT", -4, 0)
-			l.n:SetText(rankText(i))
-			l.n:SetTextColor(BP.Color(shownRank[i] == 1 and "accent" or "textMuted"))
-			local mine = not other and (id == w or (BP.Sets and BP.Sets.Have(id)))
-			local r, g, b = K.itemColor(id)
-			l.name:SetText(K.itemName(id) .. (mine and ("  " .. BP.InlineIcon("check", 11, "success")) or "")
-				.. ((not other and e and e.pick and e.pick.id == id) and ("  " .. K.colored("accent", "your pick")) or ""))
+		local it = lines[i]
+		if it then
+			l:ClearAllPoints(); l:SetPoint("TOPLEFT", d.text, "TOPLEFT", 8, -y); l:SetPoint("RIGHT", d.text, "RIGHT", -4, 0)
+			l.n:SetText(it.label)
+			l.n:SetTextColor(BP.Color(it.label == "BiS" and "accent" or "text"))
+			local mine = it.id == v.worn or (BP.Sets and BP.Sets.Have(it.id))
+			local r, g, b = K.itemColor(it.id)
+			l.name:SetText(K.itemName(it.id) .. (mine and ("  " .. BP.InlineIcon("check", 11, "success")) or "")
+				.. (it.pick and it.label == "BiS" and ("  " .. K.colored("accent", "your pick")) or "")
+				.. (it.pick and it.label ~= "BiS" and it.rank and ("  " .. K.colored("textMuted", rankText(it.rank))) or ""))
 			l.name:SetTextColor(r, g, b)
-			l.where:SetText(whereText(id, 1)[1] or "")
-			local pct = (scores[1] and scores[i] and scores[1] > 0) and scores[i] / scores[1] or nil
-			l.pct:SetText(i == 1 and "" or (pct and string.format("%d%%", math.floor(pct * 100 + 0.5)) or ""))
+			l.where:SetText(whereText(it.id, 1)[1] or "")
+			l.pct:SetText((it.pick and it.label ~= "BiS" and v.e and v.e.pct) and string.format("%d%%", math.floor(v.e.pct * 100 + 0.5)) or "")
 			l:Show()
 			y = y + 34
 		else
 			l:Hide()
 		end
+	end
+	if #lines == 0 then
+		d.sub:SetText(wornLine .. K.colored("textMuted", "\nNothing for this slot in your plan."))
 	end
 	d:Show()
 end

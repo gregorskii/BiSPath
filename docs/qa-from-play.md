@@ -16,6 +16,8 @@ Each entry lists what the player asked, what the answer was and where it came fr
 
 - **Asked:** where the Drape of Recovery comes from.
 - **Answer:** neither. Pix Xizzix, Undermine Trader, in Booty Bay sells it for 75 of a currency (id 3469). Neither FLBiS nor Polestar's data names the currency.
+- **Found later (December 2026, from web guides; sources disagree on details):** the currency is the Tarnished Undermine Real. It drops from level 55+ dungeon bosses (not rares), once a day per boss: 3 from a dungeon's last boss, 1 from each other boss, each player loots their own. Pix's one-time "Show Me the Money!" (level 55) asks for one Real; guides say Reals looted before you take it don't count. The weekly "In Demand" satchel can also hold some. So the Pix items (Serenity Field: 75 Reals) are a dungeon grind, not a solo vendor buy.
+- **Asked in play:** "are there any trinkets I can get solo?" Serenity Field (best on the Holy list) looked solo as a vendor item, but the player had about 30 of 75 Reals, and the rest only come from dungeon bosses.
 - **Idea:** the vendor row should name the currency and show its icon (`C_CurrencyInfo.GetCurrencyInfo`). It should also say how to earn that currency: which quest or activity awards it, starting with Pix's own "Show Me the Money!". Group the four Pix items (Drape of Recovery, Blessed Band of Light, Serenity Field, Weakness Analyzer) as one "earn this currency" errand.
 
 ## 3. "What can I get easily, or is it all dungeons?"

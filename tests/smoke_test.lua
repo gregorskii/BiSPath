@@ -862,12 +862,12 @@ do
 end
 print("dungeon ok")
 
--- The Dungeons tab: every place, its bosses' drops and what each is for you;
--- a search across them all.
+-- The Dungeons tab: the places your plan runs, their bosses' drops for your
+-- plan and your upgrades; a search across them.
 do
 	local P, J = Polestar, BP.Journal
 	S.minUpgrade = 0
-	local oldInst, oldEach = P.Codex.Instance, P.Codex.Each
+	local oldInst, oldEach, oldPlan = P.Codex.Instance, P.Codex.Each, BP.LastPlan
 	local strat = { key = "strat", kind = "dungeon", name = "Stratholme", map = 329, levels = { 45, 55, 60 },
 		bosses = { { name = "Baron Rivendare", npc = 901, items = { 1004, 1003, 1005 } } } }
 	local mc = { key = "mc", kind = "raid", name = "Molten Core", map = 409, levels = { 60, 60, 60 },
@@ -880,28 +880,45 @@ do
 	assert(J.Drop(1004, 901).fit == "up", "the ring: an upgrade")
 	assert(J.Drop(1003, 901).fit == "no", "leather: not for a priest")
 	assert(J.Drop(1005, 901).fit == "spec", "the other ring: for your spec, no gain")
-	J.state.all = false
+	assert(J.Shows(J.Drop(1004, 901)) and not J.Shows(J.Drop(1005, 901)) and not J.Shows(J.Drop(1003, 901)),
+		"upgrades shown; no gain and not for you left to FLBiS")
+	-- No plan: no runs.
+	BP.LastPlan = nil
+	assert(#J.PlanInstances() == 0, "no plan, no runs")
+	-- A plan with a pick from Stratholme: it's a run; Molten Core isn't.
+	BP.LastPlan = { slots = {
+		{ slot = { key = "finger1", label = "Ring" }, pick = { id = 1004 }, src = { row = { instance = "strat" } } },
+		{ slot = { key = "neck", label = "Neck" }, pick = { id = 1013 }, src = { row = { instance = "strat" } } },
+	} }
+	local runs = J.PlanInstances()
+	assert(#runs == 1 and runs[1].rec == strat and runs[1].picks == 2 and runs[1].group == "plan", "Stratholme, for two picks")
+	assert(J.ForPlan(J.Drop(1004, 901)), "the ring: your plan's pick")
+	-- Opened from elsewhere (Onyxia for her attunement): it joins the list.
+	J.state.extra = "mc"
+	runs = J.PlanInstances()
+	assert(#runs == 2 and runs[2].rec == mc and runs[2].group == "opened", "an opened place after your runs")
+	J.state.extra = nil
 	local hits = J.Search("baron")
-	assert(#hits == 2, "a boss's name brings its drops for you: " .. #hits)
-	J.state.all = true
-	assert(#J.Search("baron") == 3, "all drops: the leather too")
-	J.state.all = false
-	-- Upgrades: only the ring that is one, not the one that's no gain.
+	assert(#hits == 1 and hits[1].d.id == 1004, "a boss's name brings its drops for you: " .. #hits)
+	-- Your plan only: the pick stays, an upgrade that isn't one goes; kept.
+	local withRing = BP.LastPlan
+	BP.LastPlan = { slots = { { slot = { key = "neck", label = "Neck" }, pick = { id = 1013 }, src = { row = { instance = "strat" } } } } }
+	J.SetShow("plan")
+	assert(S.journalShow == "plan" and J.Show() == "plan", "kept")
+	assert(not J.Shows(J.Drop(1004, 901)), "an upgrade off your plan: hidden")
 	J.SetShow("up")
-	local upHits = J.Search("baron")
-	assert(#upHits == 1 and upHits[1].d.id == 1004, "upgrades only: " .. #upHits)
-	assert(S.journalShow == "up", "kept")
-	J.SetShow("you")
-	assert(S.journalShow == nil and J.Show() == "you", "the default stored as nothing")
+	assert(S.journalShow == nil and J.Shows(J.Drop(1004, 901)), "all upgrades: back, the default stored as nothing")
+	BP.LastPlan = withRing
+	assert(#J.Search("ragnaros") == 0 and #J.Search("ragnaros", true) <= 1, "your runs only, unless asked for every place")
 	BP.Toggle("dungeons")
 	J.state.kind = "dungeon"; J.Render()
-	assert(J.state.sel == "strat", "the first place chosen")
+	assert(J.state.kind == "plan" and J.state.sel == "strat", "the first run chosen")
 	J.state.query = "rivendare"; J.Render()
 	J.state.query = nil
 	-- A drop opens in place, with Guide me, as the tracker's rows do; again, it closes.
 	J.Render()
 	local row = J.ui.drops.items[1]
-	assert(row and row:IsShown() and row.d, "a drop row")
+	assert(row and row:IsShown() and row.d and row.d.id == 1004, "a drop row: the pick first")
 	row._scripts.OnClick(row)
 	assert(J.state.open and J.ui.detail and J.ui.detail:IsShown() and J.ui.detail.guide, "opened: its lines, Guide me and Link in chat")
 	row = J.ui.drops.items[1]
@@ -923,15 +940,13 @@ do
 	local t = J.Trash(strat)
 	assert(t and #t.items == 1 and t.items[1] == 1013 and t.mobOf[1013] == "Skeletal Guardian",
 		"trash: the mob's drop at 1% or better, not a boss mob's, not a world drop at 0.02%")
-	J.state.all = true
 	local found = false
 	for _, h in ipairs(J.Search("Item1013")) do if h.boss.trash and h.d.id == 1013 then found = true end end
 	assert(found, "a search finds trash drops too")
-	J.state.all = false
 	P.Codex.Npc, P.Codex.Item = oldNpc, oldItem
 	J.ForgetTrash()
 	BP.Toggle("plan")
-	P.Codex.Instance, P.Codex.Each = oldInst, oldEach
+	P.Codex.Instance, P.Codex.Each, BP.LastPlan = oldInst, oldEach, oldPlan
 end
 print("journal ok")
 
@@ -2392,6 +2407,13 @@ do
 		BP.Journal.state.kind = "sets"
 		local ok, err = pcall(BP.Journal.DrawPath, path, 0)
 		assert(ok, "the path draws: " .. tostring(err))
+		-- Back to a dungeon: the path's widgets don't stay over its bosses.
+		BP.Toggle("dungeons")
+		BP.Journal.state.kind = "plan"
+		assert(pcall(BP.Journal.Render))
+		assert(not BP.Journal.ui.pathIntro:IsShown(), "the path hidden on a dungeon")
+		for _, st in ipairs(BP.Journal.ui.stages.items) do assert(not st:IsShown(), "its stages hidden") end
+		BP.Toggle("plan")
 	end
 	-- The road to 60: each worn piece at its stage, and where most of them are.
 	local worn = { [1] = 1001, [2] = 1008, [3] = 1012, [9] = 226970, [10] = 16724 }
@@ -2473,7 +2495,8 @@ do
 end
 print("keys ok")
 
--- The BiS tab: each slot's list, 1st to 5th, around the slots.
+-- The Gear tab: each slot's pick from the plan, and its best when that's
+-- another item; a done slot shows neither.
 do
 	local plan = BP.LastPlan
 	local head
@@ -2483,24 +2506,74 @@ do
 	if BP.BisView and BiSPathFrame then
 		BP.Toggle("bis")
 		local ok, err = pcall(BP.BisView.Render)
-		assert(ok, "the BiS tab draws: " .. tostring(err))
-		local r = BP.BisView.ui.rows.head
-		assert(r and r.ranks[1].item == head.top[1] and r.ranks[1].rank == 1, "the head's BiS, first out from it")
+		assert(ok, "the Gear tab draws: " .. tostring(err))
+		local V = BP.BisView
+		local r = V.ui.rows.head
+		assert(r.ranks == nil and #r.fan == 2, "a pick and a best, not a 1st-to-5th fan")
+		local v = V._slotView(plan, "head")
+		if v.done then
+			assert(not r.fan[1]:IsShown() and not r.fan[2]:IsShown(), "a done slot shows nothing to get")
+		else
+			local want = (v.pick and v.pick ~= v.worn) and v.pick or v.best
+			assert(r.fan[1].item == want, "the plan's pick first out from what you wear")
+			if v.pick and v.best ~= v.pick and v.best ~= v.worn then assert(r.fan[2].item == v.best and r.fan[2].role == "best", "then the slot's best") end
+		end
+		-- Done: wearing the plan's pick (though not the best) frames the slot in gold.
+		local oldInv = GetInventoryItemID
+		local hands
+		for _, e in ipairs(plan.slots) do if (e.slot.key or e.slot) == "hands" then hands = e end end
+		if hands and hands.pick then
+			GetInventoryItemID = function(_, inv) if inv == 10 then return hands.pick.id end return oldInv and oldInv("player", inv) end
+			assert(pcall(V.Render))
+			assert(V.ui.rows.hands.done and not V.ui.rows.hands.fan[1]:IsShown(), "the pick worn: the slot done")
+			GetInventoryItemID = oldInv
+		end
+		-- Done too: the plan finds nothing better than what you wear (set
+		-- bonuses counted), though its pick scores higher alone.
+		if hands and hands.pick then
+			local oldHave = hands.have
+			hands.have = true
+			GetInventoryItemID = function(_, inv) if inv == 10 then return 99999 end return oldInv and oldInv("player", inv) end
+			assert(pcall(V.Render))
+			assert(V._slotView(plan, "hands").beats and V.ui.rows.hands.done, "worn beats the pick with its set: done")
+			GetInventoryItemID, hands.have = oldInv, oldHave
+		end
 		-- The second ring leaves out the first ring's BiS.
-		local f1, f2 = BP.BisView.ui.rows.finger1, BP.BisView.ui.rows.finger2
-		if f1.ranks[1].item then assert(f2.ranks[1].item ~= f1.ranks[1].item, "ring 2 isn't ring 1's BiS again") end
-		BP.BisView.state.slot = "head"
-		assert(pcall(BP.BisView.Render), "the chosen slot's list in the middle")
-		-- Try on: your character in the BiS, over your race's Dressing Room backdrop.
+		assert(V._slotView(plan, "finger2").best == nil or V._slotView(plan, "finger2").best ~= V._slotView(plan, "finger1").best, "ring 2 isn't ring 1's BiS again")
+		V.state.slot = "head"
+		assert(pcall(V.Render), "the chosen slot's pick and best in the middle")
+		-- Open FLBiS: its slash command.
+		local opened
+		SlashCmdList = SlashCmdList or {}
+		local oldCmd = SlashCmdList.FOREVERLEVELINGBIS
+		SlashCmdList.FOREVERLEVELINGBIS = function(msg) opened = msg end
+		assert(V.OpenFLBiS() and opened == "", "FLBiS opened")
+		SlashCmdList.FOREVERLEVELINGBIS = nil
+		assert(V.OpenFLBiS() == false, "no FLBiS: said, not an error")
+		SlashCmdList.FOREVERLEVELINGBIS = oldCmd
+		-- Your character in the plan's picks, always, over your race's Dressing Room backdrop.
 		UnitRace = function() return "Human", "Human" end
-		BP.BisView.state.tryOn = true
-		local okT, errT = pcall(BP.BisView.Render)
-		assert(okT, "the try-on draws: " .. tostring(errT))
-		assert(BP.BisView.ui.detail.model:IsShown(), "the model in the middle")
-		BP.BisView.state.tryOn = false
-		assert(pcall(BP.BisView.Render) and not BP.BisView.ui.detail.model:IsShown(), "back to the list")
+		local okT, errT = pcall(V.Render)
+		assert(okT, "the middle draws: " .. tostring(errT))
+		assert(V.ui.detail.model:IsShown() and V.ui.detail.try == nil, "the character shown, no Try on button")
+		assert(V.ui.detail.lines[1]:IsShown() or not V._slotView(plan, V.state.slot).pick, "the slot's words under it")
 		UnitRace = nil
 	end
+end
+-- A worn trinket whose use or proc FLBiS doesn't score: a gain over it is
+-- the whole new item, and the tooltips say so.
+do
+	local IDB = Polestar.ItemDB
+	local oldGet, oldInv, oldScore, oldSpell = IDB.Get, GetInventoryItemID, BP.SpecScore, C_Item.GetItemSpell
+	IDB.Get = function(id) if id == 7001 or id == 7002 then return { id = id, inv = 12 } end return oldGet(id) end
+	GetInventoryItemID = function(_, inv) if inv == 13 then return 7002 end return nil end
+	BP.SpecScore = function(id) if id == 7002 then return nil end return oldScore(id) end
+	C_Item.GetItemSpell = function(id) if id == 7002 then return "Guardian's Proc" end end
+	local w = BP.UnscoredWorn(7001)
+	assert(w and w[1] == 7002 and BP.UnscoredNote(7001):find("scores 0 here"), "the worn trinket's use or proc noted")
+	C_Item.GetItemSpell = function() return nil end
+	assert(BP.UnscoredWorn(7001) == nil, "no effect: a 0 score is just a weak item, no note")
+	IDB.Get, GetInventoryItemID, BP.SpecScore, C_Item.GetItemSpell = oldGet, oldInv, oldScore, oldSpell
 end
 print("bis view ok")
 
@@ -2540,18 +2613,6 @@ do
 	assert(chars[1] and chars[1].me, "you first")
 	-- The Sets view for one class.
 	assert(type(BP.Sets.List("WARRIOR")) == "table", "a class's sets")
-	-- The BiS tab looking up a class: it works it out, then draws.
-	if BP.BisView and BiSPathFrame then
-		BP.Toggle("bis")
-		local V = BP.BisView
-		V.state.class, V.state.stage, V.state.spec = "WARRIOR", "prebis", nil
-		assert(pcall(V.Render), "asks for the warrior's lists")
-		drive()
-		assert(pcall(V.Render), "draws them")
-		assert(V.ui.rows.head.worn:IsShown() == false, "nothing of yours beside another class's lists")
-		V.state.class, V.state.stage = nil, "plan"
-		assert(pcall(V.Render), "back to your plan")
-	end
 end
 print("lookups ok")
 

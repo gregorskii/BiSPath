@@ -6,6 +6,43 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Changed
+- BiS Path now leaves browsing every item to Forever Leveling BiS and keeps
+  to your plan:
+  - Gear: each slot shows what you wear, your plan's pick, and the slot's
+    best when that's another item, instead of the best to 5th. A done slot
+    shows only what you wear, framed in gold. The header counts the slots
+    done. The stage, spec and class look-ups are gone. Try on wears the
+    plan's picks.
+  - Dungeons: the list is your plan's runs (a pick drops there, a pick's
+    quest chain has a step inside, or a pick's quest asks for something that
+    drops there), the dungeon you're in, and one opened from the Plan tab.
+    Each shows your picks first, then the other upgrades; switch to Your
+    plan for only your picks and hand-ins. All drops, For you and the drops
+    that are no gain or not for you are gone, and so is the Raids list.
+    Search covers your runs. The tracker's in-dungeon Here tab is unchanged.
+  - Both tabs have an Open FLBiS button for the full lists.
+  - Gear: your character, in the plan's picks, is always in the middle,
+    with the chosen slot's pick and best under it. The Try on button is gone
+    and the weapons sit along the bottom. On a wide window the slot columns
+    move in beside the character, and the backdrop fills its area.
+
+### Added
+- A trinket (or any item) whose gain is over a worn piece that scores 0 only
+  because its use or proc effect isn't counted (Chained Essence of Eranikus,
+  Guardian Talisman) says so in its Quests, Gear and Dungeons tooltip: the
+  "+7.7" is the whole new item, not a gain over a good one.
+
+### Fixed
+- Dungeons: after the Sets view, the Tier 0.5 path's stages and cards stayed
+  on screen over a dungeon's bosses (Blackrock Spire, under its key).
+- Gear: an item's source lists its quest before any container that also
+  holds it (the Virtuous Crown: Saving the Best for Last).
+- Gear: a slot where the plan finds nothing better than what you wear, set
+  bonuses counted, is done (gold) and no longer offers the plan's pick as
+  something to get. The Virtuous Mitts with their set showed "not on the
+  list" next to the Hands of the Exalted Herald, which score higher alone.
+
 ## [0.2.32-alpha] - 2026-12-10
 
 ### Added

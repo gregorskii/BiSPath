@@ -981,3 +981,44 @@ ev:SetScript("OnEvent", function(_, event, name)
 		BP.Fire("LOGIN")
 	end
 end)
+
+-- What you wear in an item's slot that scores about nothing for your spec
+-- but has a use or proc effect (Chained Essence of Eranikus, Guardian
+-- Talisman): Forever Leveling BiS scores stats only, so a gain over it is
+-- the whole new item, not a gain over a good piece. -> { id, ... } or nil.
+local function hasEffect(id)
+	local f = (C_Item and C_Item.GetItemSpell) or _G.GetItemSpell
+	if not f then return false end
+	local ok, name = pcall(f, id)
+	return ok and name ~= nil
+end
+function BP.UnscoredWorn(id)
+	local IDB = Polestar and Polestar.ItemDB
+	local it = IDB and IDB.Get and IDB.Get(id)
+	local g = it and BP.INV_GROUP[it.inv]
+	if not (g and GetInventoryItemID) then return nil end
+	local out
+	for _, sl in ipairs(BP.SLOTS) do
+		if (sl.group or sl.key) == g then
+			local wid = GetInventoryItemID("player", sl.inv)
+			if wid and wid ~= id then
+				local sc = BP.SpecScore and BP.SpecScore(wid)
+				if (not sc or sc < 0.5) and hasEffect(wid) then
+					out = out or {}
+					out[#out + 1] = wid
+				end
+			end
+		end
+	end
+	return out
+end
+
+-- The tooltip line for it, or nil: "Your Guardian Talisman scores 0 here …".
+function BP.UnscoredNote(id)
+	local worn = BP.UnscoredWorn(id)
+	if not worn then return nil end
+	local names = {}
+	for _, wid in ipairs(worn) do names[#names + 1] = BP.ItemName(wid) end
+	return "Your " .. table.concat(names, " and ") .. (#worn == 1 and " scores" or " score")
+		.. " 0 here: a use or proc effect isn't counted, so this gain is the whole item, not a gain over a good one."
+end

@@ -1,13 +1,12 @@
--- BiS Path's dungeon journal: the main window's Dungeons tab. Every dungeon
--- and raid in Polestar's Codex, boss by boss, with what each drops and what
--- it would be for you: an upgrade (and how much), gear for your spec that is
--- no gain, or not for you. A search finds an item, a boss or a place across
--- all of them.
+-- BiS Path's dungeon journal: the main window's Dungeons tab. The dungeons
+-- and raids your plan runs (a pick drops there, a pick's quest chain has a
+-- step inside, or a pick's quest asks for something that drops there), the
+-- one you're in, and one opened from elsewhere; boss by boss, the plan's
+-- picks first, then the other upgrades. Every drop of every dungeon is
+-- Forever Leveling BiS's Dungeon loot page: "Open FLBiS" opens it.
 --
--- Left: a search well, Dungeons | Raids, then the list (yours, for your
--- level, first). Right: the one chosen, its bosses as list headers and their
--- drops as rows; "For you" (the default) keeps to gear your class wears and
--- your spec values, "All drops" shows everything.
+-- Left: a search well, Your runs | Sets, then the list. Right: the one
+-- chosen, its bosses as list headers and their drops as rows.
 local _, ns = ...
 local BP = ns.BP
 
@@ -16,7 +15,7 @@ BP.Journal = J
 
 local K
 local page, ui
-local state = { kind = "dungeon", sel = nil, query = nil, all = false }
+local state = { kind = "plan", sel = nil, query = nil, extra = nil }
 J.state = state -- for tests
 
 local LIST_W, HEAD_H, INSET, GUTTER, TEXT_X = 232, 30, 16, 16, 44
@@ -100,6 +99,86 @@ function J.Instances(kind)
 		if (la ~= nil) ~= (lb ~= nil) then return la ~= nil end
 		if la and lb and la ~= lb then return la < lb end
 		return tostring(a.rec.name) < tostring(b.rec.name)
+	end)
+	return out
+end
+
+-- The places your plan runs: instance key -> { [pick id] = true }. A pick
+-- that drops there (its source's instance, or its boss's), a pick whose
+-- quest chain has a step inside (Nekrum's Medallion, in Zul'Farrak, for
+-- Saving Sharpbeak), or a pick whose quest asks for an item that drops there
+-- (the Devout Skirt, for the Virtuous Skirt). Cached per plan, and again
+-- once the trash is read.
+local planKeysCache = setmetatable({}, { __mode = "k" })
+function J.PlanKeys()
+	local plan = BP.LastPlan
+	if not plan then return {} end
+	local ready = J.TrashReady() and true or false
+	local c = planKeysCache[plan]
+	if c and c.ready == ready then return c.keys end
+	local keys, C = {}, codex()
+	local function add(key, id)
+		if not (key and id) then return end
+		keys[key] = keys[key] or {}
+		keys[key][id] = true
+	end
+	for _, e in ipairs(plan.slots or {}) do
+		if e.pick and not e.have and e.src then
+			local row = e.src.row or {}
+			local inst = row.instance
+			if not inst and row.src and row.src.npc and C and C.Npc then
+				local npc = C.Npc(row.src.npc)
+				inst = npc and npc.instance
+			end
+			add(inst, e.pick.id)
+			if e.src.dungeonStep then add(e.src.dungeonStep.key, e.pick.id) end
+		end
+	end
+	local M = BP.Moments
+	if M and M.NeededFor then
+		for _, kind in ipairs({ "dungeon", "raid" }) do
+			for _, en in ipairs(J.Instances(kind)) do
+				local groups = {}
+				for _, b in ipairs(en.rec.bosses or {}) do groups[#groups + 1] = J.BossItems(b) end
+				local t = ready and J.Trash(en.rec)
+				if t then groups[#groups + 1] = t.items or {} end
+				for _, items in ipairs(groups) do
+					for _, id in ipairs(items) do add(en.rec.key, M.NeededFor(id)) end
+				end
+			end
+		end
+	end
+	planKeysCache[plan] = { ready = ready, keys = keys }
+	return keys
+end
+
+-- The list: the place you're in, your plan's runs, and one opened from
+-- elsewhere (BP.OpenJournal: Onyxia's Lair for her attunement), in that
+-- order; each as J.Instances has it, with `picks` (how many of your plan's
+-- picks it's for) and `group` (its heading).
+local GROUP_ORDER = { here = 1, plan = 2, opened = 3 }
+local GROUP_LABEL = { here = "You're here", plan = "Your plan's runs", opened = "Opened" }
+function J.PlanInstances()
+	local keys = J.PlanKeys()
+	local here = BP.Moments and BP.Moments.Instance and BP.Moments.Instance()
+	local hereKey = here and here.key
+	local out, n = {}, 0
+	for _, kind in ipairs({ "dungeon", "raid" }) do
+		for _, e in ipairs(J.Instances(kind)) do
+			local key = e.rec.key
+			local picks = 0
+			for _ in pairs(keys[key] or {}) do picks = picks + 1 end
+			local group = (key == hereKey and "here") or (picks > 0 and "plan") or (key == state.extra and "opened") or nil
+			if group then
+				n = n + 1
+				e.picks, e.group, e.order = picks, group, n
+				out[#out + 1] = e
+			end
+		end
+	end
+	table.sort(out, function(a, b)
+		if a.group ~= b.group then return GROUP_ORDER[a.group] < GROUP_ORDER[b.group] end
+		return a.order < b.order
 	end)
 	return out
 end
@@ -272,23 +351,27 @@ function J.Drop(id, npc)
 	return d
 end
 
--- The drops shown: "all", "you" (gear for your spec), or "up" (upgrades
--- and your plan's picks). state.all and state.up follow it.
-function J.Show() return state.up and "up" or (state.all and "all" or "you") end
+-- A drop for your plan: its pick for a slot, or an item a pick's quest asks
+-- for (a Tier 0.5 hand-in).
+function J.ForPlan(d)
+	local M = BP.Moments
+	if M and M.NeededFor and M.NeededFor(d.id) then return true end
+	if not (M and M.PlanRank) then return false end
+	local _, picked = M.PlanRank(d.id)
+	return picked and true or false
+end
+
+-- The drops shown: "up" (the default), your plan's then the other
+-- upgrades; or "plan", your plan's only. Gear that's no gain, or not for
+-- you, is FLBiS's (every drop, in its Dungeon loot). Kept between sessions.
+function J.Show() return state.show or "up" end
 function J.SetShow(v)
-	state.all, state.up = (v == "all"), (v == "up")
-	BP.Settings().journalShow = (v ~= "you") and v or nil
+	state.show = (v == "plan") and "plan" or nil
+	BP.Settings().journalShow = state.show
 end
 function J.Shows(d)
-	if state.up then
-		if d.fit == "up" then return true end
-		-- A pick's quest asks for it (a Tier 0.5 hand-in): shown, upgrade or not.
-		if BP.Moments and BP.Moments.NeededFor and BP.Moments.NeededFor(d.id) then return true end
-		if not (BP.Moments and BP.Moments.PlanRank) then return false end
-		local _, picked = BP.Moments.PlanRank(d.id)
-		return picked and true or false
-	end
-	return state.all or d.fit ~= "no"
+	if state.show == "plan" then return J.ForPlan(d) end
+	return d.fit == "up" or J.ForPlan(d)
 end
 
 local function itemName(id)
@@ -302,13 +385,22 @@ end
 
 -- Search: every drop whose name, boss or place has the words, as
 -- { inst, boss, d } in list order, MAX_HITS at most. A place that matches
--- brings all its drops; so does a boss.
-function J.Search(q)
+-- brings all its drops; so does a boss. Your runs only, unless `all` (where
+-- a Tier 0.5 hand-in drops, asked from the Sets view): every place.
+function J.Search(q, all)
 	q = q and q:lower()
 	local out = {}
 	if not q or q == "" then return out end
-	for _, kind in ipairs({ "dungeon", "raid" }) do
-		for _, e in ipairs(J.Instances(kind)) do
+	local places = {}
+	if all then
+		for _, kind in ipairs({ "dungeon", "raid" }) do
+			for _, e in ipairs(J.Instances(kind)) do places[#places + 1] = e end
+		end
+	else
+		places = J.PlanInstances()
+	end
+	do
+		for _, e in ipairs(places) do
 			local placeHit = tostring(e.rec.name):lower():find(q, 1, true) ~= nil
 			local groups = {}
 			for _, b in ipairs(e.rec.bosses or {}) do groups[#groups + 1] = b end
@@ -575,7 +667,7 @@ end
 
 function J.Build(p)
 	K = BP.UIKit
-	J.SetShow(BP.Settings().journalShow or "you")
+	J.SetShow(BP.Settings().journalShow)
 	page = p
 	ui = {}
 	J.ui = ui -- for tests and renders
@@ -612,7 +704,7 @@ function J.Build(p)
 		local t = (self:GetText() or ""):gsub("^%s+", ""):gsub("%s+$", "")
 		self.hint:SetShown(t == "")
 		local q = t ~= "" and t or nil
-		if q ~= state.query then state.query = q; J.Render() end
+		if q ~= state.query then state.query, state.searchAll = q, nil; J.Render() end
 	end)
 	box:SetScript("OnEscapePressed", function(self) self:SetText(""); self:ClearFocus() end)
 	box:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
@@ -620,7 +712,7 @@ function J.Build(p)
 
 	ui.kinds = {}
 	local prev
-	for _, k in ipairs({ { "dungeon", "Dungeons" }, { "raid", "Raids" }, { "sets", "Sets" } }) do
+	for _, k in ipairs({ { "plan", "Your runs" }, { "sets", "Sets" } }) do
 		local b = segment(left, k[2], function()
 			state.kind, state.sel, state.open = k[1], nil, nil
 			J.Render()
@@ -646,17 +738,25 @@ function J.Build(p)
 	right:SetPoint("TOPLEFT", LIST_W, 0); right:SetPoint("BOTTOMRIGHT", 0, 0)
 	ui.title = K.text(right, "display", "text")
 	ui.title:SetPoint("TOPLEFT", INSET + 4, -INSET - 2)
-	ui.title:SetPoint("RIGHT", -250, 0)
+	ui.title:SetPoint("RIGHT", -360, 0)
 	ui.sub = K.text(right, "small", "textDim")
 	ui.sub:SetPoint("TOPLEFT", ui.title, "BOTTOMLEFT", 0, -4)
-	ui.sub:SetPoint("RIGHT", -250, 0)
+	ui.sub:SetPoint("RIGHT", -360, 0)
+	-- Every drop of every dungeon and raid: Forever Leveling BiS's Dungeon loot.
+	ui.flbis = K.pill(right, "Open FLBiS", function() if BP.BisView then BP.BisView.OpenFLBiS() end end)
+	ui.flbis:SetHeight(26)
+	ui.flbis:SetWidth(ui.flbis.label:GetStringWidth() + 32)
+	ui.flbis:SetPoint("TOPRIGHT", -INSET, -INSET)
+	ui.flbis.tooltip = function(tt)
+		tt:AddLine("Forever Leveling BiS")
+		tt:AddLine("Every dungeon and raid, boss by boss, with every drop. This tab keeps to your plan's runs and your upgrades.", 0.7, 0.7, 0.7, true)
+	end
+	-- What a run's drops show: every upgrade (your picks first), or your plan's only.
 	ui.shows = {}
-	prev = nil
-	-- What a place's drops show: every one, gear for you, or only upgrades
-	-- (and your plan's picks). Kept between sessions.
-	for _, k in ipairs({ { "all", "All drops" }, { "you", "For you" }, { "up", "Upgrades" } }) do
+	prev = ui.flbis
+	for _, k in ipairs({ { "up", "All upgrades" }, { "plan", "Your plan" } }) do
 		local b = segment(right, k[2], function() J.SetShow(k[1]); J.Render() end)
-		if prev then b:SetPoint("RIGHT", prev, "LEFT", -2, 0) else b:SetPoint("TOPRIGHT", -INSET, -INSET) end
+		b:SetPoint("RIGHT", prev, "LEFT", prev == ui.flbis and -12 or -2, 0)
 		b.key = k[1]
 		ui.shows[#ui.shows + 1] = b
 		prev = b
@@ -711,7 +811,7 @@ end
 -- of the list (for your level).
 local function chosen(list)
 	local here = BP.Moments and BP.Moments.Instance and BP.Moments.Instance()
-	if not state.sel and here and ((here.kind == "raid") == (state.kind == "raid")) then state.sel = here.key end
+	if not state.sel and here then state.sel = here.key end
 	for _, e in ipairs(list) do if e.rec.key == state.sel then return e end end
 	state.sel = list[1] and list[1].rec.key or nil
 	return list[1]
@@ -719,15 +819,15 @@ end
 
 local function drawList(list, sel)
 	ui.places:Reset(); ui.groups:Reset()
-	local y, lastYours = 4, nil
+	local y, lastGroup = 4, nil
 	local body = ui.lscroll.child
 	for _, e in ipairs(list) do
-		if e.yours ~= lastYours then
+		if e.group ~= lastGroup then
 			local g = ui.groups:Next()
-			g:SetText(e.yours and "For your level" or (lastYours == nil and "All" or "Other levels"))
+			g:SetText(GROUP_LABEL[e.group] or "")
 			g:ClearAllPoints(); g:SetPoint("TOPLEFT", INSET, -y - 6)
 			y = y + 26
-			lastYours = e.yours
+			lastGroup = e.group
 		end
 		local r = ui.places:Next()
 		r.key = e.rec.key
@@ -736,7 +836,9 @@ local function drawList(list, sel)
 		r.sel:SetShown(on); r.bar:SetShown(on)
 		r.name:SetText(e.rec.name)
 		r.name:SetTextColor(BP.Color(on and "text" or "textDim"))
-		r.range:SetText(J.Range(e))
+		-- How many of your picks it's for; else its levels.
+		r.range:SetText((e.picks or 0) > 0 and (e.picks .. (e.picks == 1 and " pick" or " picks")) or J.Range(e))
+		r.range:SetTextColor(BP.Color((e.picks or 0) > 0 and "accent" or "textMuted"))
 		y = y + 28
 	end
 	body:SetHeight(math.max(1, y + 8))
@@ -802,8 +904,10 @@ function J.Details(d, from, y)
 	local w = math.max(240, paneW - x - INSET - 8)
 	p.fit:SetWidth(w); p.from:SetWidth(w)
 	if d.fit == "up" then
+		local note = BP.UnscoredNote and BP.UnscoredNote(d.id)
 		p.fit:SetText("An upgrade: " .. BP.GainText({ gainPct = d.up.pct, newSlot = d.up.pct == nil, value = d.up.points })
-			.. " " .. (d.slot or "") .. (d.up.atLevel and (", once you're level " .. d.up.atLevel) or "") .. ".")
+			.. " " .. (d.slot or "") .. (d.up.atLevel and (", once you're level " .. d.up.atLevel) or "") .. "."
+			.. (note and ("\n" .. K.colored("warning", note)) or ""))
 		p.fit:SetTextColor(BP.Color("success"))
 	elseif d.fit == "spec" then
 		p.fit:SetText("For your spec, but no gain over what you wear.")
@@ -840,14 +944,16 @@ local function drawBoss(boss, label, y)
 		if d.fit == "up" then ups = ups + 1 end
 		if J.Shows(d) then drops[#drops + 1] = d end
 	end
+	-- Your plan's first, then the upgrades by how much.
+	local function order(d) return (J.ForPlan(d) and 0) or (d.fit == "up" and 1) or 2 end
 	table.sort(drops, function(a, b)
-		local ra, rb = (a.fit == "up" and 0) or (a.fit == "spec" and 1) or 2, (b.fit == "up" and 0) or (b.fit == "spec" and 1) or 2
+		local ra, rb = order(a), order(b)
 		if ra ~= rb then return ra < rb end
 		if a.fit == "up" and (a.up.pct or 1e9) ~= (b.up.pct or 1e9) then return (a.up.pct or 1e9) > (b.up.pct or 1e9) end
 		return a.id < b.id
 	end)
-	-- Upgrades only: a boss with none isn't shown at all.
-	if state.up and #drops == 0 then h:Hide() return y, ups end
+	-- A boss with nothing for you isn't shown at all.
+	if #drops == 0 then h:Hide() return y, ups, 0 end
 	h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("RIGHT", ui.rscroll.child, "RIGHT", 0, 0)
 	h.glyph:SetTexture(K.MEDIA .. (boss.trash and "icon-collect" or "icon-kill"))
 	h.glyph:SetVertexColor(BP.Color("textDim"))
@@ -871,7 +977,7 @@ local function drawBoss(boss, label, y)
 		y = y + DROP_H
 		if state.open == d.id .. ":" .. tostring(from.npc) then y = J.Details(d, from, y) end
 	end
-	return y + 10, ups
+	return y + 10, ups, #drops
 end
 
 -- The upgrade path of a Tier 0.5 set (Sets.Path): an intro, then a card a
@@ -918,7 +1024,7 @@ local function makeSide(parent, isFrom)
 	b:SetScript("OnClick", function(self)
 		if not (self.isFrom and self.id) then return end
 		-- Where it drops: the Dungeons tab's search for it.
-		state.kind, state.query, state.open = "dungeon", itemName(self.id), nil
+		state.kind, state.query, state.open, state.searchAll = "plan", itemName(self.id), nil, true
 		if ui.search then ui.search:SetText(state.query) end
 		J.Render()
 	end)
@@ -1664,7 +1770,9 @@ function J.Render(keepScroll)
 	if ui.detail then ui.detail:Hide() end
 	if ui.lock then ui.lock:Hide() end
 	if ui.whoseSets then ui.whoseSets:Hide() end
+	if state.kind ~= "sets" then state.kind = "plan" end
 	for _, b in ipairs(ui.kinds) do b:SetOn(b.key == state.kind) end
+	ui.flbis:SetShown(state.kind ~= "sets")
 	for _, b in ipairs(ui.shows) do b:SetOn(b.key == J.Show()); b:SetShown(state.kind ~= "sets") end
 	if state.kind == "sets" then
 		ui.search.hint:SetText("Sets and pieces")
@@ -1672,7 +1780,10 @@ function J.Render(keepScroll)
 	end
 	ui.search.hint:SetText("Items, bosses, places")
 	ui.pinAll:Hide()
-	local list = J.Instances(state.kind)
+	-- The Sets view's path (its intro, stages and upgrade link) off this view.
+	if ui.pathIntro then ui.pathIntro:Hide(); ui.stages:Reset() end
+	if ui.upLink then ui.upLink:Hide() end
+	local list = J.PlanInstances()
 	local sel = chosen(list)
 	drawList(list, state.query and nil or sel)
 	ui.heads:Reset(); ui.drops:Reset(); ui.wings:Reset(); ui.empty:Hide()
@@ -1680,10 +1791,10 @@ function J.Render(keepScroll)
 	local y = 8
 	if state.query then
 		if not J.TrashReady() then J.BuildTrash(function() J.Render() end) end
-		local hits = J.Search(state.query)
+		local hits = J.Search(state.query, state.searchAll)
 		ui.title:SetText('"' .. state.query .. '"')
-		ui.sub:SetText(#hits == 0 and "No drops match." or (#hits .. (#hits >= MAX_HITS and "+ drops" or (#hits == 1 and " drop" or " drops"))
-			.. ((J.Show() == "up" and " that are upgrades") or (state.all and "") or " for you") .. ", across every dungeon and raid"))
+		ui.sub:SetText(#hits == 0 and "No drops match in your runs. Every dungeon's loot is in Forever Leveling BiS." or (#hits .. (#hits >= MAX_HITS and "+ drops" or (#hits == 1 and " drop" or " drops"))
+			.. (state.show == "plan" and " for your plan, across " or " for your plan or upgrades, across ") .. (state.searchAll and "every dungeon and raid" or "your runs")))
 		-- Hits grouped under "Place · Boss".
 		local i = 1
 		while i <= #hits do
@@ -1694,7 +1805,7 @@ function J.Render(keepScroll)
 			y = drawBoss(boss, hit.inst.rec.name .. "  ·  " .. hit.boss.name, y)
 		end
 	elseif sel then
-		local total = 0
+		local total, shown = 0, 0
 		local lock = BP.Sets and BP.Sets.Lock(sel.rec.key)
 		if lock then y = J.DrawLock(lock, y) end
 		local wings = J.Wings(sel.rec)
@@ -1708,31 +1819,31 @@ function J.Render(keepScroll)
 				h:Show()
 				local top = y
 				y = y + WING_H
-				local ups = 0
+				local ups, n = 0, 0
 				for _, b in ipairs(g.bosses) do
-					local u
-					y, u = drawBoss(b, b.name, y)
-					ups = ups + u
+					local u, k
+					y, u, k = drawBoss(b, b.name, y)
+					ups, n = ups + u, n + k
 				end
-				total = total + ups
+				total, shown = total + ups, shown + n
 				h.count:SetText(ups > 0 and (ups .. (ups == 1 and " upgrade" or " upgrades")) or "")
-				-- Upgrades only, and none here: the heading goes too.
-				if state.up and ups == 0 then h:Hide(); y = top end
+				-- Nothing for you in the wing: the heading goes too.
+				if n == 0 then h:Hide(); y = top end
 			end
 		else
 			for _, b in ipairs(sel.rec.bosses or {}) do
-				local u
-				y, u = drawBoss(b, b.name, y)
-				total = total + u
+				local u, k
+				y, u, k = drawBoss(b, b.name, y)
+				total, shown = total + u, shown + k
 			end
 		end
 		-- Then the trash, once the mobs are read (the first time, a moment).
 		if J.TrashReady() then
 			local t = J.Trash(sel.rec)
 			if t then
-				local u
-				y, u = drawBoss(t, "Trash", y)
-				total = total + u
+				local u, k
+				y, u, k = drawBoss(t, "Trash", y)
+				total, shown = total + u, shown + k
 			end
 		else
 			J.BuildTrash(function() J.Render() end)
@@ -1741,17 +1852,22 @@ function J.Render(keepScroll)
 		ui.sub:SetText(J.Range(sel) .. ((sel.lo and sel.hi) and " levels" or "")
 			.. ((sel.entry and sel.entry < (sel.lo or 0)) and ("  ·  enter from " .. sel.entry) or "")
 			.. "  ·  " .. #(sel.rec.bosses or {}) .. " bosses"
+			.. ((sel.picks or 0) > 0 and ("  ·  " .. BP.UIKit.colored("accent", sel.picks .. (sel.picks == 1 and " pick" or " picks") .. " in your plan")) or "")
 			.. (total > 0 and ("  ·  " .. BP.UIKit.colored("success", total .. (total == 1 and " upgrade" or " upgrades") .. " for you")) or ""))
-		if state.up and y <= 8 and #(sel.rec.bosses or {}) > 0 then
-			ui.empty:SetText("Nothing that drops in " .. sel.rec.name .. " is an upgrade for you. For you or All drops shows the rest."); ui.empty:Show(); y = 80
+		if shown == 0 and #(sel.rec.bosses or {}) > 0 then
+			ui.empty:SetText("Nothing that drops in " .. sel.rec.name .. (state.show == "plan" and " is on your plan. All upgrades shows the rest." or " is on your plan or an upgrade for you.")
+				.. " Every drop is in Forever Leveling BiS's Dungeon loot."); ui.empty:Show(); y = lock and y or 80
 		end
 		if #(sel.rec.bosses or {}) == 0 then
 			ui.empty:SetText("Polestar has no loot list for " .. sel.rec.name .. "."); ui.empty:Show(); y = 80
 		end
 	else
-		ui.title:SetText("Dungeons")
+		ui.title:SetText("Your runs")
 		ui.sub:SetText("")
-		ui.empty:SetText("Polestar's Codex isn't loaded: its dungeons and their drops come from it."); ui.empty:Show(); y = 80
+		ui.empty:SetText(not codex() and "Polestar's Codex isn't loaded: its dungeons and their drops come from it."
+			or not BP.LastPlan and "Optimize in the Plan tab: this tab lists the dungeons and raids your plan runs, with what each drops for you. Every dungeon's loot is in Forever Leveling BiS."
+			or "Your plan doesn't run any dungeon or raid. Every dungeon's loot is in Forever Leveling BiS.")
+		ui.empty:Show(); y = 80
 	end
 	body:SetHeight(math.max(1, y))
 	if not keepScroll then ui.rscroll:SetVerticalScroll(0) end

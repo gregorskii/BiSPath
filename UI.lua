@@ -2920,20 +2920,21 @@ local LADDER_TIP = {
 	leveling = { "Quest rewards and drops you pick up on the way to 60, mostly green (uncommon) items.",
 		"Swap them out as soon as you can: the plan below lists what to get next, slot by slot." },
 	blues = { "Rare (blue) items from level-60 dungeons such as Stratholme, Scholomance and Blackrock Spire, and from their quests. The best of them is called your pre-raid best in slot (BiS).",
-		"Click to open the dungeons, each with what it drops for you." },
+		"Click to open your plan's dungeon runs, each with what it drops for you." },
 	d1 = { "Your class's blue dungeon set (Dungeon Set 1), eight pieces from the same level-60 dungeons. Wearing more pieces turns on set bonuses.",
 		"Click to see your set: each piece, where it drops, and which you have." },
 	t05 = { "Tier 0.5: a quest chain from level 58 upgrades your Dungeon Set 1 pieces, in four stages, into a stronger set.",
 		"Click to see the steps: who to talk to, what to bring and what it costs." },
 	raid = { "Epic (purple) gear from raids such as Onyxia's Lair, done with a raid group.",
-		"Click to open the raids, each with what it drops for you." },
+		"Click to open your plan's runs, each with what it drops for you." },
 }
 
 function BP.OpenJournal(kind, setId)
 	local J = BP.Journal
 	if not (J and J.state and frame) then return end
-	J.state.kind, J.state.query, J.state.open = kind, nil, nil
-	if kind == "sets" then J.state.set = setId or J.state.set else J.state.sel = setId end
+	J.state.kind, J.state.query, J.state.open = (kind == "sets") and "sets" or "plan", nil, nil
+	-- A place opened from elsewhere joins the list, even when the plan doesn't run it.
+	if kind == "sets" then J.state.set = setId or J.state.set else J.state.sel, J.state.extra = setId, setId end
 	selectTab("dungeons")
 end
 
@@ -3773,8 +3774,8 @@ local function build()
 		plan = { "1  Plan", "Set up: your spec, the level and gear you plan for, effort, gold and content. Optimize, then work through it in the next tabs." },
 		guide = { "2  Checklist", "What the plan takes: quests to have before your runs, what to buy, reputation, professions, groups, and each pick." },
 		quests = { "2  Quests", "Quests whose rewards beat what you wear: by where their next step is, with what to pick up before a dungeon." },
-		dungeons = { "2  Dungeons", "Every dungeon and raid: what drops for you, and the Tier 0.5 upgrade path." },
-		bis = { "2  Gear", "What you wear in each slot, and its upgrades fanning out: the best, 2nd to 5th. Other stages and classes too." },
+		dungeons = { "2  Dungeons", "The dungeons and raids your plan runs: your picks from each, then the other upgrades. And the Tier 0.5 upgrade path." },
+		bis = { "2  Gear", "What you wear in each slot, your plan's pick and the slot's best. Done slots framed in gold." },
 	}
 	for _, def in ipairs(TAB_DEFS) do
 		local t = CreateFrame("Button", nil, header)

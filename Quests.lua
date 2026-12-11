@@ -170,6 +170,8 @@ local function makeIcon(parent)
 		GameTooltip:AddLine("BiS Path: " .. (self.slot or "") .. "  ·  +" .. string.format("%.1f", self.gain or 0)
 			.. (self.gainPct and string.format(" (%d%%)", math.floor(self.gainPct + 0.5)) or ""), BP.Color("accent"))
 		if self.choice then GameTooltip:AddLine("One of the quest's rewards: you take one.", 0.7, 0.7, 0.7, true) end
+		local note = BP.UnscoredNote and BP.UnscoredNote(self.item)
+		if note then local wr, wg, wb = BP.Color("warning"); GameTooltip:AddLine(note, wr, wg, wb, true) end
 		GameTooltip:Show()
 	end)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)

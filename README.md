@@ -74,13 +74,12 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   and you see where you are and what's next. Hover a stage for what it is and how you get it;
   click it to open the dungeons, your Dungeon Set 1, its Tier 0.5 steps or the raids.
 - **Gear tab.** Your slots as the character panel lays them out. Beside each
-  slot is what you wear, and fanning out from it are the slot's best items, BiS to 5th, by your
-  spec's score for your plan's target. Ticks mark what you have, and items worse than yours are
-  dimmed. Pick a slot to list its five in the middle with their share of the best and where they
-  come from; right-click one to pin it. Switch the stage (your plan, your level, Pre-raid 60,
-  Raid 60), the spec, or the class: any class's lists, worked out quietly without changing your
-  plan, handy for alts. **Try on** shows your character wearing the BiS, on your race's Dressing
-  Room backdrop.
+  slot is what you wear, then your plan's pick for it, then the slot's best by your spec's score
+  when that's another item. A slot where you wear the best or the pick is framed in gold. Pick a
+  slot to see its pick and best in the middle, with their share of the best and where they come
+  from; right-click one to pin it. **Try on** shows your character wearing the plan's picks, on
+  your race's Dressing Room backdrop. To browse every item for a slot, **Open FLBiS** opens
+  Forever Leveling BiS.
 - **Dual talent and gear sets.** BiS Path follows the talent set you're in: with Two sets, a swap
   shows that spec's plan, tracker and route. It works out which of your equipment manager sets is
   each spec's (by name, else by what the set holds), says when you wear the other spec's set (a
@@ -92,9 +91,12 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   dungeon or elite step anywhere in its chain by name, and how far along you are; sort by gain,
   time or gain per hour, filter to solo or free, and **Guide me** opens just that chain in Polestar.
   Entering a zone where a chain's next step is, you're told in chat and on the tracker's Here tab.
-- **Dungeons and raids.** Every dungeon and raid, boss by boss, with what each drops and what it
-  is for you: an upgrade and by how much, gear for your spec, or not for you. A search finds an
-  item, a boss or a place across all of them.
+- **Dungeons and raids.** The dungeons and raids your plan runs (a pick drops there, a pick's
+  quest chain has a step inside, or a pick's quest asks for something that drops there), and the
+  one you're in. Boss by boss: your plan's picks first, then the other upgrades and by how much
+  (or switch to your plan's picks only).
+  A search finds an item, a boss or a place across your runs. Every drop of every dungeon is in
+  Forever Leveling BiS: **Open FLBiS** opens it.
 - **Sets and Tier 0.5.** Dungeon and raid sets with each piece's drop and which you have. A Tier
   0.5 set shows how to get each piece step by step: the stages, each quest with who gives it and
   where, the items, kills and gold it asks for with your counts, and the step you're on lit.
@@ -163,15 +165,15 @@ that chain in Polestar.
 
 <img src="docs/media/screenshots/quests.png" width="900" alt="The Quests tab: open-world chains, then what to pick up before Stratholme">
 
-**Dungeons.** What drops for you in each dungeon and raid, by boss, with any key or attunement it
-needs and its steps.
+**Dungeons.** The dungeons and raids your plan runs, by boss: your picks, then the other upgrades,
+with any key or attunement it needs and its steps.
 
 <img src="docs/media/screenshots/dungeons.png" width="900" alt="Blackrock Spire: its key, then the upgrades by boss">
 
-**Gear.** What you wear in each slot, its best to 5th fanning outward, and your character trying it
-on. Hover an item for where it comes from and what it gains you.
+**Gear.** What you wear in each slot, your plan's pick and the slot's best, done slots in gold, and
+your character trying the picks on. Hover an item for where it comes from and what it gains you.
 
-<img src="docs/media/screenshots/gear.png" width="440" alt="The Gear tab: each slot's list around your character"> <img src="docs/media/screenshots/gear-tooltip.png" width="440" alt="An item's tooltip: its rank, its source and its gain">
+<img src="docs/media/screenshots/gear.png" width="440" alt="The Gear tab: your plan's pick for each slot, around your character"> <img src="docs/media/screenshots/gear-tooltip.png" width="440" alt="An item's tooltip: its rank, its source and its gain">
 
 **The Checklist.** Quests to have before your runs, then a shopping list that ticks itself off from
 your bags, the groups to find and the items.
