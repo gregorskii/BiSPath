@@ -514,8 +514,7 @@ local function makeDrop(parent)
 	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	r:SetScript("OnClick", function(self)
 		if IsShiftKeyDown and IsShiftKeyDown() then
-			local link = GetItemInfo and select(2, GetItemInfo(self.d.id))
-			if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+			BP.LinkInChat(self.d.id)
 			return
 		end
 		local key = self.d.id .. ":" .. tostring(self.boss and self.boss.npc)
@@ -769,8 +768,7 @@ function J.Details(d, from, y)
 		end
 		p.link = K.pill(p, "Link in chat", function()
 			local o = ui.detail.open
-			local link = o and GetItemInfo and select(2, GetItemInfo(o.d.id))
-			if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+			if o then BP.LinkInChat(o.d.id) end
 		end)
 		p.link:SetHeight(26)
 		p.link:SetWidth(p.link.label:GetStringWidth() + 32)

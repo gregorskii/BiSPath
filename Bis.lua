@@ -117,12 +117,6 @@ local function whereText(id, n)
 	return out
 end
 
-local function linkOf(id)
-	local Info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-	local ok, _, link = pcall(Info or function() end, id)
-	return ok and link or nil
-end
-
 -- An item button: its icon in a quality frame, a rank badge in the corner,
 -- a tick when it's yours.
 local function makeIcon(parent)
@@ -176,8 +170,7 @@ local function makeIcon(parent)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	b:SetScript("OnClick", function(self, button)
 		if self.item and IsModifiedClick and IsModifiedClick("CHATLINK") then
-			local link = linkOf(self.item)
-			if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+			BP.LinkInChat(self.item)
 			return
 		end
 		if button == "RightButton" and self.rank and self.item and self.slotKey and not self.lookup then
@@ -190,6 +183,27 @@ local function makeIcon(parent)
 		V.Render()
 	end)
 	return b
+end
+
+-- The gold frame of a slot you have done: 3 px, outside the icon's own
+-- 1 px edge so it reads at a glance.
+local DONE_W = 3
+local function doneFrame(b, on)
+	if not b.doneEdge then
+		if not on then return end
+		b.doneEdge = {}
+		for i = 1, 4 do
+			local t = b:CreateTexture(nil, "OVERLAY", nil, 7)
+			t:SetColorTexture(1, 0.82, 0, 1)
+			b.doneEdge[i] = t
+		end
+		local e, w = b.doneEdge, DONE_W
+		e[1]:SetPoint("TOPLEFT", -w, w); e[1]:SetPoint("TOPRIGHT", w, w); e[1]:SetHeight(w)
+		e[2]:SetPoint("BOTTOMLEFT", -w, -w); e[2]:SetPoint("BOTTOMRIGHT", w, -w); e[2]:SetHeight(w)
+		e[3]:SetPoint("TOPLEFT", -w, 0); e[3]:SetPoint("BOTTOMLEFT", -w, 0); e[3]:SetWidth(w)
+		e[4]:SetPoint("TOPRIGHT", w, 0); e[4]:SetPoint("BOTTOMRIGHT", w, 0); e[4]:SetWidth(w)
+	end
+	for _, t in ipairs(b.doneEdge) do t:SetShown(on) end
 end
 
 local function fill(b, id, rank, opts)
@@ -586,6 +600,7 @@ function V.Render()
 		-- Already wearing the slot's best, or the plan's pick for it: the slot in gold.
 		local done = w ~= nil and ((wornRank and shownRank[wornRank] == 1) or (e and e.pick and e.pick.id == w)) or false
 		if done then BP.Border(r.worn, 1, 0.82, 0, 1) end
+		doneFrame(r.worn, done)
 		r.done = done
 		for i, b in ipairs(r.ranks) do
 			local id = top[i]

@@ -6,6 +6,31 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- Link in chat next to Guide me on the tracker's pick, its opened list rows,
+  and the Plan and Gear details panel.
+
+### Changed
+- Gear: a slot where you wear the best has a thicker gold frame (3 px), so it
+  stands out from the item colours around it.
+
+### Fixed
+- Inside a dungeon, BiS Path stopped with an error over and over ("attempt to
+  index a secret string value", Events.lua): the game keeps the calendar's
+  text secret in instances, and the Darkmoon Faire check read it. It now
+  skips it there and keeps the Faire dates it read outside.
+- Link in chat buttons and shift-click linking did nothing: they used a
+  function this client no longer has. They work again, and open a chat box
+  with the link when none is open.
+- Gear: an item you own stays on its slot's list even when its quest is done
+  (Fordring's Seal, the Virtuous Mitts), so a slot where you wear the best is
+  framed in gold.
+- Clicking an item in BiS Path's chat notes did nothing when the game hadn't
+  loaded that item yet: the link BiS Path built had trailing empty fields,
+  which this client won't open. It now builds the bare item link, which does.
+- Item links in BiS Path's chat notes show their tooltip on hover in the
+  chat window BiS Path prints to, also when a chat add-on made it.
+
 ## [0.2.31-alpha] - 2026-12-10
 
 ### Fixed

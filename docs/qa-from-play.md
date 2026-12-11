@@ -67,7 +67,8 @@ Each entry lists what the player asked, what the answer was and where it came fr
 
 - **What the Quests tab showed:** "Superior Armaments of Battle – Friend of the Dawn": Band of Piety, ~10 h, Solo.
 - **What was missed, part 1:** the quest's title names its gate. Friend / Honored / Revered / Exalted Amongst the Dawn mean that Argent Dawn standing. Below Friendly, Quartermaster Miranda Breechlock offers nothing.
-- **What was missed, part 2:** it's a repeatable turn-in of 30 Insignia of the Dawn and 30 Insignia of the Crusade (forever-db `quest_objective`). Those drop from the Scourge in Stratholme and Scholomance (to be confirmed on Forever), so it's dungeon farming, not a solo ~10 h.
+- **What was missed, part 2:** it's a repeatable turn-in of 30 Insignia of the Dawn and 30 Insignia of the Crusade (forever-db `quest_objective`). The insignia aren't drops. Each comes from one Argent Dawn resource turn-in (forever-db `quest_reward`): 30 Crypt Fiend Parts, Bone Fragments, Core of Elements, Dark Iron Scraps or Savage Fronds, a Craftsman's Writ, or a Writ of Safe Passage. The parts drop from level 55+ mobs of their kind (forever-db `item_source`). So the Friendly version is 60 turn-ins, about 1,800 parts, not a solo ~10 h. Honored, Revered and Exalted standing cut it to 20, 7 and 6 of each.
+- **Asked again in play:** "If I'm Friendly with the Argent Dawn, can I get the Friend of the Dawn ring?" Yes, Friendly opens the quest. The insignia are the real cost.
 - **Fix ideas:**
   - read the Armaments quests' standing from their title, or from a hand table with a source
   - when an objective item has no drop source in the data, say "unknown source", not a solo time

@@ -30,7 +30,7 @@ E.Now = now -- (tests)
 -- Where it is, from the holiday's text (the game says "... in Mulgore").
 local PLACES = { "Mulgore", "Elwynn Forest", "Elwynn", "Terokkar Forest", "Stormwind", "Thunder Bluff" }
 local function placeOf(text)
-	if type(text) ~= "string" then return nil end
+	if type(text) ~= "string" or (issecretvalue and issecretvalue(text)) then return nil end
 	for _, p in ipairs(PLACES) do
 		if text:find(p, 1, true) then
 			if p == "Elwynn" then return "Elwynn Forest" end
@@ -41,9 +41,13 @@ local function placeOf(text)
 	end
 end
 
+-- Whether a calendar event is the Faire: true, false, or nil when the client
+-- keeps its text secret (in an instance), so it can't be read.
 local function isFaire(ev)
-	local title = type(ev.title) == "string" and ev.title:lower() or ""
-	local tex = tostring(ev.iconTexture or ""):lower()
+	local rawTitle, rawTex = ev.title, ev.iconTexture
+	if (issecretvalue and (issecretvalue(rawTitle) or issecretvalue(rawTex))) then return nil end
+	local title = type(rawTitle) == "string" and rawTitle:lower() or ""
+	local tex = (type(rawTex) == "string" or type(rawTex) == "number") and tostring(rawTex):lower() or ""
 	return title:find("darkmoon", 1, true) ~= nil or tex:find("darkmoon", 1, true) ~= nil
 end
 
@@ -70,7 +74,10 @@ local function scan()
 			local okN, n = pcall(C.GetNumDayEvents, offset, day)
 			for i = 1, (okN and n) or 0 do
 				local okE, ev = pcall(C.GetDayEvent, offset, day, i)
-				if okE and type(ev) == "table" and isFaire(ev) then
+				local faire = okE and type(ev) == "table" and isFaire(ev)
+				-- Secret (in an instance): keep what was read outside.
+				if faire == nil and okE and type(ev) == "table" then return cache or {} end
+				if faire then
 					local s, f = stamp(ev.startTime), stamp(ev.endTime)
 					local key = tostring(s) .. ":" .. tostring(f)
 					if s and f and not seen[key] then

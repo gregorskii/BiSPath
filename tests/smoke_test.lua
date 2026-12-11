@@ -791,8 +791,8 @@ do
 	assert(ups[2].item == 1004 and ups[2].chance == 12, "then the rest, with the drop chance")
 	local said = catchChat(M.OnEnter)
 	-- Items as links: hover or click them in chat.
-	assert(said:find("Stratholme: Wrist |cffffffff|Hitem:1009::::::::::::|h[Item1009]|h|r (your pick, BiS; Baron Rivendare) drops here", 1, true)
-		and said:find("1 more upgrade: |cffffffff|Hitem:1004::::::::::::|h[Item1004]|h|r", 1, true), "a line on the way in, your BiS by name: " .. said)
+	assert(said:find("Stratholme: Wrist |cffffffff|Hitem:1009|h[Item1009]|h|r (your pick, BiS; Baron Rivendare) drops here", 1, true)
+		and said:find("1 more upgrade: |cffffffff|Hitem:1004|h[Item1004]|h|r", 1, true), "a line on the way in, your BiS by name: " .. said)
 	assert(M.RollText(1009):find("BiS", 1, true) and M.RollText(1009):find("Need", 1, true), "a roll for your BiS says so")
 	BP.Tracker.Show(); BP.Tracker.Refresh()
 	assert(BP.Tracker.Tab() == "here", "going in opens the Here tab")
@@ -2204,6 +2204,16 @@ do
 	assert(f and not f.open and Ev.FaireTag() == "Faire Jan 4", "closed: when it's back, " .. tostring(Ev.FaireTag()))
 	assert(BP.Tracker.Current(BP.LastPlan.slots).pick.id == 1009, "closed: its pick waits")
 	assert(BP.NowText(fe):find("closed", 1, true), "now line: closed")
+	-- In an instance the calendar's text is secret: no error, and the Faire
+	-- read outside is kept.
+	local secret = newproxy and newproxy() or {}
+	local realEvent = C_Calendar.GetDayEvent
+	issecretvalue = function(v) return v == secret end
+	C_Calendar.GetDayEvent = function() return { title = secret, iconTexture = secret } end
+	today = { year = 2026, month = 12, monthDay = 20, hour = 10, minute = 5 }
+	local okS, fs = pcall(Ev.Faire)
+	assert(okS and fs and Ev.FaireTag() == "Faire Jan 4", "secret calendar: kept, " .. tostring(fs))
+	issecretvalue, C_Calendar.GetDayEvent = nil, realEvent
 	BP.LastPlan = oldPlan
 	C_Calendar, C_DateAndTime = nil, nil
 	Ev.Forget()
@@ -3049,4 +3059,20 @@ do
 	C.Quest, BP.LastPlan = savedQ, savedPlan
 end
 print("boss items and hand-ins ok")
+
+-- Link in chat: into the open chat box, else a new one with the link; the
+-- link built without the game's has no trailing empty fields.
+do
+	local savedUtil, savedInfo = ChatFrameUtil, C_Item and C_Item.GetItemInfo
+	local inserted, opened
+	ChatFrameUtil = { InsertLink = function(l) inserted = l; return true end, OpenChat = function(l) opened = l end }
+	if C_Item then C_Item.GetItemInfo = function() return nil end end
+	assert(BP.LinkInChat(6948) and inserted:find("|Hitem:6948|h[", 1, true), "into the open chat box: " .. tostring(inserted))
+	ChatFrameUtil.InsertLink = function() return false end
+	assert(BP.LinkInChat(6948) and opened:find("|Hitem:6948|h", 1, true), "no chat box open: a new one")
+	assert(BP.LinkInChat(nil) == false, "no item, nothing")
+	ChatFrameUtil = savedUtil
+	if C_Item then C_Item.GetItemInfo = savedInfo end
+end
+print("link in chat ok")
 print("harness ok")

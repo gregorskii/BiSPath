@@ -818,8 +818,7 @@ local function makeRow(parent, i)
 		if not (e and e.pick) then return end
 		if button == "RightButton" then rowMenu(e)
 		elseif IsModifiedClick("CHATLINK") then
-			local _, link = (C_Item and C_Item.GetItemInfo or GetItemInfo)(e.pick.id)
-			if link then ChatEdit_InsertLink(link) end
+			BP.LinkInChat(e.pick.id)
 		elseif IsAltKeyDown() and BP.GoTo then
 			BP.GoTo(e)
 		elseif showDetails then
@@ -1313,8 +1312,7 @@ local function renderGuide(page)
 					r.search:SetShown(list.key ~= "vendor" and list.key ~= "quest" and not m.done and ahOpen and true or false)
 					r.onClick = function(self)
 						if IsModifiedClick("CHATLINK") then
-							local _, link = (C_Item and C_Item.GetItemInfo or GetItemInfo)(self.mat.item)
-							if link then ChatEdit_InsertLink(link) end
+							BP.LinkInChat(self.mat.item)
 							return
 						end
 						local s2 = BP.Settings()
@@ -1719,7 +1717,7 @@ local function buildFlyout()
 
 	-- Actions.
 	local bar = CreateFrame("Frame", nil, flyout)
-	bar:SetPoint("TOPLEFT", 12, -74); bar:SetPoint("TOPRIGHT", -12, -74); bar:SetHeight(58)
+	bar:SetPoint("TOPLEFT", 12, -74); bar:SetPoint("TOPRIGHT", -12, -74); bar:SetHeight(88)
 	flyout.go = primary(bar, "Take me there", function() BP.GoTo(flyout.entry) end, 150)
 	flyout.go:SetHeight(26)
 	flyout.go:SetPoint("TOPLEFT")
@@ -1742,13 +1740,22 @@ local function buildFlyout()
 		if open then open("") end
 	end)
 	flyout.flb:SetPoint("LEFT", flyout.lookup, "RIGHT", 6, 0)
+	flyout.chat = pill(bar, "Link in chat", function()
+		local e = flyout.entry
+		if e and e.pick then BP.LinkInChat(e.pick.id) end
+	end)
+	flyout.chat:SetPoint("TOPLEFT", flyout.lookup, "BOTTOMLEFT", 0, -6)
+	flyout.chat.tooltip = function(tt)
+		tt:AddLine("Link in chat")
+		tt:AddLine("This item in the chat box you are typing in, or a new one.", 0.7, 0.7, 0.7, true)
+	end
 	flyout.flb.tooltip = function(tt)
 		tt:AddLine("Open Forever Leveling BiS")
 		tt:AddLine("Its API cannot open the window on one item yet: find it under its slot.", 0.7, 0.7, 0.7, true)
 	end
 
 	flyout.scroll = scrollArea(flyout)
-	flyout.scroll:SetPoint("TOPLEFT", 16, -140)
+	flyout.scroll:SetPoint("TOPLEFT", 16, -170)
 	flyout.scroll:SetPoint("BOTTOMRIGHT", -12, 12)
 	flyout.regions = {}
 end

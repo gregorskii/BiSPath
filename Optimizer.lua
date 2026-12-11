@@ -1920,7 +1920,7 @@ local function run(progress, opts)
 		return k
 	end
 	local function listable(rows, itemId)
-		if #rows == 0 or classLocked(rows) then return false end
+		if classLocked(rows) then return false end
 		-- Forever's Tier 1 (crafted too): raid content.
 		if BP.Forever and BP.Forever.RAID_ITEMS[itemId] and not s.content.raids then return false end
 		-- PvP rank and honor gear (a vendor's, behind its rank): PvP's, all its rows.
@@ -1928,6 +1928,10 @@ local function run(progress, opts)
 			if isPvpItem(itemId) then return false end
 			for _, row in ipairs(rows) do if row.type == "pvp" then return false end end
 		end
+		-- Yours already (worn, bags, bank): on the list however you got it,
+		-- a quest you have done or a drop gone since (Fordring's Seal).
+		if not lookup and BP.Sets and BP.Sets.Have(itemId) then return true end
+		if #rows == 0 then return false end
 		for _, row in ipairs(rows) do
 			-- As the plan judges a row: the other faction's, or a race's or
 			-- class's, is no way for you; a level, standing or skill to earn is.

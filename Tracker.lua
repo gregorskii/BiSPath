@@ -395,6 +395,16 @@ local function build()
 		tt:AddLine("What this pick needs, here: the quest chain, this step's goals with your progress, things to bring, gold, reputation, time.", 0.7, 0.7, 0.7, true)
 		tt:AddLine("Right-click: BiS Path's details panel", 0.6, 0.6, 0.6)
 	end
+	-- Link: the pick's item into the chat box (one opens if none is).
+	frame.link = K.pill(body, "Link", function()
+		if frame.current then BP.LinkInChat(frame.current.pick.id) end
+	end)
+	frame.link:SetHeight(28)
+	frame.link:SetWidth(frame.link.label:GetStringWidth() + 32)
+	frame.link.tooltip = function(tt)
+		tt:AddLine("Link in chat")
+		tt:AddLine("This pick's item in the chat box you are typing in, or a new one.", 0.7, 0.7, 0.7, true)
+	end
 	frame.dlines = {}
 	frame.rows = {}
 	-- The zone's own section: a rule across, then a heading in the accent.
@@ -717,7 +727,7 @@ end
 -- BP.DetailLines, below the buttons. Returns the new y.
 local function clearDetails()
 	for _, fs in ipairs(frame.dlines) do fs:Hide() end
-	if frame.accGuide then frame.accGuide:Hide() end
+	if frame.accGuide then frame.accGuide:Hide(); frame.accLink:Hide() end
 	if frame.zArrow then frame.zArrow:Hide(); frame.zLink:Hide() end
 	frame.dn = 0
 end
@@ -766,10 +776,16 @@ local function detailsSection(e, y, indent, withButtons)
 				T.Refresh()
 			end, 100)
 			frame.accGuide:SetHeight(24)
+			frame.accLink = K.pill(frame.body, "Link in chat", function()
+				if frame.accEntry then BP.LinkInChat(frame.accEntry.pick.id) end
+			end)
+			frame.accLink:SetHeight(24)
+			frame.accLink:SetWidth(frame.accLink.label:GetStringWidth() + 32)
 		end
 		frame.accEntry = e
 		y = y + 4
 		frame.accGuide:ClearAllPoints(); frame.accGuide:SetPoint("TOPLEFT", TEXT_X + (indent or 0), -y); frame.accGuide:Show()
+		frame.accLink:ClearAllPoints(); frame.accLink:SetPoint("LEFT", frame.accGuide, "RIGHT", 6, 0); frame.accLink:Show()
 		y = y + 26
 	end
 	return y + 8
@@ -971,10 +987,10 @@ function T.ZoneDetails(z, y, hints)
 		end
 		frame.zLink = K.pill(frame.body, "Link in chat", function()
 			local it = frame.zEntry
-			local link = it and GetItemInfo and select(2, GetItemInfo(it.item))
-			if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+			if it then BP.LinkInChat(it.item) end
 		end)
 		frame.zLink:SetHeight(24)
+		frame.zLink:SetWidth(frame.zLink.label:GetStringWidth() + 32)
 	end
 	frame.zEntry = z
 	y = y + 4
@@ -1136,7 +1152,7 @@ end
 local function hidePlan()
 	clearDetails()
 	for _, r in ipairs(frame.rows) do r:Hide() end
-	frame.icon:Hide(); frame.name:Hide(); frame.src:Hide(); frame.now:Hide(); frame.go:Hide(); frame.open:Hide()
+	frame.icon:Hide(); frame.name:Hide(); frame.src:Hide(); frame.now:Hide(); frame.go:Hide(); frame.open:Hide(); frame.link:Hide()
 	frame.card:Hide(); frame.item:Hide()
 	if frame.more then frame.more:Hide() end
 	for i = 1, ALT_ROWS do local r = frame.zrows and frame.zrows[1000 + i]; if r then r:Hide() end end
@@ -1495,7 +1511,7 @@ function T.Refresh()
 	local y
 	if not current then
 		clearDetails()
-		frame.icon:Hide(); frame.name:Hide(); frame.src:Hide(); frame.now:Hide(); frame.go:Hide(); frame.open:Hide()
+		frame.icon:Hide(); frame.name:Hide(); frame.src:Hide(); frame.now:Hide(); frame.go:Hide(); frame.open:Hide(); frame.link:Hide()
 		frame.card:Hide(); frame.item:Hide(); frame.nowGlyph:Hide()
 		if frame.more then frame.more:Hide() end
 		frame.empty:SetText(total > 0 and "Every pick of the plan is in hand. Optimize again for the next ones."
@@ -1509,7 +1525,7 @@ function T.Refresh()
 	end
 	frame.empty:Hide()
 	frame.start:Hide()
-	frame.icon:Show(); frame.name:Show(); frame.src:Show(); frame.now:Show(); frame.go:Show(); frame.open:Show()
+	frame.icon:Show(); frame.name:Show(); frame.src:Show(); frame.now:Show(); frame.go:Show(); frame.open:Show(); frame.link:Show()
 	frame.card:Show(); frame.item:Show(); frame.nowGlyph:Show()
 	local spent = BP.PaceSpent and BP.PaceSpent(current.pick.id) or 0
 	local grey = T.GreyAt(current)
@@ -1539,6 +1555,7 @@ function T.Refresh()
 	frame.open:ClearAllPoints(); frame.open:SetPoint("LEFT", frame.go, "RIGHT", 8, 0)
 	frame.open.label:SetText(save().open == current.pick.id and "Less" or "Details")
 	frame.open:SetWidth(frame.open.label:GetStringWidth() + 32)
+	frame.link:ClearAllPoints(); frame.link:SetPoint("LEFT", frame.open, "RIGHT", 8, 0)
 	y = y + 28 + 10
 	clearDetails()
 	y = detailsSection(current, y, 0, false)

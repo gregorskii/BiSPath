@@ -859,6 +859,7 @@ end
 ---------------------------------------------------------------------------
 
 function BP.Print(msg)
+	if BP.HookChatFrame then BP.HookChatFrame(DEFAULT_CHAT_FRAME) end
 	DEFAULT_CHAT_FRAME:AddMessage("|c" .. BP.Hex("accent") .. "BiS Path|r " .. tostring(msg))
 end
 
@@ -888,26 +889,42 @@ end
 
 -- An item for chat: its link, so you can hover or click it (the game's
 -- link in its quality's colour; before the game has it, one built from
--- Polestar's name, which works the same).
+-- Polestar's name: "item:ID" alone, since this client opens no link
+-- whose empty fields trail it).
 function BP.ItemLink(id)
 	id = tonumber(id)
 	if not id then return "?" end
 	local Info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 	local ok, _, link = pcall(Info or function() end, id)
 	if ok and type(link) == "string" then return link end
-	return "|cffffffff|Hitem:" .. id .. "::::::::::::|h[" .. BP.ItemName(id) .. "]|h|r"
+	return "|cffffffff|Hitem:" .. id .. "|h[" .. BP.ItemName(id) .. "]|h|r"
+end
+
+-- Puts an item's link in the chat box you are typing in; with none open,
+-- opens one with the link in it. Returns true when the link went somewhere.
+function BP.LinkInChat(id)
+	if not tonumber(id) then return false end
+	local link = BP.ItemLink(id)
+	local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
+	if insert then
+		local ok, done = pcall(insert, link)
+		if ok and done then return true end
+	end
+	local open = (ChatFrameUtil and ChatFrameUtil.OpenChat) or _G.ChatFrame_OpenChat
+	if open then return (pcall(open, link)) end
+	return false
 end
 
 -- Item links in chat show their tooltip while the mouse is over them (the
 -- game shows one only on a click): BiS Path's notes name items to hover.
 do
 	local hooked, showing = {}, {}
-	local function hook()
-		for i = 1, (_G.NUM_CHAT_WINDOWS or 10) do
-			local cf = _G["ChatFrame" .. i]
-			if cf and cf.HookScript and not hooked[cf] then
-				hooked[cf] = true
+	local function hookFrame(cf)
+		if not (cf and cf.HookScript) or hooked[cf] then return end
+		hooked[cf] = true
+		pcall(function()
 				cf:HookScript("OnHyperlinkEnter", function(self, link)
+					if issecretvalue and issecretvalue(link) then return end
 					if type(link) == "string" and link:match("^item:") then
 						GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
 						pcall(GameTooltip.SetHyperlink, GameTooltip, link)
@@ -918,9 +935,14 @@ do
 				cf:HookScript("OnHyperlinkLeave", function(self)
 					if showing[self] then showing[self] = nil; GameTooltip:Hide() end
 				end)
-			end
-		end
+		end)
 	end
+	local function hook()
+		for i = 1, (_G.NUM_CHAT_WINDOWS or 10) do hookFrame(_G["ChatFrame" .. i]) end
+		hookFrame(_G.DEFAULT_CHAT_FRAME)
+	end
+	-- The frame BiS Path prints to may be a chat add-on's, made after login.
+	BP.HookChatFrame = hookFrame
 	local f = CreateFrame("Frame")
 	pcall(f.RegisterEvent, f, "PLAYER_LOGIN")
 	f:SetScript("OnEvent", function() pcall(hook) end)
