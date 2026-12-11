@@ -294,7 +294,7 @@ local function build()
 		return b
 	end
 	frame.fold = iconButton("chevron-up", -26, function() T.ToggleCollapsed() end, "Fold or open the tracker (or click its bar)")
-	frame.openApp = iconButton("window", -48, function() BP.Toggle("plan") end, "Open BiS Path")
+	frame.openApp = iconButton("window", -48, function() BP.Toggle(BP.Settings().lastTab or "plan") end, "Open BiS Path")
 	iconButton("close", -4, function() T.Hide(); BP.Print("Tracker hidden: /bpath tracker shows it again.") end, "Hide the tracker")
 	frame.bar = bar
 
@@ -886,7 +886,7 @@ end
 -- Which zone, dungeon or alt row is open (one at a time, like the picks).
 function T.ZoneKey(z)
 	if not z then return nil end
-	return ((z.owner and "a:") or (z.boss and "d:") or "q:") .. tostring(z.item)
+	return ((z.owner and "a:") or (z.boss and "d:") or (z.chain and "c:") or "q:") .. tostring(z.item)
 end
 
 -- A Polestar guide for a zone or dungeon upgrade, in a tab of its own (the
@@ -943,6 +943,15 @@ function T.ZoneDetails(z, y, hints)
 		add(gain .. (z.atLevel and (" at level " .. z.atLevel) or ""))
 		add("From " .. z.boss .. (z.chance and string.format(", %.0f%% chance", z.chance) or ""))
 		if z.planned then add(K.colored("accent", "A pick of your plan: Need it.")) end
+	elseif z.chain then
+		add(gain)
+		local c = z.chain
+		add((z.title or "A quest chain") .. (c.total > 1 and string.format(": %d of %d done", c.done, c.total) or "")
+			.. (z.seconds and (", " .. BP.EffortText(z.seconds) .. " to go") or ""))
+		if c.next then add("Next here: " .. c.next .. (z.npcName and (" from " .. z.npcName) or "")) end
+		for _, ch in ipairs(z.chips or {}) do
+			if ch.tone == "warning" or ch.tone == "danger" then add(K.colored(ch.tone, ch.text)) end
+		end
 	else
 		add(gain .. (z.atLevel and (", from level " .. z.atLevel) or ""))
 		add((z.title or "A quest") .. (z.npcName and (" from " .. z.npcName) or ""))
@@ -991,6 +1000,9 @@ local function zoneRowAt(i, z, y, hints)
 	if z.atLevel then name = name .. "  " .. K.colored("textMuted", "at " .. z.atLevel) end
 	if z.lasts then name = name .. "  " .. K.colored("accent", "lasts to " .. z.lasts) end
 	if z.greyAt then name = name .. "  " .. K.colored("warning", "grey at " .. z.greyAt) end
+	if z.chain and z.chain.total and z.chain.total > 1 then
+		name = name .. "  " .. K.colored("textMuted", string.format("%d/%d", z.chain.done or 0, z.chain.total) .. (z.seconds and (" · " .. BP.EffortText(z.seconds)) or ""))
+	end
 	local isOpen = save().zopen == T.ZoneKey(z)
 	r.name:SetText(name)
 	r.chev:SetTexture(K.MEDIA .. (isOpen and "chevron-down" or "chevron-right"))
@@ -1215,6 +1227,17 @@ local function placeSection(y)
 	for i = 1, #ups do
 		n = n + 1
 		y = zoneRowAt(n, ups[i], y, hints)
+	end
+	-- Quest chains for an upgrade whose next step is here.
+	local skipQ = {}
+	for _, u in ipairs(ups) do if u.quest then skipQ[u.quest] = true end end
+	local okC, chains = pcall(Z.ChainsHere, nil, skipQ)
+	if okC and type(chains) == "table" and #chains > 0 then
+		y = showHeader("chains", y + 8, { label = "Quest chains: next step here", count = tostring(#chains) })
+		for i = 1, #chains do
+			n = n + 1
+			y = zoneRowAt(n, chains[i], y, hints)
+		end
 	end
 	-- What your next levels open here.
 	local okS, soon = pcall(Z.Soon)
@@ -1618,7 +1641,7 @@ local function noteGains()
 			took = "  ·  " .. (partial and "timed " or "took ") .. BP.EffortText(spent):gsub("^~", "")
 				.. (partial and " (started part-way: not counted in your pace)" or (" (estimated " .. BP.EffortText(est):gsub("^~", "") .. ")"))
 		end
-		BP.Note("Got " .. (K and K.itemName(id) or ("item " .. id)) .. took .. "  ·  " .. left .. (left == 1 and " pick" or " picks") .. " left")
+		BP.Note("Got " .. BP.ItemLink(id) .. took .. "  ·  " .. left .. (left == 1 and " pick" or " picks") .. " left")
 		if BP.Moments and BP.Moments.NoteGot then BP.Moments.NoteGot() end
 	end
 	-- A craft pick whose reagents are now all in your bags: time to craft it.
@@ -1627,7 +1650,7 @@ local function noteGains()
 		if bits then
 			local now = short == 0
 			if now and ready[e.pick.id] == false then
-				BP.Note("Every reagent for " .. (K and K.itemName(e.pick.id) or ("item " .. e.pick.id)) .. " is in your bags: craft it.", true)
+				BP.Note("Every reagent for " .. BP.ItemLink(e.pick.id) .. " is in your bags: craft it.", true)
 			end
 			ready[e.pick.id] = now
 		end

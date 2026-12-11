@@ -20,9 +20,8 @@ local M = {}
 BP.Moments = M
 
 local function codex() return Polestar and Polestar.Codex end
-local function itemName(id)
-	return (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or ("item " .. tostring(id))
-end
+local function itemName(id) return BP.ItemName(id) end
+local function itemLink(id) return BP.ItemLink(id) end
 local function idOf(link) return type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil end
 local function level() return UnitLevel("player") or 1 end
 
@@ -71,6 +70,57 @@ function M.PlanRank(id)
 		rankCache[plan] = c
 	end
 	return c.rank[id], c.pick[id] or false
+end
+
+-- Your plan already goes for something better in this item's slot: the
+-- weakest of those picks (a ring or trinket: both slots' picks beat it), or
+-- nil. A +64% ring that is 27th for the slot, under your plan's Fordring's
+-- Seal, is no reason to farm. Plans for one spec only (a hybrid's scores are
+-- shares, not points).
+-- An item a pick's quest asks for (the Devout Skirt, for Anthion's Parting
+-- Words and its Virtuous Skirt): that pick's id, else nil. Cached per plan.
+local neededCache = setmetatable({}, { __mode = "k" })
+function M.NeededFor(id)
+	local plan = BP.LastPlan
+	if not plan then return nil end
+	local map = neededCache[plan]
+	if not map then
+		map = {}
+		local C = codex()
+		for _, e in ipairs(plan.slots or {}) do
+			local row = e.pick and not e.have and e.src and e.src.row
+			local qid = row and row.type == "quest" and row.src and row.src.quest
+			local q = qid and C and C.Quest and C.Quest(qid)
+			for _, o in ipairs(q and q.objectives or {}) do
+				if o.type == "item" and o.id and not map[o.id] then map[o.id] = e.pick.id end
+			end
+		end
+		neededCache[plan] = map
+	end
+	return map[id]
+end
+
+local MAINS, OFFS = { w2h = true, w1h = true, wmh = true }, { woh = true, shield = true, held = true }
+function M.BelowPlan(id)
+	local plan = BP.LastPlan
+	if not plan or (plan.lines and #plan.lines > 1) then return nil end
+	if M.NeededFor(id) then return nil end -- a pick's quest asks for it
+	local IDB = Polestar and Polestar.ItemDB
+	local it = IDB and IDB.Get and IDB.Get(id)
+	local g = it and BP.INV_GROUP[it.inv]
+	local mine = g and BP.SpecScore and BP.SpecScore(id)
+	if not mine then return nil end
+	local weakest
+	for _, e in ipairs(plan.slots or {}) do
+		local key = e.slot and e.slot.key
+		local sg = e.slot and (e.slot.group or e.slot.key)
+		if sg == g or (key == "mainhand" and MAINS[g]) or (key == "offhand" and OFFS[g]) then
+			local p = e.pick
+			if not (p and not e.have and p.id ~= id and (p.score or 0) > mine + 0.5) then return nil end
+			if not weakest or p.score < weakest.score then weakest = p end
+		end
+	end
+	return weakest and weakest.id or nil
 end
 
 -- What an item would be for you, now or (within `ahead` levels) when you can
@@ -136,11 +186,15 @@ function M.DungeonUpgrades(inst)
 	inst = inst or M.Instance()
 	if not inst then return {} end
 	local s = BP.Settings()
-	local key = tostring(inst.key) .. ":" .. level() .. ":" .. tostring(s.minUpgrade) .. ":" .. tostring(BP.EffectiveSpecMode()) .. ":" .. tostring(BP.LastPlan)
+	-- Every boss's drops, not only the Codex's 30 (Journal's index, read a slice a frame).
+	local J = BP.Journal
+	local ready = J and J.TrashReady and J.TrashReady()
+	if J and J.BuildTrash and not ready then J.BuildTrash() end
+	local key = tostring(inst.key) .. ":" .. level() .. ":" .. tostring(s.minUpgrade) .. ":" .. tostring(BP.EffectiveSpecMode()) .. ":" .. tostring(BP.LastPlan) .. ":" .. tostring(ready)
 	if dcache.key == key then return dcache.list end
 	local picks, out, seen = planPicks(), {}, {}
 	for _, boss in ipairs(inst.bosses or {}) do
-		for _, id in ipairs(boss.items or {}) do
+		for _, id in ipairs(BP.Journal and BP.Journal.BossItems and BP.Journal.BossItems(boss) or boss.items or {}) do
 			if not seen[id] then
 				seen[id] = true
 				local planned = picks[id]
@@ -234,7 +288,7 @@ function M.DungeonLoot(inst)
 	end
 	for _, boss in ipairs(inst.bosses or {}) do
 		local items = {}
-		for _, id in ipairs(boss.items or {}) do
+		for _, id in ipairs(BP.Journal and BP.Journal.BossItems and BP.Journal.BossItems(boss) or boss.items or {}) do
 			if not seen[id] then
 				seen[id] = true
 				local e = entry(id, chanceOf(id, boss.npc))
@@ -318,22 +372,26 @@ local function onEnter()
 		if r.picked or r.rank == 1 then
 			local where = r.boss and (r.chance and string.format("%s, %.0f%%", r.boss, r.chance) or r.boss)
 			local tag = (r.picked and "your pick" or "") .. (r.rank and ((r.picked and ", " or "") .. RANK[r.rank]) or "")
-			lead[#lead + 1] = (hints and r.slot or (r.slot .. " " .. itemName(r.item))) .. " (" .. tag .. (where and ("; " .. where) or "") .. ")"
+			lead[#lead + 1] = (hints and r.slot or (r.slot .. " " .. itemLink(r.item))) .. " (" .. tag .. (where and ("; " .. where) or "") .. ")"
 			r._lead = true
 		end
 	end
+	local others = 0 -- upgrades past the plan's leads, worth a run (not below your plan's picks)
+	for _, r in ipairs(ups) do
+		if not r._lead and not M.BelowPlan(r.item) then others = others + 1 end
+	end
 	for _, r in ipairs(ups) do
 		if #bits >= 3 then break end
-		if not r._lead then
+		if not r._lead and not M.BelowPlan(r.item) then
 			local gain = BP.GainText({ gainPct = r.pct, newSlot = r.pct == nil, value = r.points })
-			bits[#bits + 1] = (hints and r.slot or itemName(r.item)) .. " " .. gain .. (r.rank == 2 and " 2nd" or "") .. (r.boss and (" (" .. r.boss .. ")") or "")
+			bits[#bits + 1] = (hints and r.slot or itemLink(r.item)) .. " " .. gain .. (r.rank == 2 and " 2nd" or "") .. (r.boss and (" (" .. r.boss .. ")") or "")
 		end
 	end
 	for _, r in ipairs(ups) do r._lead = nil end
 	local head = inst.name .. ": "
 	if #lead > 0 then
 		head = head .. table.concat(lead, ", ") .. (#lead == 1 and " drops here" or " drop here")
-		local rest = #ups - #lead
+		local rest = others
 		if rest > 0 then head = head .. "  ·  " .. rest .. (rest == 1 and " more upgrade: " or " more upgrades: ") .. table.concat(bits, "; ") end
 		BP.Note(head)
 	else
@@ -520,7 +578,7 @@ end
 
 local function askBuyback(id)
 	if not StaticPopupDialogs or not StaticPopup_Show then
-		BP.Print("You sold " .. itemName(id) .. ", which your plan needs: buy it back from the vendor's Buyback tab.")
+		BP.Print("You sold " .. itemLink(id) .. ", which your plan needs: buy it back from the vendor's Buyback tab.")
 		return
 	end
 	StaticPopupDialogs.BISPATH_BUYBACK = StaticPopupDialogs.BISPATH_BUYBACK or {
@@ -598,8 +656,8 @@ function M.CheckDrift(invSlot)
 	end
 	if #dropped > 0 then
 		local names = {}
-		for _, e in ipairs(dropped) do names[#names + 1] = itemName(e.pick.id) .. " (" .. (e.slot.label or "") .. ")" end
-		BP.Note("You equipped " .. (worn and itemName(worn) or "something better") .. ": "
+		for _, e in ipairs(dropped) do names[#names + 1] = itemLink(e.pick.id) .. " (" .. (e.slot.label or "") .. ")" end
+		BP.Note("You equipped " .. (worn and itemLink(worn) or "something better") .. ": "
 			.. table.concat(names, ", ") .. (#dropped == 1 and " is" or " are") .. " no longer worth it and "
 			.. (#dropped == 1 and "leaves" or "leave") .. " the plan.", true)
 		if BP.SavePlan then pcall(BP.SavePlan, plan) end

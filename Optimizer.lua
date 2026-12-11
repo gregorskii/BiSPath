@@ -122,7 +122,9 @@ local questKind
 -- send you anywhere (a Tier 0.5 stage's Dungeon Set piece you have), nor a
 -- material that comes from disenchanting; of the places left, the one most
 -- objectives are in. The Checklist's quests to have before your runs.
-function BP.QuestInstance(questId)
+-- tradeable: false leaves out items that can be traded (bind on equip, or
+-- not at all, as the game says): the auction house sells them.
+function BP.QuestInstance(questId, tradeable)
 	local C = codex()
 	local q = questId and C and C.Quest(questId)
 	if not q then return nil end
@@ -140,7 +142,10 @@ function BP.QuestInstance(questId)
 		elseif o.type == "item" and o.id and not (F and F.DISENCHANT and F.DISENCHANT[o.id]) then
 			local Count = (C_Item and C_Item.GetItemCount) or GetItemCount
 			local okC, n = pcall(Count or function() return 0 end, o.id, true)
-			if not (okC and type(n) == "number" and n >= (o.count or 1)) then
+			local Bind = tradeable == false and Polestar and Polestar.Compat and Polestar.Compat.ItemBinding
+			local okB, bind = pcall(Bind or function() end, o.id)
+			local sold = okB and (bind == 0 or bind == 2)
+			if not sold and not (okC and type(n) == "number" and n >= (o.count or 1)) then
 				local it = (F and F.Patch and F.Patch(o.id)) or C.Item(o.id) -- (raids Forever lacks left out)
 				for _, s in ipairs(it and it.sources or {}) do
 					if s.type == "drop" then
@@ -186,6 +191,70 @@ function questKind(questId)
 	return kind, extra, group, where
 end
 
+-- The dungeon a quest of a chain takes you into, or nil: its objectives
+-- (BP.QuestInstance, leaving out what the auction house sells), its giver or
+-- turn-in standing inside one (Holy Bologna's Lorekeeper, in Dire Maul's
+-- library), or the dungeon drop it starts from when that can't be bought
+-- (Dire Maul's class books). Raids are the raid checks' business.
+local stepCache = {}
+local function stepDungeon(q)
+	if type(q) == "number" then q = codex() and codex().Quest(q) end
+	if type(q) ~= "table" or not q.id then return nil end
+	if stepCache[q.id] ~= nil then return stepCache[q.id] or nil end
+	local C = codex()
+	local inst = BP.QuestInstance(q.id, false)
+	local function inside(npcs)
+		local where
+		for _, id in ipairs(type(npcs) == "table" and npcs or {}) do
+			local npc = C.Npc(id)
+			local k, i = nil, nil
+			if npc and npc.instance then k, i = instanceKind(npc.instance) end
+			if k ~= "dungeons" then return nil end -- one outside will do
+			where = where or i
+		end
+		return where
+	end
+	inst = inst or inside(type(q.start) == "table" and q.start.npc) or inside(type(q["end"]) == "table" and q["end"].npc)
+	if not inst then
+		local K = Polestar and Polestar.Compat
+		for _, id in ipairs(type(q.start) == "table" and type(q.start.item) == "table" and q.start.item or {}) do
+			local okB, bind = pcall(K and K.ItemBinding or function() end, id)
+			local Count = (C_Item and C_Item.GetItemCount) or GetItemCount
+			local okC, n = pcall(Count or function() return 0 end, id, true)
+			local held = okC and type(n) == "number" and n > 0
+			if not held and not (okB and (bind == 0 or bind == 2)) then
+				local it = C.Item(id)
+				for _, src in ipairs(it and it.sources or {}) do
+					local k, i
+					if src.type == "drop" then
+						if src.instance then k, i = instanceKind(src.instance) else k, i = npcInstance(src.npc) end
+					end
+					if k == "dungeons" then inst = i; break end
+				end
+			end
+			if inst then break end
+		end
+	end
+	if inst and inst.kind == "raid" then inst = nil end
+	stepCache[q.id] = inst or false
+	return inst
+end
+BP.StepDungeon = stepDungeon
+
+-- A quest done with a group: the game's own tag (Elite or Group, tag 1),
+-- else Forever.lua's ELITE_QUESTS. The game answers for quests it has seen
+-- (in your log, or cached), so the table covers the rest.
+function BP.QuestElite(questId)
+	local F = BP.Forever
+	if F and F.ELITE_QUESTS and F.ELITE_QUESTS[questId] then return true end
+	local get = C_QuestLog and C_QuestLog.GetQuestTagInfo
+	if get then
+		local ok, info = pcall(get, questId)
+		if ok and type(info) == "table" and info.tagID == 1 then return true end
+	end
+	return false
+end
+
 -- The whole chain's time, quest by quest, at Polestar's own rates (its
 -- Lookup.KillSeconds for kills; a minute an item, half a minute an object, two
 -- for anything else). Polestar's estimate for a quest reward counts the reward
@@ -195,7 +264,7 @@ end
 local QUEST_BASE, QUEST_OBJECT, QUEST_EVENT = 300, 30, 120
 local chainCache, chainReps, chainFlags = {}, {}, {}
 function BP.ClearChainCache()
-	chainCache, chainReps, chainFlags = {}, {}, {}
+	chainCache, chainReps, chainFlags, stepCache = {}, {}, {}, {}
 	if BP._onChainClear then BP._onChainClear() end -- (sources judged from them: the session caches below)
 end
 BP.On("LOGIN", function()
@@ -310,6 +379,19 @@ local function chainSeconds(questId)
 			for _, o in ipairs(q.objectives or {}) do
 				if F and ((o.type == "kill" and F.NpcGone(o.id)) or (o.type == "item" and F.ItemGone(o.id))) then flags.gone = true end
 				if (o.type == "kill" and npcInstance(o.id) == "raids") or (o.type == "item" and raidOnly(o.id)) then flags.raid = true end
+				-- An elite to kill on the way: a group may be needed.
+				if o.type == "kill" and o.id and not flags.elite then
+					local npc = C.Npc(o.id)
+					if npc and npc.elite and not npc.instance then flags.elite = q.title or true; flags.eliteId = q.id end
+				end
+			end
+			-- Or a quest the game tags Elite, or Forever.lua knows is (Ve'han's Fall).
+			if not flags.elite and q.id and BP.QuestElite(q.id) then flags.elite = q.title or true; flags.eliteId = q.id end
+			-- A step done inside a dungeon (Nekrum's Medallion, from Zul'Farrak, on
+			-- the way to Saving Sharpbeak): the whole chain needs that run.
+			if q.id and not flags.dungeon then
+				local inst = stepDungeon(q)
+				if inst then flags.dungeon = { key = inst.key, name = inst.name, quest = q.title, id = q.id } end
 			end
 			-- Standings the chain wants: a stage's own (Brutal Politics: the
 			-- Magram), the reward quest's too, and its givers' and turn-ins'
@@ -667,6 +749,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	local roughStep -- a quest of the chain asks for an item no data places
 	local chainQuests -- quests in the chain, the reward's included
 	local chainSteps -- { [questId] = seconds }: the chain's steps inside this source's time
+	local dungeonStep, eliteStep, eliteId -- the chain's first step in a dungeon ({ key, name, quest, id }), and its first elite (the quest's title, id)
 	local skillNeed -- a craft's skill-ups, shared per profession
 	local viaCrafter -- a craft someone else makes for you
 	-- Polestar's time for the source; its reputation part is redone below.
@@ -686,6 +769,13 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		local raidRep = false
 		for _, n in ipairs(reps or {}) do if RAID_REP[n.faction] then raidRep = true end end
 		if kind ~= "raids" and ((flags and flags.raid) or raidRep) then kind, extra, where = "raids", RAID_RUN, nil end
+		-- An earlier step in a dungeon makes the chain a dungeon's; an elite on
+		-- the way, a group's.
+		if kind == "quests" and flags and flags.dungeon then kind, extra, where = "dungeons", DUNGEON_RUN, flags.dungeon end
+		if flags and flags.elite and kind == "quests" then group = true end
+		dungeonStep = flags and flags.dungeon and BP.DataCopy(flags.dungeon) or nil
+		eliteStep = flags and flags.elite or nil
+		eliteId = flags and flags.eliteId or nil
 		-- Polestar's own four hours a standing for the reward quest's gate: the
 		-- chain counts the real reputation to earn instead.
 		local q = src.quest and codex() and codex().Quest(src.quest)
@@ -795,7 +885,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	end
 	if not kind then return nil end
 	return { kind = kind, seconds = base + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds, skillNeed = skillNeed, viaCrafter = viaCrafter, unverified = unverified,
-		rough = roughStep, chainQuests = chainQuests, chainSteps = chainSteps,
+		rough = roughStep, chainQuests = chainQuests, chainSteps = chainSteps, dungeonStep = dungeonStep, eliteStep = eliteStep, eliteId = eliteId,
 		-- A raid drop: raids lock for the week, so its runs are weeks.
 		weeks = (kind == "raids" and bundle and bundle.p and bundle.p > 0) and math.ceil(1 / bundle.p) or nil,
 		noGuide = (row.guideable == false) or nil }
@@ -1091,6 +1181,91 @@ local function judgeRow(row, target, bl, itemId, p)
 end
 
 BP.JudgeSource = judgeRow -- (for the tests)
+
+-- The Quests tab's list from one run's catalogue (run passes its own scan,
+-- caches and judging): quest rewards you'd gain from, grouped per quest.
+-- Each: { quest, title, items = { { id, slot, gain, gainPct } best first },
+-- kind, seconds, gold, group, chainQuests, dungeonStep, eliteStep, repNeeds,
+-- keyNeed, row }. Raids and PvP only when the plan has them on.
+local QUESTS_PER_GROUP = 6 -- the scan's rough-best quest rewards per slot group
+function BP.QuestUpgradesFrom(a)
+	local slotOf = {}
+	for _, slot in ipairs(BP.SLOTS) do
+		for _, g in ipairs(a.slotGroups[slot.key] or {}) do slotOf[g] = slotOf[g] or slot end
+	end
+	local done = function(q)
+		if not (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) then return false end
+		local ok, v = pcall(C_QuestLog.IsQuestFlaggedCompleted, q)
+		return ok and v == true
+	end
+	local byQuest, out, seen = {}, {}, {}
+	for g in pairs(a.need) do
+		local list = a.groups[g] and a.groups[g].quests or {}
+		for i, e in ipairs(list) do
+			if i > QUESTS_PER_GROUP then break end
+			if not seen[e.id] and not a.skip(e.id) and not (BP.Sets and BP.Sets.Have(e.id)) then
+				seen[e.id] = true
+				local slot = slotOf[g]
+				local gt = a.gain(e.id, slot)
+				local value = gt.value or 0
+				if value > 0 and not gt.have and not gt.small then
+					for _, row in ipairs(a.rows(e.id)) do
+						local q = row.type == "quest" and row.src and row.src.quest
+						if q and not done(q) then
+							local j = a.judge(row, e.id)
+							if j and (j.kind ~= "raids" or a.raids) and (j.kind ~= "pvp" or a.pvp) then
+								local en = byQuest[q]
+								if not en then
+									en = { quest = q, items = {} }
+									byQuest[q] = en
+									out[#out + 1] = en
+								end
+								-- (judged once per reward: the same quest, so the same chain)
+								if not en.seconds then
+									en.title = row.label or (row.src and row.src.name)
+									en.kind, en.seconds, en.gold, en.goldNote, en.group = j.kind, j.seconds, j.gold, j.goldNote, j.group
+									en.chainQuests, en.eliteStep, en.eliteId = j.chainQuests, j.eliteStep, j.eliteId
+									en.rough = j.rough -- a step asks for an item no data places (the Armaments' insignia)
+									en.dungeonStep, en.repNeeds, en.keyNeed = BP.DataCopy(j.dungeonStep), BP.DataCopy(j.repNeeds), BP.DataCopy(j.keyNeed)
+									en.row = BP.DataCopy(row)
+								end
+								local have = false
+								for _, it in ipairs(en.items) do if it.id == e.id then have = true end end
+								if not have then
+									en.items[#en.items + 1] = { id = e.id, slot = slot and slot.label, gain = value, gainPct = gt.gainPct, newSlot = gt.newSlot }
+								end
+							end
+						end
+					end
+				end
+			end
+			if a.tick then a.tick() end
+		end
+	end
+	for _, en in ipairs(out) do
+		table.sort(en.items, function(x, y) if x.gain ~= y.gain then return x.gain > y.gain end return x.id < y.id end)
+		en.gain = en.items[1] and en.items[1].gain or 0
+	end
+	-- Quests that give the very same rewards (Superior Armaments of Battle at
+	-- Friendly, Honored, Revered and Exalted): only the quickest.
+	local function sig(en)
+		local ids = {}
+		for _, it in ipairs(en.items) do ids[#ids + 1] = it.id end
+		table.sort(ids)
+		return table.concat(ids, ",")
+	end
+	local best = {}
+	for _, en in ipairs(out) do
+		local k = sig(en)
+		if not best[k] or (en.seconds or 0) < (best[k].seconds or 0) then best[k] = en end
+	end
+	local kept = {}
+	for _, en in ipairs(out) do if best[sig(en)] == en then kept[#kept + 1] = en end end
+	out = kept
+	table.sort(out, function(x, y) if x.gain ~= y.gain then return x.gain > y.gain end return x.quest < y.quest end)
+	return out
+end
+
 
 ---------------------------------------------------------------------------
 -- Bundles: picks that share runs (one dungeon, one raid, one mob to farm)
@@ -1426,6 +1601,7 @@ local function run(progress, opts)
 	dropEstimates()
 	-- The set pieces you hold may have changed since the last run.
 	if BP.Sets and BP.Sets.ForgetHeld then BP.Sets.ForgetHeld() end
+	if BP.ForgetOwned then BP.ForgetOwned() end
 	local s = BP.Settings()
 	local FLB = BP.FLB()
 	local PS = Polestar
@@ -1861,7 +2037,24 @@ local function run(progress, opts)
 	phase("pick per slot")
 	local plan = { target = target, targetMode = BP.TargetMode(), effort = s.effort, spec = lines[1].spec or spec, setup = setup, classFile = classFile, slots = {}, lines = lines, exact = exact, specMode = mode,
 		specPin = (not opts.spec and not lookup and BP.PinnedSpec) and BP.PinnedSpec() or nil }
+	-- The best you own for the slot (Zone.lua's BP.OwnedCompare: worn, bags,
+	-- and the gear set of the spec you plan for; weapons as your hands, rings
+	-- and trinkets against the weaker of your best two). -> item's total, the
+	-- yardstick's total, or nil.
+	local function ownedRef(id, line)
+		if lookup or not BP.OwnedCompare then return nil end
+		return BP.OwnedCompare(id, function(oid)
+			if line.weightsOnly or not FLB.ScoreItem then
+				local rec = PS.ItemDB.Get(oid)
+				return rec and rough(rec, line.weights)
+			end
+			local okS, v = pcall(FLB.ScoreItem, oid, nil, line.index)
+			return okS and v or nil
+		end)
+	end
 	-- FLBiS's gain over what is worn, per line; "have" only when no line gains.
+	-- When something you hold beats what you wear (Redemption in your bags),
+	-- the gain is over that instead.
 	local function gains(en, id)
 		en.gains, en.value = {}, 0
 		if lookup then return end -- another class: nothing worn to gain over
@@ -1895,6 +2088,10 @@ local function run(progress, opts)
 				if gn ~= nil then cache.gains[gk] = gc end
 			end
 			local gn = gc.gn
+			if gn ~= nil and type(gc.sc) == "number" then
+				local cand, ref = ownedRef(id, line)
+				if ref and ref > (gc.sc - gn) + 0.05 then gn = cand - ref end
+			end
 			-- The set bonuses each side carries (FLBiS's gain has none for a
 			-- set you'd only complete): this piece's share less the worn one's.
 			if gn ~= nil then
@@ -2049,6 +2246,26 @@ local function run(progress, opts)
 		end
 		entry.pool = pool
 		plan.slots[#plan.slots + 1] = entry
+	end
+
+	-- Quests with items you need (the Quests tab): every quest reward that is
+	-- an upgrade, whatever your effort, with how its chain rates (time, gold,
+	-- a dungeon or an elite on the way). One entry per quest: its rewards that
+	-- you'd gain from, best first (you take one).
+	if not lookup and not opts.spec then
+		phase("quest upgrades")
+		plan.quests = BP.QuestUpgradesFrom({
+			groups = scan.groups, byId = scan.byId, need = need, slotGroups = slotGroups,
+			skip = function(id) return bl.item[id] or s.skips[id] end,
+			rows = function(id)
+				local rows = cache.rows[id]
+				if not rows then rows = BP.ItemSources(id, true); cache.rows[id] = rows end
+				return rows
+			end,
+			judge = function(row, id) return judgeRow(row, target, bl, id, me) end,
+			gain = function(id, slot) local t = { slot = slot }; gains(t, id); return t end,
+			raids = s.content.raids, pvp = s.content.pvp, tick = tick,
+		})
 	end
 
 	-- Bundling pass: a better item whose own source is over the effort cap
@@ -2331,6 +2548,7 @@ local function planData(plan)
 			runs = b.runs, runsAlone = b.runsAlone, members = members }
 	end
 	out.conflicts = BP.DataCopy(plan.conflicts)
+	out.quests = BP.DataCopy(plan.quests)
 	return out
 end
 
@@ -2404,7 +2622,7 @@ function BP.RestorePlan(saved)
 	local slotByKey = {}
 	for _, sl in ipairs(BP.SLOTS) do slotByKey[sl.key] = sl end
 	local plan = { slots = {}, lines = saved.lines or {}, bundles = {}, restored = true, savedAt = saved.at,
-		conflicts = BP.DataCopy(saved.conflicts), slotEffort = BP.DataCopy(saved.slotEffort) }
+		conflicts = BP.DataCopy(saved.conflicts), slotEffort = BP.DataCopy(saved.slotEffort), quests = BP.DataCopy(saved.quests) }
 	for _, k in ipairs(PLAN_FIELDS) do plan[k] = saved[k] end
 	local bySlot = {}
 	for _, d in ipairs(saved.slots) do

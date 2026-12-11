@@ -6,6 +6,71 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- Quests tab: every quest whose reward beats what you wear, from your last
+  Optimize, whatever your effort setting. Each row shows the rewards (you take
+  one), the time, the gold, a dungeon or elite anywhere in the chain (by name:
+  "Dungeon: Zul'Farrak (Nekrum's Medallion)"), and how far along the chain you
+  are. Sort by most gain, quickest or gain per hour; filter to Solo or No
+  gold. Guide me opens Polestar's guide to just that quest and its chain.
+  The list comes in sections by where each chain's next step is: Open world
+  (do these now), then each dungeon with the quests to pick up before you go
+  in, their givers, and which you already hold.
+- Zone alerts and the tracker's Here tab list quest chains for an upgrade
+  whose next step is in the zone you're in, with how far along you are, the
+  time left and any dungeon or elite on the way.
+- Dungeons in wings show each wing's bosses under its own heading, with
+  its upgrades: Stratholme's Living side (Main Gate) and Undead side (Service
+  Entrance), Dire Maul's East, West and North, Scarlet Monastery's Graveyard,
+  Library, Armory and Cathedral.
+- Items in BiS Path's chat notes are links: hover one for its tooltip (any
+  item link in chat now shows its tooltip on hover), click it as usual. No
+  more "item 276336" before the game has loaded an item.
+- Gear tab: a slot you already wear at its best, or at your plan's pick, is
+  framed in gold.
+
+### Changed
+- Gains are measured against the best you hold for the slot: worn, in your
+  bags, or in the gear set of the spec you plan for. Planning Holy while you
+  quest in Shadow gear no longer offers staves that are worse than the
+  Redemption in your bags.
+- The tabs read as the way you use BiS Path: Plan, then Checklist, Quests,
+  Dungeons and Gear (was BiS), each with its count (picks to get, quests with an
+  upgrade, dungeons to run); Settings at the right. The header adds what's
+  left to get and its time. Optimize takes you on to the tab you last worked
+  in, and so does Work through it, next to Build Polestar route. With no plan
+  yet the window opens on Plan; after that, on the tab you last had open,
+  after a /reload too.
+- A quest chain with a step inside a dungeon now counts as a dungeon's
+  (Saving Sharpbeak needs Nekrum's Medallion from Zul'Farrak), and one with an
+  elite to kill on the way as needing a group. A step whose giver or turn-in
+  stands inside a dungeon counts too (Holy Bologna's Lorekeeper, in Dire
+  Maul), as does one that starts from a dungeon drop you can't buy. Items the
+  auction house sells don't make a step a dungeon's.
+- Quests that give the very same rewards at each standing (Superior Armaments
+  of Battle) are listed once: the quickest.
+- Elite quests the data didn't mark are known (Paying Back the Pact, Ve'han's
+  Fall, Heroes of Darrowshire, In Dreams), and the game's own Elite tag is
+  read too: they show "Elite" and aren't counted solo. The Armaments of
+  Battle ask for their Argent Dawn standing, and a step whose item comes from
+  nowhere the data knows says "Source unknown" instead of a solo time.
+- Bosses show all their drops: Polestar's Codex lists 30 a boss, and the rest
+  (Ramstein the Gorger's Animated Chain Necklace, its chance unknown) were
+  missing from the Dungeons tab and the alerts inside a dungeon. They come
+  from the items' own sources now (1% or better, or chance unknown).
+- An item a pick's quest asks for (the Devout Skirt, for your Virtuous
+  Skirt) says "for your plan's Virtuous Skirt" in the Dungeons tab, and shows
+  under Upgrades even when it's no upgrade itself.
+- A gain shows its points before its percent ("+7.8 · 64%"): with a weak
+  ring worn, any ring is a big percent. A drop worse than what your plan
+  already goes for in that slot is dimmed in the Dungeons tab ("below your
+  plan's Fordring's Seal"), and left out of the "more upgrades" line when you
+  enter a dungeon. The plan's own Gain column keeps the percent.
+- Zone alerts, the Dungeons tab, Here and the Auction House upgrades measure
+  against the best you own too, as the plan does. Weapons count as your
+  hands: an off-hand with your best one-hander, against your best two-hander
+  (no more "+176% Off hand" while you hold a better staff).
+
 ## [0.2.29-alpha] - 2026-12-10
 
 ### Added

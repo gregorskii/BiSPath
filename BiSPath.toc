@@ -24,6 +24,7 @@ Zone.lua
 Moments.lua
 Events.lua
 Journal.lua
+Quests.lua
 Sets.lua
 Bis.lua
 Alts.lua

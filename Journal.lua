@@ -113,6 +113,28 @@ end
 -- hundredth of a percent are no lead).
 -- instance key -> { [itemId] = { npc, mob, chance } }
 local trash, building, waiting = nil, false, {}
+local bossExtra = {}
+
+-- A boss's drops: the Codex's list (30 at most), then the ones its items'
+-- own sources name that the list leaves out (once the index is read).
+-- Cached per boss record.
+local bossCache = setmetatable({}, { __mode = "k" })
+function J.BossItems(boss)
+	if not boss then return {} end
+	local more = boss.npc and bossExtra[boss.npc]
+	local c = bossCache[boss]
+	if c and c.more == more then return c.items end
+	local items, seen = {}, {}
+	for _, id in ipairs(boss.items or {}) do if not seen[id] then seen[id] = true; items[#items + 1] = id end end
+	if more then
+		local add = {}
+		for id in pairs(more) do if not seen[id] then add[#add + 1] = id end end
+		table.sort(add)
+		for _, id in ipairs(add) do items[#items + 1] = id end
+	end
+	bossCache[boss] = { more = more, items = items }
+	return items
+end
 local BUDGET = 3 -- ms of work a frame: Forever allows an add-on about 500ms a second in all, the rest of BiS Path needs its share
 function J.TrashReady() return trash ~= nil end
 function J.ForgetTrash() if not building then trash = nil end end
@@ -129,6 +151,7 @@ function J.BuildTrash(done)
 	local ids = {}
 	C.Each("item", function(id, _, quality) if (quality or 2) >= 2 then ids[#ids + 1] = id end end)
 	local idx, i, isBoss = {}, 1, {}
+	local extra = {} -- boss npc -> { [item] = true }: its drops, whatever their chance
 	local min = BP.MIN_CHANCE or 1
 	local clock = debugprofilestop
 	-- One item: gear your class wears? Then its drops from a place's
@@ -137,12 +160,25 @@ function J.BuildTrash(done)
 		local it = IDB.Get(id)
 		if not (it and BP.INV_GROUP[it.inv] and BP.Usable(it, classFile, math.max(60, it.req or 0))) then return end
 		local ok, rec = pcall(C.Item, id)
+		-- How many mobs drop it: a world drop (dozens) at an unknown chance is
+		-- no boss's loot; a boss's own drop has one or a few.
+		local droppers = 0
+		for _, src in ipairs(ok and rec and rec.sources or {}) do if src.type == "drop" then droppers = droppers + 1 end end
 		for _, src in ipairs(ok and rec and rec.sources or {}) do
-			if src.type == "drop" and src.instance and src.npc and (src.chance or 0) >= min then
+			if src.type == "drop" and src.instance and src.npc then
 				if isBoss[src.npc] == nil then
 					local okN, n = pcall(C.Npc, src.npc)
 					isBoss[src.npc] = (okN and n and n.boss) and true or { name = okN and n and n.name or nil }
 				end
+			end
+			-- A boss's drop: kept whatever its chance (the Codex lists 30 a boss:
+			-- Ramstein's Animated Chain Necklace, chance unknown, falls off his).
+			if src.type == "drop" and src.instance and src.npc and isBoss[src.npc] == true
+				and ((src.chance or 0) >= min or ((src.chance == nil or src.chance <= 0) and droppers <= 3)) then
+				extra[src.npc] = extra[src.npc] or {}
+				extra[src.npc][id] = true
+			end
+			if src.type == "drop" and src.instance and src.npc and (src.chance or 0) >= min then
 				local mob = isBoss[src.npc]
 				if mob ~= true then
 					local place = idx[src.instance] or {}
@@ -163,7 +199,7 @@ function J.BuildTrash(done)
 				return
 			end
 		end
-		trash, building = idx, false
+		trash, building, bossExtra = idx, false, extra
 		local cbs = waiting
 		waiting = {}
 		for _, cb in ipairs(cbs) do pcall(cb) end
@@ -180,7 +216,7 @@ function J.Trash(rec)
 	if not place then return nil end
 	local bossItem = {}
 	for _, b in ipairs(rec.bosses or {}) do
-		for _, id in ipairs(b.items or {}) do bossItem[id] = true end
+		for _, id in ipairs(J.BossItems(b)) do bossItem[id] = true end
 	end
 	local items, npcOf, mobOf = {}, {}, {}
 	for id, d in pairs(place) do
@@ -246,6 +282,8 @@ end
 function J.Shows(d)
 	if state.up then
 		if d.fit == "up" then return true end
+		-- A pick's quest asks for it (a Tier 0.5 hand-in): shown, upgrade or not.
+		if BP.Moments and BP.Moments.NeededFor and BP.Moments.NeededFor(d.id) then return true end
 		if not (BP.Moments and BP.Moments.PlanRank) then return false end
 		local _, picked = BP.Moments.PlanRank(d.id)
 		return picked and true or false
@@ -278,7 +316,7 @@ function J.Search(q)
 			if t then groups[#groups + 1] = t end
 			for _, b in ipairs(groups) do
 				local bossHit = placeHit or tostring(b.name):lower():find(q, 1, true) ~= nil
-				for _, id in ipairs(b.items or {}) do
+				for _, id in ipairs(b.trash and (b.items or {}) or J.BossItems(b)) do
 					if bossHit or itemName(id):lower():find(q, 1, true) then
 						local d = J.Drop(id, b.npcOf and b.npcOf[id] or b.npc)
 						if J.Shows(d) then
@@ -375,6 +413,44 @@ local function makeHead(parent)
 	return h
 end
 
+-- A wing of a dungeon in wings (Stratholme's two sides): its name, how you
+-- get in, its upgrades at the right, an accent rule under it.
+local WING_H = 40
+local function makeWing(parent)
+	local h = CreateFrame("Frame", nil, parent)
+	h:SetHeight(WING_H - 6)
+	h.label = K.text(h, "heading", "text")
+	h.label:SetPoint("BOTTOMLEFT", INSET, 6)
+	h.sub = K.text(h, "small", "textMuted")
+	h.sub:SetPoint("BOTTOMLEFT", h.label, "BOTTOMRIGHT", 10, 1)
+	h.count = K.text(h, "small", "success", "RIGHT")
+	h.count:SetPoint("BOTTOMRIGHT", -INSET, 7)
+	h.rule = K.tex(h, "ARTWORK", "accent"); h.rule:SetHeight(1); h.rule:SetAlpha(0.4)
+	h.rule:SetPoint("BOTTOMLEFT", INSET, 0); h.rule:SetPoint("BOTTOMRIGHT", -INSET, 0)
+	return h
+end
+
+-- A place's bosses grouped by wing (Forever.lua's WINGS): { { wing, bosses } }
+-- in the wings' order, bosses no wing lists last; nil when it has no wings.
+function J.Wings(rec)
+	local W = BP.Forever and BP.Forever.WINGS
+	if not (W and rec) then return nil end
+	local groups, list, any = {}, {}, false
+	for _, b in ipairs(rec.bosses or {}) do
+		local w = b.npc and W[b.npc]
+		if w then any = true end
+		local k = w and w[1] or 99
+		if not groups[k] then groups[k] = { wing = w, bosses = {} }; list[#list + 1] = k end
+		local g = groups[k].bosses
+		g[#g + 1] = b
+	end
+	if not any then return nil end
+	table.sort(list)
+	local out = {}
+	for _, k in ipairs(list) do out[#out + 1] = groups[k] end
+	return out
+end
+
 -- A drop: its icon in the gutter, its name in its quality's colour over its
 -- slot (and the level it's worn at), what it is for you, the drop chance.
 local function makeDrop(parent)
@@ -416,6 +492,14 @@ local function makeDrop(parent)
 				.. (d.up.atLevel and (" at level " .. d.up.atLevel) or ""), 1, 1, 1, true)
 			local note = BP.GainNote and BP.GainNote({ gainPct = d.up.pct, newSlot = d.up.pct == nil })
 			if note then GameTooltip:AddLine(note, 0.6, 0.6, 0.6, true) end
+			local need = BP.Moments and BP.Moments.NeededFor and BP.Moments.NeededFor(d.id)
+			if need then
+				GameTooltip:AddLine("Your plan needs it: a quest takes it for " .. itemName(need) .. ".", BP.Color("accent"))
+			end
+			local below = not need and BP.Moments and BP.Moments.BelowPlan and BP.Moments.BelowPlan(d.id)
+			if below then
+				GameTooltip:AddLine("Your plan already goes for " .. itemName(below) .. " in this slot, which is better: no need to farm this one.", 0.85, 0.75, 0.4, true)
+			end
 		elseif d.fit == "spec" then
 			GameTooltip:AddLine("|cffe6ba66BiS Path|r  For your spec, but no gain over what you wear.", 0.7, 0.7, 0.7, true)
 		else
@@ -461,7 +545,21 @@ local function fillDrop(r, d, boss)
 	if d.fit == "up" then
 		r.fit:SetText(BP.GainText({ gainPct = d.up.pct, newSlot = d.up.pct == nil, value = d.up.points })
 			.. (d.up.atLevel and ("  at " .. d.up.atLevel) or ""))
-		r.fit:SetTextColor(BP.Color("success"))
+		-- Asked for by a pick's quest (a Tier 0.5 hand-in): it leads to that pick.
+		-- Else worse than what your plan already goes for in that slot: dimmed, and why.
+		local need = BP.Moments and BP.Moments.NeededFor and BP.Moments.NeededFor(d.id)
+		local below = not need and BP.Moments and BP.Moments.BelowPlan and BP.Moments.BelowPlan(d.id)
+		r.fit:SetTextColor(BP.Color((need and "accent") or (below and "textMuted") or "success"))
+		if need then
+			r.sub:SetText((r.sub:GetText() or "") .. K.colored("accent", "  ·  for your plan's " .. itemName(need)))
+		elseif below then
+			r.sub:SetText((r.sub:GetText() or "") .. K.colored("textMuted", "  ·  below your plan's " .. itemName(below)))
+		end
+	elseif BP.Moments and BP.Moments.NeededFor and BP.Moments.NeededFor(d.id) then
+		-- No upgrade itself, but a pick's quest takes it.
+		local need = BP.Moments.NeededFor(d.id)
+		r.fit:SetText("hand-in"); r.fit:SetTextColor(BP.Color("accent"))
+		r.sub:SetText((r.sub:GetText() or "") .. K.colored("accent", "  ·  for your plan's " .. itemName(need)))
 	elseif d.fit == "spec" then
 		r.fit:SetText("no gain"); r.fit:SetTextColor(BP.Color("textMuted"))
 	else
@@ -603,6 +701,7 @@ function J.Build(p)
 	rscroll:SetPoint("BOTTOMRIGHT", 0, 8)
 	ui.rscroll = rscroll
 	ui.heads = pool(rscroll.child, makeHead)
+	ui.wings = pool(rscroll.child, makeWing)
 	ui.drops = pool(rscroll.child, makeDrop)
 	ui.empty = K.text(rscroll.child, "note", "textMuted", "CENTER")
 	ui.empty:SetWordWrap(true)
@@ -738,7 +837,7 @@ end
 local function drawBoss(boss, label, y)
 	local h = ui.heads:Next()
 	local drops, ups = {}, 0
-	for _, id in ipairs(boss.items or {}) do
+	for _, id in ipairs(boss.trash and (boss.items or {}) or J.BossItems(boss)) do
 		local d = J.Drop(id, boss.npcOf and boss.npcOf[id] or boss.npc)
 		if d.fit == "up" then ups = ups + 1 end
 		if J.Shows(d) then drops[#drops + 1] = d end
@@ -1412,7 +1511,7 @@ end
 local function renderSets(keepScroll)
 	local Sets = BP.Sets
 	local body = ui.rscroll.child
-	ui.places:Reset(); ui.groups:Reset(); ui.heads:Reset(); ui.drops:Reset(); ui.empty:Hide()
+	ui.places:Reset(); ui.groups:Reset(); ui.heads:Reset(); ui.drops:Reset(); ui.wings:Reset(); ui.empty:Hide()
 	ui.shownSet = nil
 	ui.pinAll:Hide()
 	if ui.pathIntro then ui.pathIntro:Hide(); ui.stages:Reset() end
@@ -1578,7 +1677,7 @@ function J.Render(keepScroll)
 	local list = J.Instances(state.kind)
 	local sel = chosen(list)
 	drawList(list, state.query and nil or sel)
-	ui.heads:Reset(); ui.drops:Reset(); ui.empty:Hide()
+	ui.heads:Reset(); ui.drops:Reset(); ui.wings:Reset(); ui.empty:Hide()
 	local body = ui.rscroll.child
 	local y = 8
 	if state.query then
@@ -1600,10 +1699,34 @@ function J.Render(keepScroll)
 		local total = 0
 		local lock = BP.Sets and BP.Sets.Lock(sel.rec.key)
 		if lock then y = J.DrawLock(lock, y) end
-		for _, b in ipairs(sel.rec.bosses or {}) do
-			local u
-			y, u = drawBoss(b, b.name, y)
-			total = total + u
+		local wings = J.Wings(sel.rec)
+		if wings then
+			-- In wings (Stratholme's two sides): each wing's heading, then its bosses.
+			for _, g in ipairs(wings) do
+				local h = ui.wings:Next()
+				h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("RIGHT", ui.rscroll.child, "RIGHT", 0, 0)
+				h.label:SetText(g.wing and g.wing[2] or "Elsewhere")
+				h.sub:SetText(g.wing and g.wing[3] or "")
+				h:Show()
+				local top = y
+				y = y + WING_H
+				local ups = 0
+				for _, b in ipairs(g.bosses) do
+					local u
+					y, u = drawBoss(b, b.name, y)
+					ups = ups + u
+				end
+				total = total + ups
+				h.count:SetText(ups > 0 and (ups .. (ups == 1 and " upgrade" or " upgrades")) or "")
+				-- Upgrades only, and none here: the heading goes too.
+				if state.up and ups == 0 then h:Hide(); y = top end
+			end
+		else
+			for _, b in ipairs(sel.rec.bosses or {}) do
+				local u
+				y, u = drawBoss(b, b.name, y)
+				total = total + u
+			end
 		end
 		-- Then the trash, once the mobs are read (the first time, a moment).
 		if J.TrashReady() then

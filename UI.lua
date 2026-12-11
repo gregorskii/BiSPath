@@ -302,6 +302,7 @@ local function stopText(stop, fallbackZone)
 		.. (stop.hostile and colored("danger", " (other faction)") or "") .. (zone and colored("textMuted", ", " .. zone) or "")
 end
 BP.StopText = stopText
+BP.StopFor = stopFor
 
 -- A quest pick's chain, step by step: nil for a quest on its own.
 -- withPlaces: true (every quest still to do) or "next" (only the next one).
@@ -731,7 +732,7 @@ local function makeRow(parent, i)
 		end
 		if e.src and e.src.goldNote then GameTooltip:AddLine(e.src.goldNote, 0.7, 0.7, 0.7) end
 		if e.gain ~= nil and not e.have then
-			GameTooltip:AddDoubleLine("Upgrade", BP.GainText(e) .. (e.gainPct and string.format("  (+%.1f points)", e.value or 0) or ""), 0.7, 0.7, 0.7, 1, 1, 1)
+			GameTooltip:AddDoubleLine("Upgrade", BP.GainText(e), 0.7, 0.7, 0.7, 1, 1, 1)
 			local note = BP.GainNote(e)
 			if note then GameTooltip:AddLine(note, 0.6, 0.6, 0.6, true) end
 		end
@@ -893,7 +894,7 @@ local function fillRow(r, e)
 	if e.have then
 		r.gain:SetText("have"); r.gain:SetTextColor(BP.Color("textMuted"))
 	elseif (e.value or 0) > 0 and e.gains and e.gain ~= nil then
-		r.gain:SetText(BP.GainText(e)); r.gain:SetTextColor(BP.Color(e.small and "textMuted" or "success"))
+		r.gain:SetText(BP.GainText(e, true)); r.gain:SetTextColor(BP.Color(e.small and "textMuted" or "success"))
 	end
 	if e.why == "wish" then r.flag:SetText(inlineIcon("star", 14, "accent"))
 	elseif e.why == "pinned" then r.flag:SetText(inlineIcon("lock", 13, "accent"))
@@ -1098,6 +1099,7 @@ local function guideTiles(page, y, tiles)
 end
 
 local function renderGuide(page)
+	if not page.scroll then return end -- not built yet
 	local child = page.scroll.child
 	for _, r in ipairs(page.regions or {}) do r:Hide() end
 	for _, r in ipairs(page.grows or {}) do r:Hide() end
@@ -1916,7 +1918,63 @@ BP.ShowDetails = function(e) if frame then showDetails(e) end end
 -- The window
 ---------------------------------------------------------------------------
 
+-- The tab row, left to right: Plan, its chevron, the rest; Settings right.
+local function layoutTabs()
+	local x = PAD
+	for _, key in ipairs({ "plan", "guide", "quests", "dungeons", "bis" }) do
+		local t = tabs[key]
+		if t then
+			t:SetWidth(t.label:GetStringWidth() + 20)
+			t:ClearAllPoints(); t:SetPoint("BOTTOMLEFT", x, 0)
+			x = x + t:GetWidth() + 4
+			if key == "plan" and frame.flow then
+				frame.flow:ClearAllPoints(); frame.flow:SetPoint("BOTTOMLEFT", x + 2, 7)
+				x = x + 22
+			end
+		end
+	end
+	if tabs.settings then
+		tabs.settings:SetWidth(tabs.settings.label:GetStringWidth() + 20)
+		tabs.settings:ClearAllPoints(); tabs.settings:SetPoint("BOTTOMRIGHT", -PAD, 0)
+	end
+end
+
+-- What each tab holds for your plan, as a count after its name: picks to
+-- get, quests with an upgrade, dungeons the picks take you to.
+function BP.TabCounts(p)
+	local out = {}
+	if not p then return out end
+	local picks, insts, seen = 0, 0, {}
+	for _, e in ipairs(p.slots or {}) do
+		if e.pick and not e.have and not e.small then
+			picks = picks + 1
+			local src = e.src
+			local name = src and (src.kind == "dungeons" or src.kind == "raids") and src.bundle and src.bundle.name
+			if name and not seen[name] then seen[name] = true; insts = insts + 1 end
+		end
+	end
+	out.guide = picks > 0 and picks or nil
+	out.quests = p.quests and #p.quests > 0 and #p.quests or nil
+	out.dungeons = insts > 0 and insts or nil
+	return out
+end
+
+local function tabCounts()
+	if not frame then return end
+	local n = BP.TabCounts(plan)
+	for key, t in pairs(tabs) do
+		t.label:SetText(t.name .. (n[key] and ("  " .. colored("textDim", tostring(n[key]))) or ""))
+	end
+	layoutTabs()
+end
+
 local function selectTab(key)
+	if not pages[key] then key = "plan" end
+	-- Kept: the window opens on it again, after a /reload too; and step ②'s
+	-- tab, for its button in the header.
+	BP.Settings().lastTab = key
+	if key ~= "plan" then BP.Settings().lastGear = key end
+
 	for k, t in pairs(tabs) do
 		local on = k == key
 		t.label:SetTextColor(BP.Color(on and "text" or "textMuted"))
@@ -1927,6 +1985,7 @@ local function selectTab(key)
 	if key == "settings" and pages.settings.sync then pages.settings.sync() end
 	if key == "dungeons" and BP.Journal then BP.Journal.Render() end
 	if key == "bis" and BP.BisView then BP.BisView.Render() end
+	if key == "quests" and BP.QuestsView then BP.QuestsView.Render() end
 end
 
 local function subtitle()
@@ -1947,6 +2006,16 @@ local function subtitle()
 	if BP.Settings().content.pvp then
 		local rank, name = BP.PvPRank()
 		base = base .. "  ·  PvP " .. (rank > 0 and ((name or "rank") .. " " .. rank) or "unranked")
+	end
+	-- The plan at a glance: what's left to get, and the time it takes.
+	if plan then
+		local n = BP.TabCounts(plan).guide
+		if n then
+			base = base .. "  ·  |c" .. BP.Hex("text") .. n .. (n == 1 and " pick" or " picks") .. " to get|r"
+				.. ((plan.seconds or 0) > 0 and ("  " .. BP.EffortText(plan.seconds)) or "")
+		elseif plan.slots and #plan.slots > 0 then
+			base = base .. "  ·  |c" .. BP.Hex("success") .. "every pick in hand|r"
+		end
 	end
 	return base
 end
@@ -2218,6 +2287,7 @@ local function syncControls()
 	end
 	layoutCard()
 	frame.subtitle:SetText(subtitle())
+	tabCounts()
 	local n = 0
 	for _ in pairs(s.skips) do n = n + 1 end
 	controls.resetSkips:SetText(n > 0 and ("Reset " .. n .. " skipped") or "")
@@ -3310,6 +3380,7 @@ function BP.RaidWeeksText(p)
 end
 
 local rerun = false
+local goPressed = false -- Optimize pressed in ① Set up (on to ② when it ends)
 function BP.RunOptimize()
 	-- Asked while one runs (a quick swap back): run again once it ends, with the newest settings.
 	if BP.IsOptimizing() then rerun = true return end
@@ -3363,6 +3434,11 @@ function BP.RunOptimize()
 		local done = l and string.format("Done in %.1f s  ·  /bpath log for details", (l.totalMs or 0) / 1000) or ""
 		controls.status:SetText(err and ("|c" .. BP.Hex("danger") .. err .. "|r") or done)
 		if p then plan = p end
+		-- Optimize pressed in ① Set up: on to ② Gear up with the new plan.
+		if goPressed and not rerun then
+			goPressed = false
+			if p and not err and pages.plan and pages.plan:IsShown() then selectTab(BP.Settings().lastGear or "guide") end
+		end
 		-- A route already built follows the new plan (Polestar would show the old one),
 		-- once the last of quick swaps has run (each rebuild is a whole guide).
 		if p and BP.Settings().route and not rerun then
@@ -3578,7 +3654,8 @@ local function build()
 		win.w, win.h = math.floor(w + 0.5), math.floor(h + 0.5)
 	end)
 	frame:SetScript("OnSizeChanged", function()
-		if pages.guide and pages.guide:IsShown() then renderGuide(pages.guide) end
+		-- (sized while the window is still being built: the pages come later)
+		if pages.guide and pages.guide.scroll and pages.guide:IsShown() then renderGuide(pages.guide) end
 		if pages.plan and pages.plan.scroll then pages.plan.scroll:UpdateThumb() end
 		if controls.body and controls.body:IsShown() then layoutCard() end
 	end)
@@ -3681,25 +3758,46 @@ local function build()
 	hair:SetPoint("BOTTOMLEFT"); hair:SetPoint("BOTTOMRIGHT"); hair:SetHeight(1)
 
 	-- Tabs on the header's foot.
-	local tx = PAD
-	for _, def in ipairs({ { "plan", "Plan" }, { "bis", "BiS" }, { "guide", "Checklist" }, { "dungeons", "Dungeons" }, { "settings", "Settings" } }) do
+	-- The tabs read as the way you use it: Plan (set up and Optimize), then
+	-- what you do with the plan: Checklist, Quests, Dungeons, BiS, each with
+	-- its count. Settings sits at the right.
+	local TAB_DEFS = { { "plan", "Plan" }, { "guide", "Checklist" }, { "quests", "Quests" }, { "dungeons", "Dungeons" }, { "bis", "Gear" }, { "settings", "Settings" } }
+	local TAB_TIP = {
+		plan = { "1  Plan", "Set up: your spec, the level and gear you plan for, effort, gold and content. Optimize, then work through it in the next tabs." },
+		guide = { "2  Checklist", "What the plan takes: quests to have before your runs, what to buy, reputation, professions, groups, and each pick." },
+		quests = { "2  Quests", "Quests whose rewards beat what you wear: by where their next step is, with what to pick up before a dungeon." },
+		dungeons = { "2  Dungeons", "Every dungeon and raid: what drops for you, and the Tier 0.5 upgrade path." },
+		bis = { "2  Gear", "What you wear in each slot, and its upgrades fanning out: the best, 2nd to 5th. Other stages and classes too." },
+	}
+	for _, def in ipairs(TAB_DEFS) do
 		local t = CreateFrame("Button", nil, header)
 		t:SetHeight(22)
 		t.label = text(t, "label", "textMuted", "CENTER")
 		t.label:SetPoint("CENTER")
 		t.label:SetText(def[2])
-		t:SetWidth(t.label:GetStringWidth() + 20)
-		t:SetPoint("BOTTOMLEFT", tx, 0)
+		t.name = def[2]
 		t.line = tex(t, "ARTWORK", "accent")
 		t.line:SetPoint("BOTTOMLEFT"); t.line:SetPoint("BOTTOMRIGHT"); t.line:SetHeight(2)
 		t:SetScript("OnClick", function() selectTab(def[1]) end)
+		local tip = TAB_TIP[def[1]]
+		if tip then
+			t:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+				GameTooltip:AddLine(tip[1]); GameTooltip:AddLine(tip[2], 0.7, 0.7, 0.7, true)
+				GameTooltip:Show()
+			end)
+			t:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		end
 		tabs[def[1]] = t
-		tx = tx + t:GetWidth() + 4
 		local page = CreateFrame("Frame", nil, frame)
 		page:SetPoint("TOPLEFT", 0, -64)
 		page:SetPoint("BOTTOMRIGHT", 0, 0)
 		pages[def[1]] = page
 	end
+	-- Plan › then the rest: the step from setting up to doing.
+	frame.flow = text(header, "label", "textMuted", "CENTER")
+	frame.flow:SetText(BP.InlineIcon("chevron-right", 10, "textMuted"))
+	layoutTabs()
 	-- Tabs sit over the header's lower edge: lift the title block a little.
 	header:SetHeight(84)
 	pages.plan:SetPoint("TOPLEFT", 0, -84)
@@ -3707,6 +3805,8 @@ local function build()
 	pages.settings:SetPoint("TOPLEFT", 0, -84)
 	pages.dungeons:SetPoint("TOPLEFT", 0, -84)
 	if BP.Journal then BP.Journal.Build(pages.dungeons) end
+	pages.quests:SetPoint("TOPLEFT", 0, -84)
+	if BP.QuestsView then BP.QuestsView.Build(pages.quests) end
 	pages.bis:SetPoint("TOPLEFT", 0, -84)
 	if BP.BisView then BP.BisView.Build(pages.bis) end
 
@@ -3949,7 +4049,7 @@ local function build()
 	end
 
 	-- Optimize + progress, under the card.
-	controls.go = primary(card, "Optimize", function() BP.RunOptimize() end, 128)
+	controls.go = primary(card, "Optimize", function() goPressed = true; BP.RunOptimize() end, 128)
 	controls.go:SetHeight(28)
 	controls.go:SetPoint("RIGHT", card, "TOPRIGHT", -14, -174)
 	controls.card = card
@@ -4059,6 +4159,16 @@ local function build()
 		else BP.Print("|c" .. BP.Hex("danger") .. tostring(n) .. "|r") end
 	end, 190)
 	routeBtn:SetPoint("RIGHT", -PAD, 0)
+	-- From the plan to what you do with it: the tab you last worked in.
+	local nextBtn = pill(routeBtn:GetParent(), "Work through it  " .. BP.InlineIcon("chevron-right", 10, "textDim"), function()
+		selectTab(BP.Settings().lastGear or "guide")
+	end)
+	nextBtn:SetHeight(routeBtn:GetHeight())
+	nextBtn:SetPoint("RIGHT", routeBtn, "LEFT", -8, 0)
+	nextBtn.tooltip = function(tt)
+		tt:AddLine("Work through it")
+		tt:AddLine("On to the Checklist, Quests, Dungeons or Gear: the one you last used.", 0.7, 0.7, 0.7, true)
+	end
 
 	-----------------------------------------------------------------------
 	-- Guide page
@@ -4070,7 +4180,8 @@ local function build()
 	buildSettings(pages.settings)
 
 	plan = BP.LastPlan
-	selectTab("plan")
+	-- No plan yet: ① Set up. Else the tab you last had open (step ② at first).
+	selectTab(plan and (BP.Settings().lastTab or "guide") or "plan")
 	Refresh()
 	if plan and plan.restored then
 		local when = plan.savedAt and date and date("%b %d, %H:%M", plan.savedAt) or "earlier"

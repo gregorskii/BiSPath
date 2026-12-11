@@ -790,8 +790,9 @@ do
 	assert(ups[1].item == 1009 and ups[1].planned and ups[1].boss == "Baron Rivendare", "the plan's pick first, with its boss")
 	assert(ups[2].item == 1004 and ups[2].chance == 12, "then the rest, with the drop chance")
 	local said = catchChat(M.OnEnter)
-	assert(said:find("Stratholme: Wrist Item1009 (your pick, BiS; Baron Rivendare) drops here", 1, true)
-		and said:find("1 more upgrade: Item1004", 1, true), "a line on the way in, your BiS by name: " .. said)
+	-- Items as links: hover or click them in chat.
+	assert(said:find("Stratholme: Wrist |cffffffff|Hitem:1009::::::::::::|h[Item1009]|h|r (your pick, BiS; Baron Rivendare) drops here", 1, true)
+		and said:find("1 more upgrade: |cffffffff|Hitem:1004::::::::::::|h[Item1004]|h|r", 1, true), "a line on the way in, your BiS by name: " .. said)
 	assert(M.RollText(1009):find("BiS", 1, true) and M.RollText(1009):find("Need", 1, true), "a roll for your BiS says so")
 	BP.Tracker.Show(); BP.Tracker.Refresh()
 	assert(BP.Tracker.Tab() == "here", "going in opens the Here tab")
@@ -2740,4 +2741,303 @@ do
 	assert(BP._wayOf(1004) == "loot" and BP._wayOf(1008) == "vendor", "a drop, a vendor's")
 end
 print("material ways ok")
+-- A chain with a step inside a dungeon (Nekrum's Medallion, in Zul'Farrak,
+-- before Saving Sharpbeak) is a dungeon's, whatever its reward quest asks;
+-- one with an elite to kill on the way needs a group.
+do
+	local L, C = Polestar.Lookup, Polestar.Codex
+	local savedQuest, savedChain, savedNpc, savedInst = C.Quest, L.QuestChain, C.Npc, C.Instance
+	local qs = {
+		[2991] = { id = 2991, title = "Nekrum's Medallion", objectives = { { type = "kill", id = 970 } } },
+		[2994] = { id = 2994, title = "Saving Sharpbeak", objectives = {} },
+		[92833] = { id = 92833, title = "Ve'han's Fall", objectives = { { type = "kill", id = 971 } } },
+		[93848] = { id = 93848, title = "Work Well Done", objectives = {} },
+	}
+	C.Quest = function(id) return qs[id] or savedQuest(id) end
+	C.Npc = function(id)
+		if id == 970 then return { name = "Nekrum Gutchewer", instance = "zf" } end
+		if id == 971 then return { name = "Ve'han Talongrasp", elite = true, level = 60 } end
+		return savedNpc(id)
+	end
+	C.Instance = function(k) if k == "zf" then return { key = "zf", name = "Zul'Farrak", kind = "dungeon" } end return savedInst(k) end
+	L.QuestChain = function(q)
+		if q == 2994 then return { qs[2991], qs[2994] } end
+		if q == 93848 then return { qs[92833], qs[93848] } end
+		return { qs[q] or savedQuest(q) }
+	end
+	BP.ClearChainCache()
+	local _, _, f = BP.ChainSeconds(2994)
+	assert(f.dungeon and f.dungeon.name == "Zul'Farrak" and f.dungeon.quest == "Nekrum's Medallion", "the dungeon step is found")
+	local j = BP.JudgeSource({ type = "quest", src = { quest = 2994 }, available = true, effort = 600, label = "Saving Sharpbeak" }, 60, { boss = {}, dungeon = {}, item = {} }, 7001, nil)
+	assert(j and j.kind == "dungeons" and j.dungeonStep and j.dungeonStep.name == "Zul'Farrak", "so the chain is a dungeon's: " .. tostring(j and j.kind))
+	local _, _, f2 = BP.ChainSeconds(93848)
+	assert(f2.elite == "Ve'han's Fall" and not f2.dungeon, "an elite on the way, no dungeon")
+	local j2 = BP.JudgeSource({ type = "quest", src = { quest = 93848 }, available = true, effort = 600, label = "Work Well Done" }, 60, { boss = {}, dungeon = {}, item = {} }, 7002, nil)
+	assert(j2 and j2.kind == "quests" and j2.group and j2.eliteStep == "Ve'han's Fall", "a quest's, with a group")
+	C.Quest, L.QuestChain, C.Npc, C.Instance = savedQuest, savedChain, savedNpc, savedInst
+	BP.ClearChainCache()
+end
+-- A quest handed in inside a dungeon (Holy Bologna, to the Lorekeeper in
+-- Dire Maul's library) is a dungeon's too.
+do
+	local L, C = Polestar.Lookup, Polestar.Codex
+	local savedQuest, savedChain, savedNpc, savedInst = C.Quest, L.QuestChain, C.Npc, C.Instance
+	local bologna = { id = 7300, title = "Holy Bologna", start = { item = {} }, ["end"] = { npc = { 972 } }, objectives = {} }
+	C.Quest = function(id) if id == 7300 then return bologna end return savedQuest(id) end
+	C.Npc = function(id) if id == 972 then return { name = "Lorekeeper Lydros", instance = "dm" } end return savedNpc(id) end
+	C.Instance = function(k) if k == "dm" then return { key = "dm", name = "Dire Maul", kind = "dungeon" } end return savedInst(k) end
+	L.QuestChain = function(q) if q == 7300 then return { bologna } end return savedChain(q) end
+	BP.ClearChainCache()
+	local _, _, f = BP.ChainSeconds(7300)
+	assert(f.dungeon and f.dungeon.name == "Dire Maul" and f.dungeon.id == 7300, "turned in inside Dire Maul")
+	C.Quest, L.QuestChain, C.Npc, C.Instance = savedQuest, savedChain, savedNpc, savedInst
+	BP.ClearChainCache()
+end
+print("chain dungeon and elite steps ok")
+
+-- The Quests tab: quest rewards you'd gain from, one entry per quest (its
+-- rewards best first), rated; filtered to solo or free, sorted three ways.
+do
+	local rows = {
+		[1] = { { type = "quest", label = "Work Well Done", src = { quest = 10 } } },
+		[2] = { { type = "quest", label = "Work Well Done", src = { quest = 10 } } },
+		[3] = { { type = "quest", label = "Saving Sharpbeak", src = { quest = 11 } }, { type = "drop", src = { npc = 5 } } },
+		[4] = { { type = "quest", label = "Small one", src = { quest = 12 } } },
+		[5] = { { type = "quest", label = "In Dreams", src = { quest = 13 } } },
+	}
+	local judged = {
+		[10] = { kind = "quests", seconds = 7200, gold = 0, group = true, eliteStep = "Ve'han's Fall" },
+		[11] = { kind = "dungeons", seconds = 5400, gold = 0, dungeonStep = { key = "zf", name = "Zul'Farrak", quest = "Nekrum's Medallion" } },
+		[12] = { kind = "quests", seconds = 600, gold = 0 },
+		[13] = { kind = "quests", seconds = 1800, gold = 50000 },
+	}
+	local gainBy = { [1] = 17, [2] = 5, [3] = 10.5, [4] = 0, [5] = 29 }
+	local list = BP.QuestUpgradesFrom({
+		groups = { finger = { quests = { { id = 1 }, { id = 2 }, { id = 5 } } }, trinket = { quests = { { id = 3 }, { id = 4 } } } },
+		need = { finger = 2, trinket = 2 },
+		slotGroups = { finger1 = { "finger" }, trinket1 = { "trinket" } },
+		skip = function() return false end,
+		rows = function(id) return rows[id] end,
+		judge = function(row) return row.type == "quest" and judged[row.src.quest] or nil end,
+		gain = function(id) return { value = gainBy[id], gainPct = 10 } end,
+	})
+	assert(#list == 3, "three quests: one with two rewards, the no-gain one left out: " .. #list)
+	assert(list[1].quest == 13 and list[1].gain == 29, "most gain first")
+	local ww
+	for _, en in ipairs(list) do if en.quest == 10 then ww = en end end
+	assert(#ww.items == 2 and ww.items[1].id == 1 and ww.items[2].id == 2, "one entry per quest, its rewards best first")
+	local Q = BP.QuestsView
+	assert(Q.Solo({ kind = "quests" }) and not Q.Solo(ww) and not Q.Solo(list[2]), "elite or dungeon chains aren't solo")
+	Q.state.solo, Q.state.free, Q.state.sort = true, false, "gain"
+	local shown = Q.List(list)
+	assert(#shown == 1 and shown[1].quest == 13, "solo: only In Dreams")
+	Q.state.solo, Q.state.free = false, true
+	assert(#Q.List(list) == 2, "no gold: In Dreams' 5 gold out")
+	Q.state.free, Q.state.sort = false, "quick"
+	assert(Q.List(list)[1].quest == 13, "quickest first: In Dreams' half hour")
+	Q.state.sort = "hour"
+	assert(Q.List(list)[1].quest == 13, "gain per hour: 29 in half an hour")
+	local chips = {}
+	for _, c in ipairs(Q.Chips(list[2])) do chips[#chips + 1] = c.text end
+	local text = table.concat(chips, " | ")
+	assert(text:find("Dungeon: Zul'Farrak (Nekrum's Medallion)", 1, true) or text:find("Elite: Ve'han's Fall", 1, true), "the step that needs a group, by name: " .. text)
+	Q.state.sort = "gain"
+end
+-- The same reward from quests for each standing: only the quickest is listed.
+do
+	local list = BP.QuestUpgradesFrom({
+		groups = { finger = { quests = { { id = 9 } } } },
+		need = { finger = 1 },
+		slotGroups = { finger1 = { "finger" } },
+		skip = function() return false end,
+		rows = function() return { { type = "quest", label = "Armaments - Exalted", src = { quest = 21 } }, { type = "quest", label = "Armaments - Friend", src = { quest = 20 } } } end,
+		judge = function(row) return { kind = "quests", seconds = row.src.quest == 20 and 36000 or 374400, gold = 0 } end,
+		gain = function() return { value = 22 } end,
+	})
+	assert(#list == 1 and list[1].quest == 20, "only the Friendly one: " .. #list)
+end
+print("quest upgrades ok")
+-- Landing in a zone: the chains for an upgrade whose next step is here, how
+-- far along they are and what they still take.
+do
+	local Z = BP.Zone
+	local savedPlan, savedSteps, savedMap = BP.LastPlan, BP.ChainSteps, C_Map.GetBestMapForUnit
+	BP.LastPlan = { quests = {
+		{ quest = 2994, title = "Saving Sharpbeak", seconds = 5400, kind = "dungeons", dungeonStep = { name = "Zul'Farrak", quest = "Nekrum's Medallion" },
+			items = { { id = 7001, slot = "Trinket", gain = 10.5, gainPct = 30 } } },
+		{ quest = 93848, title = "Work Well Done", seconds = 7200, kind = "quests", items = { { id = 7002, slot = "Ring", gain = 17 } } },
+		{ quest = 5000, title = "Taken here", seconds = 600, kind = "quests", items = { { id = 7003, slot = "Neck", gain = 5 } } },
+	} }
+	BP.ChainSteps = function(q)
+		if q == 2994 then
+			return { total = 7, done = 4, step = 5, steps = { [5] = { title = "The Divination", stop = { name = "Thadius Grimshade", map = 1419, x = 66, y = 19 } } } }
+		elseif q == 93848 then
+			return { total = 18, done = 0, step = 1, steps = { [1] = { title = "The Dying God", stop = { name = "Velician", map = 1952 } } } }
+		end
+		return { total = 1, done = 0, step = 1, steps = { [1] = { title = "Taken here", stop = { map = 1419 } } } }
+	end
+	Z.Clear()
+	local here = Z.ChainsHere(1419, { [5000] = true })
+	assert(#here == 1 and here[1].quest == 2994, "Sharpbeak's next step is in the Blasted Lands; the zone list's own quest is left out")
+	local text = Z.ChainText(here[1])
+	assert(text:find("4 of 7 done", 1, true) and text:find("next The Divination", 1, true) and text:find("Dungeon: Zul'Farrak", 1, true), text)
+	BP.LastPlan, BP.ChainSteps = savedPlan, savedSteps
+	C_Map.GetBestMapForUnit = savedMap
+	Z.Clear()
+end
+print("chains here ok")
+-- The yardstick is the best you hold for the slot, worn or not: a Holy plan
+-- while you quest in Shadow gear measures staves against Redemption in your
+-- bags, not the Shadow staff in your hands.
+do
+	local savedBags, savedInv, savedGain = BP.Moments.BagCounts, GetInventoryItemID, ForeverLevelingBiS_API.GetGain
+	BP.Moments.BagCounts = function() return { [1002] = 1 } end -- the better head, in your bags
+	GetInventoryItemID = function() return nil end
+	ForeverLevelingBiS_API.GetGain = function() return 37 end -- over the bare slot worn
+	local got
+	BP.Optimize(function() end, function(p) got = p end)
+	for _ = 1, 400 do
+		for _, f in ipairs(frames) do local u = f._scripts.OnUpdate; if u then u(f, 0.016) end end
+		if got then break end
+	end
+	assert(got, "the run finished")
+	local head
+	for _, sl in ipairs(BP.SLOTS) do if sl.key == "head" then head = sl end end
+	local t = { slot = head }
+	BP._gains(t, 1001)
+	assert(t.gain and t.gain < 0 and t.have, "the head in your bags beats it: no gain, " .. tostring(t.gain))
+	BP.Moments.BagCounts, GetInventoryItemID, ForeverLevelingBiS_API.GetGain = savedBags, savedInv, savedGain
+end
+print("owned yardstick ok")
+
+-- The Quests tab in sections: the open world first (next step outside), then
+-- each dungeon with the quests to pick up before you go in.
+do
+	local Q = BP.QuestsView
+	local savedSteps, savedStep = BP.ChainSteps, BP.StepDungeon
+	BP.ChainSteps = function(q)
+		if q == 1 then return { total = 29, done = 9, step = 10, steps = { [10] = { id = 8945, title = "Dead Man's Plea", state = "open", stop = { name = "Anthion Harmon", map = 1423 } } } } end
+		if q == 2 then return { total = 7, done = 3, step = 4, steps = { [4] = { id = 2991, title = "Nekrum's Medallion", state = "log" } } } end
+		return nil
+	end
+	BP.StepDungeon = function(id)
+		if id == 8945 then return { key = "strat", name = "Stratholme" } end
+		if id == 2991 then return { key = "zf", name = "Zul'Farrak" } end
+	end
+	local out = Q.Sections({
+		{ quest = 1, title = "Anthion's Parting Words", items = {} },
+		{ quest = 3, title = "Holy Bologna", items = {} },
+		{ quest = 2, title = "Saving Sharpbeak", items = {} },
+	})
+	assert(out[1].kind == "head" and out[1].text == "Open world" and out[2].en.quest == 3, "the open world first")
+	assert(out[3].text == "In Stratholme" and out[4].nx.title == "Dead Man's Plea" and out[4].nx.state == "open", "Stratholme: take Dead Man's Plea first")
+	assert(out[5].text == "In Zul'Farrak" and out[5].sub:find("1 of 1 ready", 1, true), "Zul'Farrak: the medallion quest is held")
+	BP.ChainSteps, BP.StepDungeon = savedSteps, savedStep
+end
+print("quest sections ok")
+
+-- Forever.lua's corrections: elite quests the data doesn't mark (Ve'han's
+-- Fall), and the standing the Armaments of Battle name in their title.
+do
+	assert(BP.QuestElite(92833) and BP.QuestElite(92169), "Ve'han's Fall and Paying Back the Pact need a group")
+	assert(not BP.QuestElite(999999), "an ordinary quest doesn't")
+	local oldInfo = GetFactionInfoByID
+	GetFactionInfoByID = function(id) if id == 529 then return "Argent Dawn", "", 4, 0, 3000, 1200 end end -- Neutral
+	local needs = BP.RepGates.QuestGates({ id = 9221, start = {}, ["end"] = {} })
+	GetFactionInfoByID = oldInfo
+	local ad
+	for _, n in ipairs(needs) do if n.faction == 529 then ad = n end end
+	assert(ad and ad.standing == 5, "Friend of the Dawn wants Friendly with the Argent Dawn")
+	local Q = BP.QuestsView
+	assert(not Q.Solo({ kind = "quests", rough = "Superior Armaments of Battle" }), "an item from nowhere known is no solo errand")
+	local text = {}
+	for _, c in ipairs(Q.Chips({ kind = "quests", seconds = 600, rough = "Superior Armaments of Battle" })) do text[#text + 1] = c.text end
+	assert(table.concat(text, "|"):find("Source unknown", 1, true), "and says so")
+end
+print("forever corrections ok")
+
+-- The yardstick for weapons is your hands: an off-hand with your best
+-- one-hander against your best two-hander (Redemption in your bags).
+do
+	local IDB = Polestar.ItemDB
+	local savedGet, savedBags, savedInv = IDB.Get, BP.Moments.BagCounts, GetInventoryItemID
+	local recs = {
+		[8001] = { inv = 17, req = 56, class = 2, subclass = 10 }, -- Redemption, a staff
+		[8002] = { inv = 23, req = 55, class = 4, subclass = 0 },  -- an off-hand
+		[8003] = { inv = 17, req = 55, class = 2, subclass = 10 }, -- a slightly better staff
+	}
+	IDB.Get = function(id) return recs[id] or savedGet(id) end
+	BP.Moments.BagCounts = function() return { [8001] = 1 } end
+	GetInventoryItemID = function() return nil end
+	BP.ForgetOwned()
+	local score = { [8001] = 154, [8002] = 40, [8003] = 162 }
+	local cand, ref = BP.OwnedCompare(8002, function(id) return score[id] end)
+	assert(ref == 154 and cand == 40, "an off-hand alone is 40 against Redemption's 154: no upgrade")
+	cand, ref = BP.OwnedCompare(8003, function(id) return score[id] end)
+	assert(cand - ref == 8, "the better staff is 8 over Redemption")
+	IDB.Get, BP.Moments.BagCounts, GetInventoryItemID = savedGet, savedBags, savedInv
+	BP.ForgetOwned()
+end
+print("owned weapons ok")
+-- Dungeons in wings: Stratholme's bosses by side, the Baron's undead side
+-- apart from Balnazzar's living side; a boss no wing lists goes last.
+do
+	local J = BP.Journal
+	local w = J.Wings({ bosses = {
+		{ name = "Baron Rivendare", npc = 10440 }, { name = "Balnazzar", npc = 10813 },
+		{ name = "Ramstein the Gorger", npc = 10439 }, { name = "Someone new", npc = 999999 },
+	} })
+	assert(w and #w == 3, "two sides and the rest")
+	assert(w[1].wing[2] == "Living side" and w[1].bosses[1].name == "Balnazzar", "the living side first")
+	assert(w[2].wing[2] == "Undead side" and #w[2].bosses == 2, "the Baron and Ramstein together")
+	assert(w[3].wing == nil and w[3].bosses[1].name == "Someone new", "a boss no wing lists, last")
+	assert(J.Wings({ bosses = { { name = "Edwin VanCleef", npc = 639 } } }) == nil, "a dungeon without wings stays as it was")
+end
+print("dungeon wings ok")
+-- A gain says its points first: a weak worn ring makes any ring a big
+-- percent. Narrow columns keep the percent alone.
+do
+	assert(BP.GainText({ gainPct = 64, value = 7.8 }) == "+7.8 · 64%", BP.GainText({ gainPct = 64, value = 7.8 }))
+	assert(BP.GainText({ gainPct = 64, value = 7.8 }, true) == "+64%", "compact")
+	assert(BP.GainText({ newSlot = true, value = 12 }) == "+12.0 · new", "a new slot, with its points")
+	assert(BP.GainText({ gainPct = 285, value = 140 }) == "+140 · 285%", "big gains in whole points")
+end
+print("gain text ok")
+
+-- A drop worse than what your plan goes for in that slot: below your plan
+-- (rings: both slots' picks must beat it).
+do
+	local M = BP.Moments
+	local IDB = Polestar.ItemDB
+	local savedGet, savedPlan, savedScore = IDB.Get, BP.LastPlan, BP.SpecScore
+	IDB.Get = function(id) if id == 9001 or id == 9002 or id == 9003 then return { inv = 11 } end return savedGet(id) end
+	BP.SpecScore = function(id) return ({ [9001] = 20.1, [9002] = 41.3, [9003] = 27.4 })[id] end
+	local ring1, ring2
+	for _, sl in ipairs(BP.SLOTS) do if sl.key == "finger1" then ring1 = sl elseif sl.key == "finger2" then ring2 = sl end end
+	BP.LastPlan = { lines = { {} }, slots = {
+		{ slot = ring1, pick = { id = 9002, score = 41.3 } },
+		{ slot = ring2, pick = { id = 9003, score = 27.4 } },
+	} }
+	assert(M.BelowPlan(9001) == 9003, "Seal of Rivendare is below both ring picks: the weaker named")
+	BP.LastPlan.slots[2].pick = nil
+	assert(M.BelowPlan(9001) == nil, "a ring slot with no pick: worth it")
+	IDB.Get, BP.LastPlan, BP.SpecScore = savedGet, savedPlan, savedScore
+end
+print("below plan ok")
+-- A boss's drops past the Codex's 30 (Ramstein's Animated Chain Necklace,
+-- chance unknown), and items a pick's quest asks for: not "below your plan".
+do
+	local J, M = BP.Journal, BP.Moments
+	local boss = { name = "Ramstein the Gorger", npc = 10439, items = { 1, 2 } }
+	assert(#J.BossItems(boss) >= 2, "the Codex's own list")
+	local C = Polestar.Codex
+	local savedQ, savedPlan = C.Quest, BP.LastPlan
+	C.Quest = function(id) if id == 8952 then return { id = 8952, objectives = { { type = "item", id = 16922, count = 1 } } } end return savedQ(id) end
+	BP.LastPlan = { lines = { {} }, slots = { { slot = BP.SLOTS[9], pick = { id = 22408, score = 80 },
+		src = { row = { type = "quest", src = { quest = 8952 } } } } } }
+	assert(M.NeededFor(16922) == 22408, "the Devout Skirt leads to the Virtuous Skirt")
+	assert(M.BelowPlan(16922) == nil, "so it isn't below the plan")
+	C.Quest, BP.LastPlan = savedQ, savedPlan
+end
+print("boss items and hand-ins ok")
 print("harness ok")

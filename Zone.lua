@@ -87,6 +87,92 @@ local function weightsGain(id, spec)
 	return mine - (old or 0), mine, old or 0
 end
 
+-- What you own, as the yardstick for an upgrade: worn, in your bags, and in
+-- the gear set of the spec you plan for (questing in Shadow gear with
+-- Redemption in your bags, a Holy staff is measured against Redemption).
+-- { [group] = { [id] = true } }, gear you can use; kept until your bags,
+-- gear, sets or plan change.
+local ownedCache
+function BP.ForgetOwned() ownedCache = nil end
+function BP.OwnedItems()
+	if ownedCache then return ownedCache end
+	local out = {}
+	local _, classFile = UnitClass("player")
+	local level = UnitLevel and UnitLevel("player") or 60
+	local function add(oid)
+		local rec = oid and itemRec(oid)
+		local g = rec and BP.INV_GROUP[rec.inv]
+		if g and BP.Usable and BP.Usable(rec, classFile, level) then
+			out[g] = out[g] or {}
+			out[g][oid] = true
+		end
+	end
+	for inv = 1, 18 do add(GetInventoryItemID and GetInventoryItemID("player", inv)) end
+	local okB, bags = pcall(BP.Moments and BP.Moments.BagCounts or function() return {} end)
+	for oid in pairs(okB and type(bags) == "table" and bags or {}) do add(oid) end
+	local spec = BP.LastPlan and BP.LastPlan.spec
+	local okG, sets = pcall(BP.GearSetSpecs or function() return {} end)
+	local gs = spec and okG and type(sets) == "table" and sets[tostring(spec):lower()] or nil
+	for _, oid in pairs(gs and gs.items or {}) do add(oid) end
+	ownedCache = out
+	return out
+end
+do
+	local f = CreateFrame("Frame")
+	for _, e in ipairs({ "BAG_UPDATE_DELAYED", "PLAYER_EQUIPMENT_CHANGED", "EQUIPMENT_SETS_CHANGED" }) do pcall(f.RegisterEvent, f, e) end
+	f:SetScript("OnEvent", function() ownedCache = nil end)
+	BP.On("PLAN", function() ownedCache = nil end)
+end
+
+local MAIN, OFF = { w2h = true, w1h = true, wmh = true }, { woh = true, shield = true, held = true }
+-- An item against the best you own for its slot, by score(id): -> the
+-- item's total, the best you own's total (nil: you own nothing for it). A
+-- weapon counts as your hands: a one-hander with your best off-hand, an
+-- off-hand with your best one-hander, against your best two-hander or pair;
+-- a ring or trinket against the weaker of your best two.
+function BP.OwnedCompare(id, score)
+	local rec = itemRec(id)
+	local g = rec and BP.INV_GROUP[rec.inv]
+	if not g then return nil end
+	local own = BP.OwnedItems()
+	local cache = {}
+	local function sc(oid)
+		if cache[oid] == nil then
+			local ok, v = pcall(score, oid)
+			cache[oid] = (ok and type(v) == "number") and v or false
+		end
+		return cache[oid] or nil
+	end
+	local function nth(groups, n)
+		local list = {}
+		for _, gg in ipairs(groups) do
+			for oid in pairs(own[gg] or {}) do
+				if oid ~= id then local v = sc(oid); if v then list[#list + 1] = v end end
+			end
+		end
+		table.sort(list, function(a, b) return a > b end)
+		return list[n]
+	end
+	local mine = sc(id)
+	if not mine then return nil end
+	if MAIN[g] or OFF[g] then
+		local two, one, off = nth({ "w2h" }, 1) or 0, nth({ "w1h", "wmh" }, 1) or 0, nth({ "woh", "shield", "held" }, 1) or 0
+		local ref = math.max(two, one + off)
+		if ref <= 0 then return nil end
+		if g == "w2h" then return mine, ref end
+		if OFF[g] then return one + mine, ref end
+		return mine + off, ref
+	end
+	if g == "finger" or g == "trinket" then
+		local best, second = nth({ g }, 1), nth({ g }, 2)
+		if not best then return nil end
+		return mine, second or 0
+	end
+	local best = nth({ g }, 1)
+	if not best then return nil end
+	return mine, best
+end
+
 -- How much an item is worth to your spec, as Forever Leveling BiS scores it
 -- (the best of your spec's lines), or nil: nothing for you.
 function BP.SpecScore(id)
@@ -114,9 +200,15 @@ function BP.UpgradeOf(id, later)
 	if not (FLB and FLB.GetGain) then return nil end
 	local points, sum, n, up, empty, loading = 0, 0, 0, false, false, false
 	for _, idx in ipairs(lineIndexes()) do
+		local iid = type(id) == "number" and id or tonumber(tostring(id):match("item:(%d+)"))
 		if type(idx) == "table" then
-			local iid = type(id) == "number" and id or tonumber(tostring(id):match("item:(%d+)"))
-			local gn, _, old = weightsGain(iid, idx.weights)
+			local gn, mine, old = weightsGain(iid, idx.weights)
+			-- Something you own beats what you wear: the gain is over that.
+			if gn and mine and iid then
+				local w = weightsOf(idx.weights)
+				local cand, ref = BP.OwnedCompare(iid, function(oid) local r = itemRec(oid); return r and w and BP.RoughScore(r, w) end)
+				if ref and ref > old + 0.05 then gn, old = cand - ref, ref end
+			end
 			if gn and gn > 0 then
 				up = true
 				points = points + gn
@@ -128,12 +220,21 @@ function BP.UpgradeOf(id, later)
 			-- Gear you can wear only at a later level: Forever Leveling BiS's later gain.
 			if later and okG and gn == nil then okG, gn, ld = pcall(FLB.GetGain, id, line, { later = true }) end
 			if okG and gn == nil and ld == true then loading = true end
+			local okS, sc = false, nil
+			if okG and type(gn) == "number" then okS, sc = pcall(FLB.ScoreItem, id, nil, line) end
+			local old = (okS and type(sc) == "number") and (sc - gn) or nil
+			-- Something you own beats what you wear: the gain is over that.
+			if old and iid then
+				local cand, ref = BP.OwnedCompare(iid, function(oid)
+					local ok2, v = pcall(FLB.ScoreItem, oid, nil, line)
+					return ok2 and v or nil
+				end)
+				if ref and ref > old + 0.05 then gn, old = cand - ref, ref end
+			end
 			if okG and type(gn) == "number" and gn > 0 then
 				up = true
 				points = points + gn
-				local okS, sc = pcall(FLB.ScoreItem, id, nil, line)
-				if okS and type(sc) == "number" then
-					local old = sc - gn
+				if old then
 					if old > 0 then sum, n = sum + gn / old * 100, n + 1 else empty = true end
 				end
 			end
@@ -418,6 +519,51 @@ function Z.Upgrades(map)
 	return out
 end
 
+-- Quest chains for an upgrade whose next step is here (the plan's Quests
+-- list): a chain you are partway through, or one that starts in this zone.
+-- Each as a zone row: { item, slot, points, pct, title, quest, chain = { done,
+-- total, next }, seconds (the time left), chips (Quests tab's) }. Quests the
+-- zone list already has (you can take them here) are left out.
+function Z.ChainsHere(map, skipQuests)
+	map = map or playerMap()
+	local plan = BP.LastPlan
+	if not (map and plan and plan.quests and BP.ChainSteps) then return {} end
+	local key = "chains:" .. tostring(map) .. ":" .. tostring(plan)
+	if cache.chainsKey == key and cache.chains then return cache.chains end
+	local out = {}
+	for i, en in ipairs(plan.quests) do
+		if i > 25 then break end -- the best 25 by gain: a zone change stays quick
+		local it = en.items and en.items[1]
+		if it and not (skipQuests and skipQuests[en.quest]) then
+			local ok, chain = pcall(BP.ChainSteps, en.quest, "next")
+			local nxt = ok and chain and not chain.finished and chain.steps[chain.step or 0]
+			local stop = nxt and nxt.stop
+			if stop and stop.map == map then
+				out[#out + 1] = { item = it.id, slot = it.slot or "", points = it.gain, pct = it.gainPct, title = en.title, quest = en.quest,
+					npcName = stop.name, spot = stop.x and { map = stop.map, x = stop.x, y = stop.y } or nil,
+					chain = { done = chain.done, total = chain.total, next = nxt.title }, seconds = en.seconds,
+					chips = BP.QuestsView and BP.QuestsView.Chips(en) or nil }
+			end
+		end
+	end
+	table.sort(out, function(a, b) return (a.points or 0) > (b.points or 0) end)
+	cache.chainsKey, cache.chains = key, out
+	return out
+end
+
+-- A chain row in a few words: "Saving Sharpbeak 4 of 7 done, next The
+-- Divination, ~1.5 h to go, Dungeon: Zul'Farrak".
+function Z.ChainText(r)
+	local c = r.chain or {}
+	local bits = { (r.title or "a quest") .. (c.total and c.total > 1 and string.format(" %d of %d done", c.done or 0, c.total) or "") }
+	if c.next and c.next ~= r.title then bits[#bits + 1] = "next " .. c.next end
+	if r.seconds then bits[#bits + 1] = BP.EffortText(r.seconds) .. " to go" end
+	for _, ch in ipairs(r.chips or {}) do
+		if ch.tone == "warning" or ch.tone == "danger" then bits[#bits + 1] = ch.text end
+	end
+	return table.concat(bits, ", ")
+end
+
 -- /bpath zone: what each step found, in chat (why the list is empty, or not).
 function Z.Explain()
 	local map = playerMap()
@@ -434,7 +580,7 @@ function Z.Explain()
 	BP.Print(string.format("Upgrades for you here%s: %d", min > 0 and (" (" .. min .. "% or more)") or "", #ups))
 	for i, r in ipairs(ups) do
 		if i > 5 then break end
-		local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(r.item)) or ("item " .. r.item)
+		local name = BP.ItemLink(r.item)
 		BP.Print("  " .. (r.title or "?") .. ": " .. name .. "  " .. BP.GainText({ gainPct = r.pct, newSlot = r.pct == nil, value = r.points }) .. " " .. r.slot)
 	end
 end
@@ -471,7 +617,7 @@ local function short(r, hints)
 	local gain = BP.GainText({ gainPct = r.pct, newSlot = r.pct == nil, value = r.points })
 	local lasts = (r.lasts and (", lasts to " .. r.lasts) or "") .. (r.greyAt and (", grey at " .. r.greyAt) or "")
 	if hints then return gain .. " " .. r.slot .. lasts end
-	local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(r.item)) or ("item " .. r.item)
+	local name = BP.ItemLink(r.item)
 	return name .. " " .. gain .. " " .. r.slot .. lasts
 end
 Z.Short = short
@@ -510,6 +656,19 @@ local function onZone()
 			bits[#bits + 1] = short(r, Z.Hints())
 		end
 		BP.Note(Z.MapName(map) .. ": " .. #ups .. (#ups == 1 and " upgrade" or " upgrades") .. " for you here  ·  " .. table.concat(bits, "; "))
+	end
+	-- Chains for an upgrade with their next step here: how far along, the
+	-- time left, and a dungeon or elite on the way.
+	local skip = {}
+	for _, r in ipairs(ups) do if r.quest then skip[r.quest] = true end end
+	local okC, chains = pcall(Z.ChainsHere, map, skip)
+	if okC and #chains > 0 then
+		local bits = {}
+		for i, r in ipairs(chains) do
+			if i > 2 then break end
+			bits[#bits + 1] = (Z.Hints() and (short(r, true) .. " from a quest chain") or (short(r, false) .. ": " .. Z.ChainText(r)))
+		end
+		BP.Note(Z.MapName(map) .. ": the next step of " .. #chains .. (#chains == 1 and " quest chain" or " quest chains") .. " for an upgrade  ·  " .. table.concat(bits, "; "))
 	end
 end
 
@@ -611,7 +770,7 @@ BP.On("LOADED", function()
 		local okN, npcId = pcall(Compat.GetNpcID, unit)
 		if not okN or not npcId then return end
 		for _, r in ipairs(Z.GiverLines(npcId)) do
-			local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(r.item)) or ("item " .. r.item)
+			local name = BP.ItemName(r.item)
 			local gain = BP.GainText({ gainPct = r.pct, newSlot = r.pct == nil, value = r.points })
 			local add = H.AddLine or function(tt, l, rt) tt:AddDoubleLine(l, rt) end
 			add(tooltip, "|cffe6ba66BiS Path|r " .. (r.title or "Quest") .. ": " .. name, gain .. " " .. r.slot, 1, 1, 1, 0.42, 0.85, 0.6)

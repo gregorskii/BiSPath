@@ -221,6 +221,9 @@ function G.QuestGates(q)
 		if n then needs[#needs + 1] = n end
 	end
 	if q.repFaction and q.repStanding then addNeed(q.repFaction, q.repStanding) end
+	-- A standing the data leaves out (Forever.lua's QUEST_REP: the Armaments of Battle).
+	local fix = q.id and BP.Forever and BP.Forever.QUEST_REP and BP.Forever.QUEST_REP[q.id]
+	if fix then addNeed(fix[1], fix[2]) end
 	for _, ends in ipairs({ q.start, q["end"] }) do
 		local list = type(ends) == "table" and ends.npc or nil
 		local other = type(ends) == "table" and ((ends.object and #ends.object > 0) or (ends.item and #ends.item > 0))

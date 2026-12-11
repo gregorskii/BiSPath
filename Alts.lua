@@ -141,7 +141,7 @@ local function announce()
 	local bits = {}
 	for i, r in ipairs(ups) do
 		if i > 3 then break end
-		local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(r.item)) or ("item " .. r.item)
+		local name = BP.ItemLink(r.item)
 		bits[#bits + 1] = name .. " " .. BP.GainText({ gainPct = r.pct, newSlot = r.pct == nil, value = r.points }) .. " "
 			.. r.slot .. (r.atLevel and (" at " .. r.atLevel) or "") .. " (" .. r.owner .. "'s " .. r.where .. ")"
 	end

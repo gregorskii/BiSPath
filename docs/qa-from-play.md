@@ -1,0 +1,109 @@
+# QA from play: questions BiS Path couldn't answer
+
+Questions a level 60 Holy/Shadow priest asked while gearing up on Forever (December 2026). Each one had to be answered outside the add-on, from Polestar's guides, Forever Leveling BiS's data or the web. Each is a gap: if BiS Path had answered it, the player would have relied on it, so every answer it gives must be right.
+
+Each entry lists what the player asked, what the answer was and where it came from, what BiS Path should do about it, and what went wrong while answering it.
+
+## 1. "Can I buy it on the auction house?" (bind type)
+
+- **Asked:** whether the Devout Crown (the T0 helm the T0.5 chain wants) can be bought.
+- **Answer:** no. The Crown, Robe, Skirt, Mantle and Sandals bind on pickup (boss drops). The Bracers, Belt and Gloves bind on equip and are sold on the auction house.
+- **Source:** Forever Leveling BiS marks drops as `boe` at runtime.
+- **What went wrong:** the first answer said "or buy it on the AH" for every piece, which was wrong. The Polestar T0.5 guide says the same for the Devout Gloves, which is correct; nothing wrong was found there.
+- **Idea:** anywhere BiS Path suggests the auction house (the AH list, Checklist, item tooltips), only offer it for items that bind on equip. Say "soulbound: farm it" for the rest. Check `GetItemInfo`'s bind type (its 14th return) live rather than a table.
+
+## 2. "Dungeon or quest?" for a vendor item paid in currency
+
+- **Asked:** where the Drape of Recovery comes from.
+- **Answer:** neither. Pix Xizzix, Undermine Trader, in Booty Bay sells it for 75 of a currency (id 3469). Neither FLBiS nor Polestar's data names the currency.
+- **Idea:** the vendor row should name the currency and show its icon (`C_CurrencyInfo.GetCurrencyInfo`). It should also say how to earn that currency: which quest or activity awards it, starting with Pix's own "Show Me the Money!". Group the four Pix items (Drape of Recovery, Blessed Band of Light, Serenity Field, Weakness Analyzer) as one "earn this currency" errand.
+
+## 3. "What can I get easily, or is it all dungeons?"
+
+- **Asked:** with the plan open, which upgrades don't need a dungeon group.
+- **Answer:** scoring with the spec's weights and filtering the sources by kind, then grouped:
+  - auction house (gold only)
+  - vendor currency
+  - PvP reputation vendors (Silverwing Sentinels / Frostwolf)
+  - outdoor quest chains
+  - dungeon-only
+- **Idea:** a "no group needed" filter or view: upgrades per slot whose path has no dungeon or raid step. Label each with its kind (buy / vendor currency / reputation / solo quest chain) and how much it gains. That covers "what's next that I can do tonight solo".
+
+## 4. "No money right now"
+
+- **Asked:** what's left to do with no gold.
+- **Answer:** the free upgrades from question 3, plus quests that pay gold at the level cap: quest XP turns into extra gold at 60. The reputation still needed later (Argent Dawn Honored for the Hallowed Brazier) is farmed by the same Eastern Plaguelands quests.
+- **Idea:** the optimizer already has a gold budget. With the budget at 0, say "free now" and show what gold is still needed for later and what for. Running out of gold partway through a quest chain should be a visible state.
+
+## 5. "Is that quest soloable?" (hidden group steps in quest chains)
+
+- **Asked:** whether the Cleansed Vilebranch Icon ("Saving Sharpbeak") and the Mount Hyjal rings could be done solo, today.
+- **Answer:**
+  - **Saving Sharpbeak:** the end of a 7-quest chain:
+    1. Witherbark Cages
+    2. The Altar of Zul
+    3. Thadius Grimshade
+    4. Nekrum's Medallion
+    5. The Divination
+    6. Return to the Hinterlands
+    7. Saving Sharpbeak
+  - Step 4 is a Zul'Farrak dungeon drop (Nekrum Gutchewer, during the pyramid stairs event).
+  - **Hyjal rings** (Work Well Done → Ring of Nature's Cycles, Return to Jereman → Jereman's Bauble): about 17 outdoor quests from "The Dying God". The Staff of the Mountain needs three branches done first.
+  - The hard part is the Blackthorne camps. Paying Back the Pact and Ve'han's Fall are elite quests, the camps hold elite Outrunners, Priests and a Courier, and Ghansurok (61 elite) roams the ridge. Using the Staff of the Mountain on Ve'han makes him a normal mob (Wowhead; a user comment says it isn't a group quest).
+- **What went wrong:** Sharpbeak was first called "solo, today" before its prerequisite chain was checked. Every step of a quest-reward item's chain has to be walked before calling it solo.
+- **Idea:** for a quest-reward item, walk the whole prerequisite chain (Polestar/forever-db `quest_prereq` has it) and flag:
+  - any step that needs a dungeon drop
+  - any step marked elite or group
+  - how many quests it takes
+  - which steps are already done (`C_QuestLog.IsQuestFlaggedCompleted`)
+
+### Data gap found in play
+
+- The Quests tab showed Return to Jereman as "Solo", with "Paying Back the Pact" next.
+- Polestar's data doesn't mark the Blackthorne Pact mobs or Ve'han Talongrasp as elite, so the elite check can't see them.
+- Needs a Forever correction: either Polestar's forever-db, or a short BiS Path table of elite steps with a source.
+
+### "Miranda has no quests for me" (Superior Armaments of Battle)
+
+- **What the Quests tab showed:** "Superior Armaments of Battle – Friend of the Dawn": Band of Piety, ~10 h, Solo.
+- **What was missed, part 1:** the quest's title names its gate. Friend / Honored / Revered / Exalted Amongst the Dawn mean that Argent Dawn standing. Below Friendly, Quartermaster Miranda Breechlock offers nothing.
+- **What was missed, part 2:** it's a repeatable turn-in of 30 Insignia of the Dawn and 30 Insignia of the Crusade (forever-db `quest_objective`). Those drop from the Scourge in Stratholme and Scholomance (to be confirmed on Forever), so it's dungeon farming, not a solo ~10 h.
+- **Fix ideas:**
+  - read the Armaments quests' standing from their title, or from a hand table with a source
+  - when an objective item has no drop source in the data, say "unknown source", not a solo time
+
+## 6. "I dropped a quest, why has the giver nothing?"
+
+- **Asked:** Gryphon Master Talonaxe offered nothing. The player had dropped Nekrum's Medallion, so the chain was waiting at Thadius Grimshade in Nethergarde Keep.
+- **Two causes:**
+  - a dropped quest moves the next pick-up to a different NPC
+  - at 60, low-level quests have no "!" unless low-level quest tracking is on
+- **Idea:** for a chain in progress, show the next quest to pick up and its giver from the completed-quest flags. Note when it's below the player's level ("talk to them: low-level quests have no !").
+
+## 7. Tier 0.5 chain questions (Polestar's guide covers most; BiS Path could point at it)
+
+- "Which Virtuous bracer do I take?" Healer vs Shadow variant: Forever counts both toward one set, per slot.
+- "Will I need more than one Arcanite Converter?" / "What's still to buy?"
+- "Are we almost done spending money?" Gold steps:
+  - 20g (An Earnest Proposition)
+  - 40g (the Distiller)
+  - 40g (Fel Elemental Rod)
+  - ~120–133g Hallowed Brazier at Argent Dawn Honored
+  - Materials for Anthion and Falrin. The Flask of Supreme Power comes near the end.
+- "Is the Ghost Revealer step inside Stratholme?" No: Bokk, Mux, Deliana and Anthion's bridge are all outside. The first dungeon step is Dead Man's Plea (Baron run, 45-minute timer).
+- "How do I get the Virtuous head?" Saving the Best for Last, the last turn-in, which needs the soulbound Devout Crown (Gandling, ~12%) and Robe (Drakkisath, ~11%).
+- **Idea:** when a plan pick is a T0.5 piece, show where the player is in the chain and the next step: inside or outside a dungeon, gold due, materials. Link Polestar's `forever/class/<class>/dungeon-set-2` guide.
+
+## 8. Already shipped from this session (0.2.29-alpha and after)
+
+- Set bonuses counted in scores (the Virtuous Mitts ranked 5th, but are 1st for this player with the set).
+- Near-ties shown as "2=".
+- A pinned "Plan for" spec.
+- Cenarion badges listed as quest rewards, not AH buys.
+- The T0.5 shared chain time counted once.
+- Unreleased:
+  - gold frame on a BiS slot you already wear at its best or plan pick
+  - the window reopens on the tab you last had open, after a /reload too (first built backwards, as "always Plan": the request was misread)
+  - Quests tab (questions 3, 5, 7), with time, gold, dungeon and elite steps by name, chain progress, Solo and No gold filters, and Guide me for just that chain
+  - dungeon and elite steps found anywhere in a quest chain (question 5)
+  - zone alerts and the tracker's Here tab show chains whose next step is in the zone, with how far along they are and the time left

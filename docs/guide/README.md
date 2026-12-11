@@ -7,7 +7,7 @@ time. Every rule is written so you can check it against what you see in the game
 
 ![More options: time tonight, gold, preferences](../media/screenshots/options.png)
 
-![The plan and the details of one pick](../media/screenshots/plan.png)
+![The plan: a row per slot with its source, effort and gain](../media/screenshots/plan.png)
 
 ## The whole thing in eight steps
 

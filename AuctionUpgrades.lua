@@ -1153,7 +1153,7 @@ function AH.Refresh()
 		r.name:SetTextColor(K.itemColor(l.id))
 		r.sub:SetText(l.slot .. (l.atLevel and ("  ·  wear at " .. l.atLevel) or "")
 			.. (l.listings > 1 and ("  ·  " .. l.listings .. " listed") or ""))
-		r.gain:SetText(BP.GainText({ gainPct = l.pct, newSlot = l.pct == nil, value = l.points }))
+		r.gain:SetText(BP.GainText({ gainPct = l.pct, newSlot = l.pct == nil, value = l.points }, true))
 		r.price:SetText(short(l.price))
 		local have = myMoney()
 		if have and l.price > have then r.price:SetTextColor(1, 0.4, 0.4) else r.price:SetTextColor(1, 1, 1) end

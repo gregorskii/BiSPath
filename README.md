@@ -18,7 +18,7 @@
 
 ---
 
-<p align="center"><img src="docs/media/screenshots/plan.png" width="860" alt="BiS Path: the plan for a level 51 shadow priest, with the details of one pick"></p>
+<p align="center"><img src="docs/media/screenshots/plan.png" width="860" alt="BiS Path: the plan for a level 60 holy priest"></p>
 
 Forever Leveling BiS knows which gear is best for your class, spec and level. Polestar knows where
 everything comes from and how to get you there. **BiS Path joins them**: pick a target level, how
@@ -73,7 +73,7 @@ slot, a Polestar route to collect them and a shopping list for the trip.
   blues, Dungeon Set 1, Tier 0.5 and raid gear. Each shows how many of your worn pieces are at it,
   and you see where you are and what's next. Hover a stage for what it is and how you get it;
   click it to open the dungeons, your Dungeon Set 1, its Tier 0.5 steps or the raids.
-- **BiS tab.** Your slots as the character panel lays them out, without the model. Beside each
+- **Gear tab.** Your slots as the character panel lays them out. Beside each
   slot is what you wear, and fanning out from it are the slot's best items, BiS to 5th, by your
   spec's score for your plan's target. Ticks mark what you have, and items worse than yours are
   dimmed. Pick a slot to list its five in the middle with their share of the best and where they
@@ -84,7 +84,14 @@ slot, a Polestar route to collect them and a shopping list for the trip.
 - **Dual talent and gear sets.** BiS Path follows the talent set you're in: with Two sets, a swap
   shows that spec's plan, tracker and route. It works out which of your equipment manager sets is
   each spec's (by name, else by what the set holds), says when you wear the other spec's set (a
-  click puts yours on), and the BiS tab compares each spec's lists with that spec's set.
+  click puts yours on), and the Gear tab compares each spec's lists with that spec's set.
+- **Quests with items you need.** Every quest whose reward beats what you wear (the best you hold
+  for the slot: worn, in your bags or in that spec's gear set), whatever your effort setting. First
+  the chains whose next step is out in the world, then each dungeon with the quests to pick up
+  before you go in, who gives them and which you already hold. Each shows its time, gold, any
+  dungeon or elite step anywhere in its chain by name, and how far along you are; sort by gain,
+  time or gain per hour, filter to solo or free, and **Guide me** opens just that chain in Polestar.
+  Entering a zone where a chain's next step is, you're told in chat and on the tracker's Here tab.
 - **Dungeons and raids.** Every dungeon and raid, boss by boss, with what each drops and what it
   is for you: an upgrade and by how much, gear for your spec, or not for you. A search finds an
   item, a boss or a place across all of them.
@@ -138,16 +145,38 @@ slot, a Polestar route to collect them and a shopping list for the trip.
 
 ## Screenshots
 
-**The plan, the tracker and a pick's details.** Optimize fills one row per slot with its share of the
-best, effort and gain; the tracker (left) says what to do now; a pick's details (right) show its quest
-chain with your progress and *Take me there*.
+**Plan, then work through it.** The tabs read the way you use BiS Path: set up the **Plan**, then
+the **Checklist**, **Quests**, **Dungeons** and **Gear**, each with its count. Optimize fills one row
+per slot with its share of the best, effort and gain.
 
-<img src="docs/media/screenshots/plan.png" width="900" alt="The plan, the tracker and the details of one pick">
+<img src="docs/media/screenshots/plan.png" width="900" alt="The plan: a row per slot with its source, effort and gain">
 
-**Before planning, and the options.** The everyday choices stay in view; **More options** unfolds
-time tonight, gold and preferences.
+**Before planning.** Target, spec, effort and what you like to do; **More options** unfolds time
+tonight, gold and preferences.
 
-<img src="docs/media/screenshots/start.png" width="440" alt="BiS Path before planning"> <img src="docs/media/screenshots/options.png" width="400" alt="More options unfolded">
+<img src="docs/media/screenshots/start.png" width="900" alt="BiS Path before planning"> <img src="docs/media/screenshots/options.png" width="400" alt="More options unfolded">
+
+**Quests with items you need.** Every quest whose reward beats what you wear: first what you can do
+in the open world now, then per dungeon the quests to pick up before you go in. Each shows its time,
+gold, any dungeon or elite step by name, and how far along the chain you are; Guide me opens just
+that chain in Polestar.
+
+<img src="docs/media/screenshots/quests.png" width="900" alt="The Quests tab: open-world chains, then what to pick up before Stratholme">
+
+**Dungeons.** What drops for you in each dungeon and raid, by boss, with any key or attunement it
+needs and its steps.
+
+<img src="docs/media/screenshots/dungeons.png" width="900" alt="Blackrock Spire: its key, then the upgrades by boss">
+
+**Gear.** What you wear in each slot, its best to 5th fanning outward, and your character trying it
+on. Hover an item for where it comes from and what it gains you.
+
+<img src="docs/media/screenshots/gear.png" width="440" alt="The Gear tab: each slot's list around your character"> <img src="docs/media/screenshots/gear-tooltip.png" width="440" alt="An item's tooltip: its rank, its source and its gain">
+
+**The Checklist.** Quests to have before your runs, then a shopping list that ticks itself off from
+your bags, the groups to find and the items.
+
+<img src="docs/media/screenshots/checklist.png" width="440" alt="The Checklist: quests to have before your runs, and the shopping list"> <img src="docs/media/screenshots/checklist-groups.png" width="440" alt="The Checklist: groups to find and the items">
 
 **Steer it.** Right-click a pick to pin it, skip it, or switch to another choice.
 
@@ -157,14 +186,9 @@ time tonight, gold and preferences.
 
 <img src="docs/media/screenshots/polestar-route.png" width="420" alt="The BiS Path route in Polestar's guide window">
 
-**The Checklist.** A shopping list that ticks itself off from your bags, then the groups to find and
-the items.
+**The tracker**: the current pick, its step in the chain, and Guide me.
 
-<img src="docs/media/screenshots/checklist.png" width="420" alt="The Checklist: money and the shopping list"> <img src="docs/media/screenshots/checklist-groups.png" width="420" alt="The Checklist: groups to find and the items">
-
-**The tracker**, on its own:
-
-<img src="docs/media/screenshots/tracker.png" width="320" alt="The tracker: the current pick, what to do now, and the next picks">
+<img src="docs/media/screenshots/tracker.png" width="360" alt="The tracker: the current pick and what to do now">
 
 ## It adds, it does not replace
 

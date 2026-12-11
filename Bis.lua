@@ -583,6 +583,10 @@ function V.Render()
 		local shownRank, tied = tieRanks(scores, #top)
 		fill(r.worn, w, nil, { wornRank = wornRank and shownRank[wornRank] })
 		r.worn:SetShown(not other)
+		-- Already wearing the slot's best, or the plan's pick for it: the slot in gold.
+		local done = w ~= nil and ((wornRank and shownRank[wornRank] == 1) or (e and e.pick and e.pick.id == w)) or false
+		if done then BP.Border(r.worn, 1, 0.82, 0, 1) end
+		r.done = done
 		for i, b in ipairs(r.ranks) do
 			local id = top[i]
 			b.slotKey = key
@@ -593,6 +597,7 @@ function V.Render()
 				dim = (wornRank and i > wornRank) or (id ~= nil and id == otherWorn), other = id ~= nil and id == otherWorn, lookup = other })
 		end
 		r.label:SetText(slotLabel(key))
+		r.label:SetTextColor(BP.Color(r.done and "accent" or "textMuted"))
 		r.wash:SetShown(state.slot == key)
 		r:SetHeight(ROW_H - 2)
 		r:ClearAllPoints(); r:SetPoint(anchor, ui.doll, "TOPLEFT", x, -y)

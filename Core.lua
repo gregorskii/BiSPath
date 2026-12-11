@@ -365,10 +365,18 @@ end
 
 -- A pick's upgrade, as Polestar shows it: "+23%" over what you wear, "new"
 -- for an empty slot, else Forever Leveling BiS's points ("+3.6").
-function BP.GainText(e)
-	if e.gainPct then return string.format("+%d%%", math.floor(e.gainPct + 0.5)) end
-	if e.newSlot then return "new" end
-	return string.format("+%.1f", e.value or 0)
+-- A gain in words: its points first, then the percent over what you wear
+-- ("+7.8 · 64%"): a weak ring makes any ring a big percent, the points say
+-- how much it really is. compact: the percent alone, for narrow columns.
+function BP.GainText(e, compact)
+	local pts = e.value and e.value > 0 and ((e.value >= 100 and string.format("+%d", math.floor(e.value + 0.5))) or string.format("+%.1f", e.value)) or nil
+	if e.gainPct then
+		local pct = math.floor(e.gainPct + 0.5) .. "%"
+		if compact or not pts then return "+" .. pct end
+		return pts .. " · " .. pct
+	end
+	if e.newSlot then return (pts and not compact) and (pts .. " · new") or "new" end
+	return pts or "+0.0"
 end
 
 -- What the gain means, for tooltips: our percent is over the item you wear
@@ -865,6 +873,59 @@ function BP.ChatLevel()
 end
 
 -- A note BiS Path makes on its own: printed when the Chat setting lets it.
+-- An item's name: the game's, else Polestar's (the game hasn't loaded it
+-- yet; asked for it so it has next time), never a bare number when either knows.
+function BP.ItemName(id)
+	id = tonumber(id)
+	if not id then return "?" end
+	local n = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+	if n then return n end
+	if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+	local C = Polestar and Polestar.Codex
+	local ok, cn = pcall(C and C.Name or function() end, "item", id)
+	return (ok and type(cn) == "string" and cn ~= "") and cn or ("item " .. id)
+end
+
+-- An item for chat: its link, so you can hover or click it (the game's
+-- link in its quality's colour; before the game has it, one built from
+-- Polestar's name, which works the same).
+function BP.ItemLink(id)
+	id = tonumber(id)
+	if not id then return "?" end
+	local Info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	local ok, _, link = pcall(Info or function() end, id)
+	if ok and type(link) == "string" then return link end
+	return "|cffffffff|Hitem:" .. id .. "::::::::::::|h[" .. BP.ItemName(id) .. "]|h|r"
+end
+
+-- Item links in chat show their tooltip while the mouse is over them (the
+-- game shows one only on a click): BiS Path's notes name items to hover.
+do
+	local hooked, showing = {}, {}
+	local function hook()
+		for i = 1, (_G.NUM_CHAT_WINDOWS or 10) do
+			local cf = _G["ChatFrame" .. i]
+			if cf and cf.HookScript and not hooked[cf] then
+				hooked[cf] = true
+				cf:HookScript("OnHyperlinkEnter", function(self, link)
+					if type(link) == "string" and link:match("^item:") then
+						GameTooltip:SetOwner(self, "ANCHOR_CURSOR")
+						pcall(GameTooltip.SetHyperlink, GameTooltip, link)
+						GameTooltip:Show()
+						showing[self] = true
+					end
+				end)
+				cf:HookScript("OnHyperlinkLeave", function(self)
+					if showing[self] then showing[self] = nil; GameTooltip:Hide() end
+				end)
+			end
+		end
+	end
+	local f = CreateFrame("Frame")
+	pcall(f.RegisterEvent, f, "PLAYER_LOGIN")
+	f:SetScript("OnEvent", function() pcall(hook) end)
+end
+
 function BP.Note(msg, important)
 	local lv = BP.ChatLevel()
 	if lv == "off" or (lv == "important" and not important) then return false end
