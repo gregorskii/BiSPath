@@ -132,6 +132,7 @@ function BP.Checklist(plan)
 	local data = {
 		items = {}, materials = {}, reps = {}, profs = {}, groups = {}, elites = {},
 		money = { vendor = 0, ah = 0, unpriced = 0 }, seconds = 0,
+		currencies = {}, curIndex = {},
 	}
 	local matIndex, seenObjective = {}, {}
 	local function material(item, name, count, why)
@@ -207,6 +208,22 @@ function BP.Checklist(plan)
 				table.insert(data.groups[key].items, id)
 			end
 			if entry.price then data.money.vendor = data.money.vendor + entry.price end
+			-- Paid in a currency (Pix Xizzix's Reals): added up a currency.
+			local curId, n, guess
+			if BP.CurrencyNeed then curId, n, guess = BP.CurrencyNeed(row, id) end
+			if curId then
+				local cur = data.curIndex[curId]
+				if not cur then
+					local kind = BP.CURRENCY and BP.CURRENCY[curId] or {}
+					cur = { id = curId, name = kind.name or ("item " .. curId), how = kind.how, total = 0, items = {},
+						vendor = row.label, npc = row.src and row.src.npc, zone = row.zone, map = row.map, x = row.x, y = row.y }
+					data.curIndex[curId] = cur
+					data.currencies[#data.currencies + 1] = cur
+				end
+				cur.total = cur.total + n
+				cur.guess = cur.guess or guess
+				cur.items[#cur.items + 1] = { id = id, n = n, guess = guess }
+			end
 			-- Standings a chain's stages want (Polestar's steps ask only the reward quest's).
 			for _, need in ipairs(e.src.repNeeds or {}) do
 				data.reps[#data.reps + 1] = { faction = need.faction, name = need.name, standing = need.standing, id = id, stage = need.questTitle }

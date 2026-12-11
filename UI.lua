@@ -1252,6 +1252,60 @@ local function renderGuide(page)
 			end
 		end
 
+		-- Currencies the plan's vendor picks take (Pix Xizzix's Reals): how
+		-- many in all against what you hold, what for, how they're earned, and
+		-- Guide me to the vendor.
+		page.curGuides = page.curGuides or {}
+		for _, b in ipairs(page.curGuides) do b:Hide() end
+		for ci, cur in ipairs(data.currencies or {}) do
+			local held = BP.Holding and BP.Holding(cur.id, cur.name) or 0
+			local left = math.max(0, cur.total - held)
+			head("icon-vendor", cur.name, left == 0 and "you have enough" or (left .. " to go"), left == 0 and "success" or "warning")
+			if cur.how then add("small", "textMuted", "Earned " .. cur.how .. ".", G_TEXT - G_INSET - 18, 2); y = y - 4 end
+			local r = guideRow(page)
+			rowItem(r, cur.id, left == 0)
+			r.name:SetText((cur.vendor or "The vendor") .. (cur.zone and (", " .. cur.zone) or ""))
+			r.name:SetTextColor(BP.Color("npc"))
+			local fors = {}
+			for _, it in ipairs(cur.items) do fors[#fors + 1] = itemName(it.id) .. " " .. it.n .. (it.guess and "?" or "") end
+			r.sub:SetText("for " .. table.concat(fors, ", ") .. (cur.guess and colored("textMuted", "  ·  ? a guess: open his window once") or ""))
+			r.right:SetText(string.format("%d / %d", math.min(held, cur.total), cur.total))
+			r.right:SetTextColor(BP.Color(left == 0 and "success" or "warning"))
+			r.cur = cur
+			r.onClick = function(self)
+				local c = self.cur
+				local Nav = Polestar and Polestar.Nav and Polestar.Nav.API
+				if c.map and c.x and c.y and Nav and Nav.Navigate and Nav.Navigate("BiSPath", c.map, c.x, c.y, c.vendor or c.name) then
+					BP.Print("Polestar's arrow: " .. tostring(c.vendor or c.name) .. (c.zone and (", " .. c.zone) or ""))
+				end
+			end
+			r.tip = function(tt)
+				tt:AddLine(cur.name)
+				tt:AddDoubleLine("Your plan needs", tostring(cur.total), 0.7, 0.7, 0.7, 1, 1, 1)
+				tt:AddDoubleLine("You hold", tostring(held), 0.7, 0.7, 0.7, 1, 1, 1)
+				for _, it in ipairs(cur.items) do tt:AddDoubleLine(itemName(it.id), it.n .. (it.guess and " (a guess)" or ""), 0.8, 0.8, 0.8, 0.8, 0.8, 0.8) end
+				tt:AddLine("Click: Polestar's arrow to " .. tostring(cur.vendor or "the vendor") .. ".", 0.5, 0.5, 0.5, true)
+			end
+			place(r)
+			-- Guide me: Polestar's guide to the first item, from this vendor.
+			local b = page.curGuides[ci]
+			if not b then
+				b = pill(child, "Guide me", function(self)
+					local c = self.cur
+					local first = c and c.items[1]
+					if first and BP.Tracker and BP.Tracker.ZoneGuide then
+						BP.Tracker.ZoneGuide({ item = first.id, title = c.vendor, npcName = c.vendor, spot = c.map and { map = c.map, x = c.x, y = c.y } or nil })
+					end
+				end)
+				page.curGuides[ci] = b
+			end
+			b.cur = cur
+			b.label:SetText("Guide me to " .. tostring(cur.vendor or "the vendor"))
+			b:SetWidth(b.label:GetStringWidth() + 32)
+			b:ClearAllPoints(); b:SetPoint("TOPLEFT", G_TEXT - 18, y - 2); b:Show()
+			y = y - 34
+		end
+
 		-- The shopping list: a section a way of getting things, rows you
 		-- can tick, ticked by themselves once your bags, bank and mail hold enough.
 		BP.RefreshMaterials(data)

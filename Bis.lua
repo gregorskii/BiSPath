@@ -354,13 +354,15 @@ function V.Build(p)
 	d.backdrop:SetSize(318, 383)
 	d.backdrop:SetPoint("CENTER", d, "CENTER", 0, TEXT_H / 2)
 	d.backdrop:SetAlpha(0.9)
-	local PIECES = { { 256, 255, 0, 1, "TOPLEFT", 0, 0 }, { 62, 255, 0, 62 / 64, "TOPLEFT", 256, 0 },
-		{ 256, 128, 0, 1, "TOPLEFT", 0, -255 }, { 62, 128, 0, 62 / 64, "TOPLEFT", 256, -255 } }
+	-- (the bottom two are square files whose picture is their top half, as
+	-- the Dressing Room crops them: drawn whole, they left a band under it)
+	local PIECES = { { 256, 255, 0, 1, "TOPLEFT", 0, 0, 1 }, { 62, 255, 0, 62 / 64, "TOPLEFT", 256, 0, 1 },
+		{ 256, 128, 0, 1, "TOPLEFT", 0, -255, 0.5 }, { 62, 128, 0, 62 / 64, "TOPLEFT", 256, -255, 0.5 } }
 	d.backPieces = {}
 	for i, pc in ipairs(PIECES) do
 		local t = d.backdrop:CreateTexture(nil, "BACKGROUND", nil, 1)
 		t:SetSize(pc[1], pc[2]); t:SetPoint(pc[5], pc[6], pc[7])
-		t:SetTexCoord(pc[3], pc[4], 0, 1)
+		t:SetTexCoord(pc[3], pc[4], 0, pc[8])
 		d.backPieces[i] = t
 	end
 	-- The words: under your character, the chosen slot's pick and best.
@@ -377,18 +379,17 @@ function V.Build(p)
 	if d.scene.SetClipsChildren then d.scene:SetClipsChildren(true) end
 	d.backdrop:SetParent(d.scene)
 	d.backdrop:ClearAllPoints(); d.backdrop:SetPoint("CENTER")
-	-- Its four pieces stretched to fill the area exactly, from its laid-out
-	-- size (a scale left a band under it).
-	d.scene:SetScript("OnSizeChanged", function(self, w, h)
-		w, h = w or self:GetWidth() or 0, h or self:GetHeight() or 0
-		if not (w > 0 and h > 0) then return end
+	-- Its four pieces stretched to fill the area exactly (V.Render sizes them
+	-- from the layout's own numbers: the game's reported size lagged a draw).
+	function d.FitBackdrop(w, h)
+		if not (w and h and w > 0 and h > 0) then return end
 		local lw, rw, th, bh = w * 256 / 318, w * 62 / 318, h * 255 / 383, h * 128 / 383
-		local P = d.backPieces
-		P[1]:SetSize(lw, th); P[1]:ClearAllPoints(); P[1]:SetPoint("TOPLEFT", self, "TOPLEFT", 0, 0)
-		P[2]:SetSize(rw, th); P[2]:ClearAllPoints(); P[2]:SetPoint("TOPLEFT", self, "TOPLEFT", lw, 0)
-		P[3]:SetSize(lw, bh); P[3]:ClearAllPoints(); P[3]:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -th)
-		P[4]:SetSize(rw, bh); P[4]:ClearAllPoints(); P[4]:SetPoint("TOPLEFT", self, "TOPLEFT", lw, -th)
-	end)
+		local P, sc = d.backPieces, d.scene
+		P[1]:SetSize(lw, th); P[1]:ClearAllPoints(); P[1]:SetPoint("TOPLEFT", sc, "TOPLEFT", 0, 0)
+		P[2]:SetSize(rw, th); P[2]:ClearAllPoints(); P[2]:SetPoint("TOPLEFT", sc, "TOPLEFT", lw, 0)
+		P[3]:SetSize(lw, bh); P[3]:ClearAllPoints(); P[3]:SetPoint("TOPLEFT", sc, "TOPLEFT", 0, -th)
+		P[4]:SetSize(rw, bh); P[4]:ClearAllPoints(); P[4]:SetPoint("TOPLEFT", sc, "TOPLEFT", lw, -th)
+	end
 	d.model:EnableMouse(true)
 	d.model:SetScript("OnMouseDown", function(self) self.turning = GetCursorPosition() end)
 	d.model:SetScript("OnMouseUp", function(self) self.turning = nil end)
@@ -570,7 +571,10 @@ function V.Render()
 	local d = ui.detail
 	d:ClearAllPoints()
 	d:SetPoint("TOPLEFT", ui.doll, "TOPLEFT", midX, 0)
-	d:SetSize(math.max(200, midW), math.max(TEXT_H + 160, fullH - ROW_H - 8))
+	local dw, dh = math.max(200, midW), math.max(TEXT_H + 160, fullH - ROW_H - 8)
+	d:SetSize(dw, dh)
+	-- The character's part: the middle less its 4 px inset and the words.
+	d.FitBackdrop(dw - 8, dh - TEXT_H - 8)
 	-- The backdrop: your race's Dressing Room scene, fit to the character's part.
 	local race = UnitRace and select(2, UnitRace("player"))
 	if race and d.backRace ~= race then

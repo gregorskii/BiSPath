@@ -3136,4 +3136,31 @@ do
 	if C_Item then C_Item.GetItemInfo = savedInfo end
 end
 print("link in chat ok")
+
+-- Currencies in the Checklist: Pix Xizzix's Reals added up for the plan's
+-- picks (Wowhead's prices until his window is read), against what you hold.
+do
+	local row = { type = "vendor", label = "Pix Xizzix", zone = "Stranglethorn Vale", map = 1434, x = 28.45, y = 75.84, src = { type = "vendor", npc = 227853 } }
+	local id, n, guess = BP.CurrencyNeed(row, 272439)
+	assert(id == 226404 and n == 125 and guess == false, "Serenity Field: 125 Reals")
+	assert(BP.CurrencyNeed({ type = "vendor", src = { npc = 1 } }, 272439) == nil, "another vendor: gold")
+	local plan = { target = 60, slots = {
+		{ slot = { key = "trinket1", label = "Trinket" }, pick = { id = 272439 }, src = { kind = "vendors", seconds = 60, row = row } },
+		{ slot = { key = "back", label = "Back" }, pick = { id = 272413 }, src = { kind = "vendors", seconds = 60, row = row } },
+	} }
+	BP.ClearChecklist()
+	local data = BP.Checklist(plan)
+	local cur = data.currencies[1]
+	assert(cur and cur.total == 200 and #cur.items == 2 and cur.vendor == "Pix Xizzix", "200 Reals for the plan, at Pix")
+	local oldPlan = BP.LastPlan
+	BP.LastPlan = plan
+	BP.ClearChecklist()
+	if BiSPathFrame then
+		BP.Toggle("guide")
+		BP.Toggle("guide")
+	end
+	BP.LastPlan = oldPlan
+	BP.ClearChecklist()
+end
+print("currencies ok")
 print("harness ok")

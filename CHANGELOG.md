@@ -6,6 +6,17 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- Checklist: a section for each currency your plan's vendor picks take
+  (Pix Xizzix's Tarnished Undermine Reals): how many in all against what
+  you hold, which picks they're for, how they're earned, a click for
+  Polestar's arrow to the vendor and Guide me to him.
+
+### Fixed
+- Gear: the band under your character's backdrop. The Dressing Room's
+  bottom pictures fill only the top half of their files, so they're now
+  cropped the way the game's Dressing Room crops them.
+
 ## [0.2.33-alpha] - 2026-12-11
 
 ### Changed

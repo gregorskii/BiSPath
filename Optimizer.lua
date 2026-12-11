@@ -1040,6 +1040,31 @@ local function recordedCost(rec, itemId, from)
 end
 BP.RecordedCost = recordedCost
 
+-- What a vendor pick costs in a currency (not tickets): currency item id,
+-- how many, and true when that's a guess (his window not read, no known
+-- price). -> nil for a pick paid in gold.
+function BP.CurrencyNeed(row, itemId)
+	local src = row and row.src or {}
+	if not (row and row.type == "vendor" and src.npc) then return nil end
+	local rec = BP.MerchantPrice(src.npc, itemId)
+	if rec then
+		for _, c in ipairs(rec.cur or {}) do
+			local id, kind = c.id, CURRENCY[c.id]
+			if not kind and c.name then
+				for cid, k in pairs(CURRENCY) do
+					if k.name and (k.name == c.name or k.name == c.name .. "s") then id, kind = cid, k end
+				end
+			end
+			if kind and not kind.tickets then return id, c.n, false end
+		end
+		return nil
+	end
+	local curId = CURRENCY_VENDORS[src.npc]
+	if not curId then return nil end
+	if PRICES[itemId] then return curId, PRICES[itemId], false end
+	return curId, REALS_GUESS, true
+end
+
 local function goldCost(row, itemId)
 	local src = row.src or {}
 	local copper, extra, note = 0, 0, nil
