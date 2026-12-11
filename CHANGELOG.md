@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.30-alpha] - 2026-12-10
+
 ### Added
 - Quests tab: every quest whose reward beats what you wear, from your last
   Optimize, whatever your effort setting. Each row shows the rewards (you take
