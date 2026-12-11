@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.32-alpha] - 2026-12-10
+
 ### Added
 - Link in chat next to Guide me on the tracker's pick, its opened list rows,
   and the Plan and Gear details panel.
