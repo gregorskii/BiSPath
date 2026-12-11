@@ -1822,6 +1822,15 @@ do
 	assert(AH.FilterText() == nil and AH.state.kind == nil and AH.state.maxPrice == nil, "Clear: every filter off")
 	AH.state.kind = "weapons"; AH.Rebuild()
 	AH.state.kind = nil; AH.Rebuild()
+	-- Random rolls: an item Polestar has no stats for, listed under its bare
+	-- name, is scored as its best roll, so the row says so.
+	local IDB = Polestar.ItemDB
+	local realGet = IDB.Get
+	IDB.Get = function(id) if id == 4242 then return { inv = 26, req = 55, class = 2, subclass = 19, stats = { dps = 53 } } end return realGet(id) end
+	assert(AH.RollsVary({ id = 4242, name = "Item4242" }), "a bare roll item: rolls vary")
+	assert(not AH.RollsVary({ id = 4242, name = "Item4242 of Healing" }), "a listing that names its roll: that roll")
+	assert(not AH.RollsVary({ id = 1013, name = "Item1013" }), "an item with its own stats: no rolls")
+	IDB.Get = realGet
 	AH.SlotMenu()
 	assert(BiSPathAuction.menu:IsShown() and BiSPathAuction.menu.items[1].label:GetText() == "Any slot", "the slot menu")
 	BiSPathAuction.menu.items[2]._scripts.OnClick(BiSPathAuction.menu.items[2])

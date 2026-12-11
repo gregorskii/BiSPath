@@ -107,3 +107,18 @@ Each entry lists what the player asked, what the answer was and where it came fr
   - Quests tab (questions 3, 5, 7), with time, gold, dungeon and elite steps by name, chain progress, Solo and No gold filters, and Guide me for just that chain
   - dungeon and elite steps found anywhere in a quest chain (question 5)
   - zone alerts and the tracker's Here tab show chains whose next step is in the zone, with how far along they are and the time left
+
+## 9. "Why wasn't I offered In Dreams?" (escort NPC busy)
+
+- **Asked:** after handing in Scarlet Subterfuge to Highlord Taelan Fordring in Hearthglen, In Dreams wasn't offered. Another group was escorting Taelan at the time.
+- **Answer:** the forever-db data shows In Dreams needs only Scarlet Subterfuge. What players report: the Scarlet Illusion disguise has to be active to talk to Taelan, and it breaks easily. While another group's escort is running, Taelan isn't available to anyone else. One 2019 Classic forum post says it took "at least 30 minutes" for him to come back. The level gate is unclear: a WoW Forever guide says 52, warcraft.wiki.gg says 56.
+- **Sources:** warcraft.wiki.gg (In Dreams, Scarlet Subterfuge), the Blizzard forum thread "In Dreams Completion Bug", and an izoate.com WoW Forever walkthrough (December 2026, unsourced).
+- **Idea:** when a chain's next step is an escort or event quest (forever-db objective kind `event`), the Quests tab and zone alerts should say "escort: the NPC may be busy with another group; wait for them to respawn" and "keep the disguise up" where a step needs a buff.
+
+## 10. AH upgrades: random-suffix rows rated higher than the listing you hover
+
+- **Seen:** in BiS Path's Auction House upgrades, a Holy priest's list showed Dragon Finger at +13% and Jasper Link at +31% (sorted by Upgrade). Hovering the listings showed a Dragon Finger "of the Hierophant", worth the same as the Lunar Wand's +7%, and a Jasper Link with only +5 healing, no upgrade over a 12.2-point ring.
+- **Cause:** Forever's random suffixes are bonus lists in the link. The Auction House lists every roll under one bare name, and Forever Leveling BiS scores an item asked about without its roll as its best roll (its Scoring.lua). So the row's gain was the best roll's.
+- **Fixed (unreleased):** such rows say "best roll: hover the listings" in amber. Next step: search each roll (the item search results carry each listing's link) and rate the real listings.
+- **Also:** the rows show only the percent, so a 1-point wand gain reads as "+13%".
+- **Idea:** name each row with its suffix ("Jasper Link of Healing"), show points first ("+1.0 · 13%"), and check that the gain is judged from the listing the click opens.

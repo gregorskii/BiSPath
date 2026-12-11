@@ -105,6 +105,24 @@ local function itemRecord(id)
 	return IDB and IDB.Get and IDB.Get(id) or nil
 end
 
+-- An item with random rolls ("of the Hierophant", "of Healing") whose
+-- listing doesn't say which: the Auction House lists every roll under one
+-- name, and Forever Leveling BiS scores an item asked about without its roll
+-- as its best roll. So the gain shown is the best roll's, not what's for sale.
+-- Known by Polestar having no stats for it (a roll's stats are all it has)
+-- and the listing's name being the bare item's.
+local ROLL_FREE = { armor = true, dps = true, speed = true, min = true, max = true }
+function AH.RollsVary(l)
+	local rec = l and itemRecord(l.id)
+	if not rec then return false end
+	for k, v in pairs(rec.stats or {}) do
+		if not ROLL_FREE[k] and type(v) == "number" and v ~= 0 then return false end
+	end
+	local base = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(l.id)
+	if base and l.name and l.name ~= base then return false end -- the listing names its roll
+	return true
+end
+
 local function groupLabel(group) return (BP.GROUP_LABEL and BP.GROUP_LABEL[group]) or group end
 
 -- The upgrade a link is for you: points, pct (nil: an empty slot), loading.
@@ -308,6 +326,7 @@ function AH.Rebuild()
 				r = { key = key, id = l.id, name = l.name, group = l.group, slot = l.slot, listings = 0, qty = 0 }
 				rows[key] = r
 			end
+			if AH.RollsVary(l) then r.rolls = true end
 			r.listings = r.listings + 1
 			r.qty = r.qty + (l.qty or 1)
 			if not r.price or l.price < r.price then
@@ -1020,11 +1039,11 @@ local function row(i)
 	r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	r.name = K.text(r, "label", "text")
 	r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 10, 1)
-	r.name:SetPoint("RIGHT", -290, 0)
+	r.name:SetPoint("RIGHT", -310, 0)
 	r.name:SetJustifyH("LEFT")
 	r.sub = K.text(r, "small", "textMuted")
 	r.sub:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 10, -1)
-	r.sub:SetPoint("RIGHT", -290, 0)
+	r.sub:SetPoint("RIGHT", -310, 0)
 	r.sub:SetJustifyH("LEFT")
 	r.gain = K.text(r, "number", "success", "RIGHT")
 	r.gain:SetPoint("RIGHT", -222, 0)
@@ -1043,6 +1062,9 @@ local function row(i)
 			GameTooltip:AddDoubleLine("A vendor pays back", money(l.sell), 0.7, 0.7, 0.7, 1, 1, 1)
 			GameTooltip:AddDoubleLine("Leveling cost", l.net > 0 and money(l.net) or "nothing", 0.7, 0.7, 0.7, 0.4, 1, 0.5)
 			GameTooltip:AddLine("What it really costs you: the price less what a vendor pays when you outgrow it and sell it. Once you wear it it's soulbound, so the Auction House won't take it back, but any vendor will.", 0.6, 0.6, 0.6, true)
+		end
+		if l.rolls then
+			GameTooltip:AddLine("Random rolls: the gain is this item's best roll. The listings may be other rolls, worth less or nothing to you: click to search it, then hover each listing for its own gain.", 1, 0.82, 0, true)
 		end
 		GameTooltip:AddDoubleLine("Listed", l.listings .. (l.listings == 1 and " auction" or " auctions"), 0.7, 0.7, 0.7, 1, 1, 1)
 		local have = myMoney()
@@ -1152,8 +1174,10 @@ function AH.Refresh()
 		r.name:SetText(shownName(l))
 		r.name:SetTextColor(K.itemColor(l.id))
 		r.sub:SetText(l.slot .. (l.atLevel and ("  ·  wear at " .. l.atLevel) or "")
-			.. (l.listings > 1 and ("  ·  " .. l.listings .. " listed") or ""))
-		r.gain:SetText(BP.GainText({ gainPct = l.pct, newSlot = l.pct == nil, value = l.points }, true))
+			.. (l.listings > 1 and ("  ·  " .. l.listings .. " listed") or "")
+			.. (l.rolls and ("  ·  " .. K.colored("warning", "best roll: hover the listings")) or ""))
+		r.gain:SetText(BP.GainText({ gainPct = l.pct, newSlot = l.pct == nil, value = l.points }))
+		r.gain:SetTextColor(BP.Color(l.rolls and "warning" or "success"))
 		r.price:SetText(short(l.price))
 		local have = myMoney()
 		if have and l.price > have then r.price:SetTextColor(1, 0.4, 0.4) else r.price:SetTextColor(1, 1, 1) end

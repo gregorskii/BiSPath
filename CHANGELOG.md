@@ -6,6 +6,13 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Auction House upgrades: an item with random rolls listed under its bare
+  name (Dragon Finger, Jasper Link) was rated as its best roll, while the
+  listings for sale could be other rolls worth less or nothing. Such a row
+  now says "best roll: hover the listings", its gain shows in amber, and its
+  tooltip explains. Gains in the list show points first ("+1.0 · 13%").
+
 ## [0.2.30-alpha] - 2026-12-10
 
 ### Added
