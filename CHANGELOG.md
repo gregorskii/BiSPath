@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.31-alpha] - 2026-12-10
+
 ### Fixed
 - Auction House upgrades: an item with random rolls listed under its bare
   name (Dragon Finger, Jasper Link) was rated as its best roll, while the
