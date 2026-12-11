@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.34-alpha] - 2026-12-11
+
 ### Added
 - Checklist: a section for each currency your plan's vendor picks take
   (Pix Xizzix's Tarnished Undermine Reals): how many in all against what
