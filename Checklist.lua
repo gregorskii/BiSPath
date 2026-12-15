@@ -135,6 +135,10 @@ function BP.Checklist(plan)
 		currencies = {}, curIndex = {},
 	}
 	local matIndex, seenObjective = {}, {}
+	-- Buys: picks that share a chain (the Virtuous Crown and Robe, both through
+	-- Three Kings of Flame) each list its Hallowed Brazier. Within one pick's
+	-- steps they add up; across picks, the most any one pick needs.
+	local buyCounted = {} -- item -> already on the list from earlier picks
 	local function material(item, name, count, why)
 		if not item then return end
 		local m = matIndex[item]
@@ -161,6 +165,7 @@ function BP.Checklist(plan)
 				local npc = C.Npc(row.src.npc)
 				inst = npc and npc.instance and C.Instance(npc.instance)
 			end
+			local buys, buyOrder = {}, {} -- item -> { n, name }: this pick's buys, in step order
 			for _, st in ipairs(def and def.steps or {}) do
 				entry.steps = entry.steps + 1
 				for _, g in ipairs(st.goals or {}) do
@@ -178,7 +183,13 @@ function BP.Checklist(plan)
 						if objKey then seenObjective[objKey] = true end
 						material(g.item, g.itemName, g.count, "quest")
 					elseif g.t == "buy" and g.item and g.item ~= id then
-						material(g.item, g.itemName, g.count, "buy")
+						local b = buys[g.item]
+						if not b then
+							b = { n = 0, name = g.itemName, item = g.item }
+							buys[g.item] = b
+							buyOrder[#buyOrder + 1] = b
+						end
+						b.n = b.n + (g.count or 1)
 					elseif g.t == "buy" and g.item == id then
 						entry.price = vendorPrice(id)
 					elseif g.t == "rep" then
@@ -196,6 +207,13 @@ function BP.Checklist(plan)
 							material(r.item, r.name, (r.count or 1) * (g.count or 1), "craft")
 						end
 					end
+				end
+			end
+			for _, b in ipairs(buyOrder) do
+				local more = b.n - (buyCounted[b.item] or 0)
+				if more > 0 then
+					material(b.item, b.name, more, "buy")
+					buyCounted[b.item] = b.n
 				end
 			end
 			if inst then

@@ -200,7 +200,7 @@ end
 -- Item helpers
 ---------------------------------------------------------------------------
 
-local MEDIA = "Interface\\AddOns\\Polestar\\Media\\UI\\"
+local MEDIA = "Interface\\AddOns\\BiSPath\\media\\ui\\" -- our own art (tools/gen_media.py), not Polestar's
 local KIND_ICON = { quests = "icon-accept", dungeons = "icon-dungeon", raids = "icon-elite", farming = "icon-kill", crafting = "icon-craft", vendors = "icon-vendor", pvp = "flag", faire = "icon-buy" }
 BP.ShowMenu = function(anchor, items) showMenu(anchor, items) end
 
@@ -3531,7 +3531,35 @@ local function onOff(key)
 end
 
 local FADE_TIP = "Faded, the tracker comes back while the mouse is over it."
+-- A new look shows after a reload (windows are coloured as they're built): ask.
+local function askReload()
+	if not (StaticPopupDialogs and StaticPopup_Show and ReloadUI) then
+		BP.Print("Your new look shows after a reload: type /reload.")
+		return
+	end
+	StaticPopupDialogs.BISPATH_RELOAD = StaticPopupDialogs.BISPATH_RELOAD or {
+		text = "BiS Path's new look shows after a reload. Reload now?",
+		button1 = "Reload", button2 = "Later",
+		OnAccept = function() ReloadUI() end,
+		timeout = 0, whileDead = true, hideOnEscape = true,
+	}
+	StaticPopup_Show("BISPATH_RELOAD")
+end
+local function lookChoices()
+	local out = {}
+	for _, l in ipairs(BP.LOOKS) do out[#out + 1] = { l.key, l.label } end
+	return out
+end
+local function lookDesc()
+	local bits = {}
+	for _, l in ipairs(BP.LOOKS) do bits[#bits + 1] = l.label .. ": " .. (l.desc:gsub("%.$", "")) end
+	return table.concat(bits, ". ") .. ". Shows after a reload."
+end
 local SETTINGS = {
+	{ head = "Look", sub = "BiS Path's colours and art: its own, whatever other add-ons change." },
+	{ label = "Look", desc = lookDesc(), choices = lookChoices(),
+		bind = { function() return BP.ChosenLook() end, function(v) BP.SetLook(v) end },
+		after = function() if BP.ChosenLook() ~= BP.Look().key then askReload() end end },
 	{ head = "Planning", sub = "What the plan aims for as you level." },
 	{ label = "Plan for level 60 from", desc = "From this level, My level and +5 levels plan for 60: no gear you'd replace a level or two later. Pinning a set's piece plans for 60 too.",
 		choices = { { 55, "55" }, { 57, "57" }, { 58, "58" }, { false, "Off" } }, default = 57,
@@ -3829,7 +3857,7 @@ local function build()
 		guide = { "2  Checklist", "What the plan takes: quests to have before your runs, what to buy, reputation, professions, groups, and each pick." },
 		quests = { "2  Quests", "Quests whose rewards beat what you wear: by where their next step is, with what to pick up before a dungeon." },
 		dungeons = { "2  Dungeons", "The dungeons and raids your plan runs: your picks from each, then the other upgrades. And the Tier 0.5 upgrade path." },
-		bis = { "2  Gear", "What you wear in each slot, your plan's pick and the slot's best. Done slots framed in gold." },
+		bis = { "2  Gear", "What you wear in each slot, your plan's pick and the slot's best. Slots framed in gold when you have the best, blue when a lower-rank piece is in your bags or bank." },
 	}
 	for _, def in ipairs(TAB_DEFS) do
 		local t = CreateFrame("Button", nil, header)

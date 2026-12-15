@@ -601,18 +601,10 @@ local function place()
 	frame:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -40, -120)
 end
 
--- Polestar's controls, drawn here: a filter segment (Small label; the chosen
--- one on the control ground in text), a dropdown (the control ground, the
--- value in Label, a chevron at the right), the hover wash.
-local function wash(t, name)
-	local Th = Polestar and Polestar.Theme
-	if Th and Th.Wash then
-		local ok, r, g, b, a = pcall(Th.Wash, name)
-		if ok and r then t:SetColorTexture(r, g, b, a or 1) return t end
-	end
-	t:SetColorTexture(1, 1, 1, name == "hover" and 0.07 or 0.1)
-	return t
-end
+-- The controls: a filter segment (Small label; the chosen one on the
+-- control ground in text), a dropdown (the control ground, the value in
+-- Label, a chevron at the right), the hover wash.
+local function wash(t, name) return BP.Wash(t, name) end
 local function segment(parent, label, onClick)
 	local b = CreateFrame("Button", nil, parent)
 	b:SetHeight(24)
@@ -681,17 +673,10 @@ local function build()
 
 	local bar = CreateFrame("Button", nil, frame)
 	bar:SetPoint("TOPLEFT"); bar:SetPoint("TOPRIGHT"); bar:SetHeight(34)
-	-- The starlit band behind the title (Polestar's, else a plain ground).
-	local Th = Polestar and Polestar.Theme
-	local okB, sky = false, nil
-	if Th and Th.Band then okB, sky = pcall(Th.Band, frame, "BACKGROUND", 1) end
-	if okB and sky then
-		sky:SetPoint("TOPLEFT"); sky:SetPoint("TOPRIGHT"); sky:SetHeight(74)
-		if Th.BandCoords then pcall(function() sky:SetTexCoord(Th.BandCoords(WIDTH, 74)) end) end
-	else
-		local barBg = K.tex(bar, "BACKGROUND", "sidebar")
-		barBg:SetAllPoints()
-	end
+	-- The starlit band behind the title (BiS Path's own).
+	local sky = BP.Band(frame, "BACKGROUND", 1)
+	sky:SetPoint("TOPLEFT"); sky:SetPoint("TOPRIGHT"); sky:SetHeight(74)
+	sky:SetTexCoord(BP.BandCoords(WIDTH, 74))
 	bar:RegisterForDrag("LeftButton")
 	bar:SetScript("OnDragStart", function() frame:StartMoving() end)
 	bar:SetScript("OnDragStop", function()

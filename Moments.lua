@@ -79,25 +79,82 @@ end
 -- shares, not points).
 -- An item a pick's quest asks for (the Devout Skirt, for Anthion's Parting
 -- Words and its Virtuous Skirt): that pick's id, else nil. Cached per plan.
+-- One quest can take two picks' pieces (Saving the Best for Last: the Devout
+-- Crown and Robe): each goes to the pick for its own slot.
 local neededCache = setmetatable({}, { __mode = "k" })
-function M.NeededFor(id)
+local function slotGroup(id)
+	local IDB = Polestar and Polestar.ItemDB
+	local it = id and IDB and IDB.Get and IDB.Get(id)
+	return it and BP.INV_GROUP[it.inv] or nil
+end
+local function neededMaps()
 	local plan = BP.LastPlan
 	if not plan then return nil end
-	local map = neededCache[plan]
-	if not map then
-		map = {}
+	local c = neededCache[plan]
+	if not c then
+		-- need: item -> pick; base: pick -> { base = the piece for its slot, asks = every gear piece the quest takes }
+		c = { need = {}, base = {} }
 		local C = codex()
 		for _, e in ipairs(plan.slots or {}) do
 			local row = e.pick and not e.have and e.src and e.src.row
 			local qid = row and row.type == "quest" and row.src and row.src.quest
 			local q = qid and C and C.Quest and C.Quest(qid)
+			local pg = q and slotGroup(e.pick.id)
+			local b = { asks = {} }
 			for _, o in ipairs(q and q.objectives or {}) do
-				if o.type == "item" and o.id and not map[o.id] then map[o.id] = e.pick.id end
+				if o.type == "item" and o.id then
+					local g = slotGroup(o.id)
+					local mine = g ~= nil and g == pg
+					if not c.need[o.id] or mine then c.need[o.id] = e.pick.id end
+					if g then b.asks[#b.asks + 1] = o.id end
+					if mine and not b.base then b.base = o.id end
+				end
 			end
+			if b.base then c.base[e.pick.id] = b end
 		end
-		neededCache[plan] = map
+		neededCache[plan] = c
 	end
-	return map[id]
+	return c
+end
+function M.NeededFor(id)
+	local c = neededMaps()
+	return c and c.need[id] or nil
+end
+
+-- The piece you already have for a pick (the Devout Crown in your bags, for
+-- the Virtuous Crown): no drop left to farm, only its quest. -> base id, and
+-- the quest's other pieces you don't have yet (the Devout Robe goes in with
+-- the Crown), else nil.
+function M.BaseInHand(pickId)
+	local c = neededMaps()
+	local b = c and pickId and c.base[pickId]
+	local S = BP.Sets
+	if not (b and S and S.Have and S.Have(b.base)) then return nil end
+	local missing = {}
+	for _, id in ipairs(b.asks) do
+		if id ~= b.base and not S.Have(id) then missing[#missing + 1] = id end
+	end
+	return b.base, missing
+end
+
+-- Which of those pieces you hold, as a string: caches keyed on it notice a loot.
+function M.HeldSig()
+	local c = neededMaps()
+	local S = BP.Sets
+	if not (c and S and S.Have) then return "" end
+	local ids = {}
+	for id in pairs(c.need) do if S.Have(id) then ids[#ids + 1] = id end end
+	table.sort(ids)
+	return table.concat(ids, ",")
+end
+
+-- A piece a pick's quest takes that you don't have yet: that pick's id, else
+-- nil. (Once it's in your bags, no run is for it.)
+function M.StillNeeded(id)
+	local pick = M.NeededFor(id)
+	local S = BP.Sets
+	if pick and S and S.Have and S.Have(id) then return nil end
+	return pick
 end
 
 local MAINS, OFFS = { w2h = true, w1h = true, wmh = true }, { woh = true, shield = true, held = true }
@@ -165,6 +222,74 @@ function M.Instance()
 		end)
 	end
 	return byMap[map] and C.Instance(byMap[map]) or nil
+end
+
+-- Which part you're in, in a place in parts (Blackrock Spire's Lower and
+-- Upper, Stratholme's sides, Dire Maul's and Scarlet Monastery's wings):
+-- { order, name, how } as J.WingOf has it, or nil when it can't tell. The
+-- game names neither, so, in this order: the floor you stand on when a
+-- part's boss died there before (remembered for good; a floor two parts
+-- share is no answer), the area you stand in (Forever.lua's PART_AREAS, not
+-- yet checked on Forever, so what was seen comes first), and the last boss
+-- down this visit.
+local lastPart -- { key, order }: the part of the last boss down
+local function playerMap()
+	if not (C_Map and C_Map.GetBestMapForUnit) then return nil end
+	local ok, m = pcall(C_Map.GetBestMapForUnit, "player")
+	return ok and BP.Known(m) or nil
+end
+local function partFloors(key)
+	local db = BP.Account()
+	db.partFloors = db.partFloors or {}
+	db.partFloors[key] = db.partFloors[key] or {}
+	return db.partFloors[key]
+end
+function M.PartHere(inst)
+	inst = inst or M.Instance()
+	local J, F = BP.Journal, BP.Forever
+	local wings = inst and J and J.Wings and J.Wings(inst)
+	if not wings then return nil end
+	local function wing(order)
+		for _, g in ipairs(wings) do if g.wing and g.wing[1] == order then return g.wing end end
+	end
+	local map = playerMap()
+	local o = map and partFloors(inst.key)[map]
+	if o and wing(o) then return wing(o) end
+	local areas = F and F.PART_AREAS
+	if areas then
+		for _, fn in ipairs({ GetSubZoneText, GetMinimapZoneText }) do
+			local ok, s = pcall(fn)
+			s = ok and BP.Known(s)
+			local name = type(s) == "string" and areas[s]
+			for _, g in ipairs(name and wings or {}) do
+				if g.wing and g.wing[2] == name then return g.wing end
+			end
+		end
+	end
+	if lastPart and lastPart.key == inst.key then return wing(lastPart.order) end
+	return nil
+end
+
+-- A boss down in a place in parts: its part is the last one, and the floor
+-- you stand on is that part's (or no part's, once two parts share it).
+local function notePart(name)
+	local inst = M.Instance()
+	local J = BP.Journal
+	if not (inst and J and J.WingOf) then return end
+	for _, b in ipairs(inst.bosses or {}) do
+		if b.name and string.lower(b.name) == name then
+			local w = J.WingOf(inst, b)
+			if not w then return end
+			lastPart = { key = inst.key, order = w[1] }
+			local map = playerMap()
+			if map then
+				local floors = partFloors(inst.key)
+				if floors[map] == nil then floors[map] = w[1]
+				elseif floors[map] ~= w[1] then floors[map] = false end
+			end
+			return
+		end
+	end
 end
 
 -- The drop chance of an item from a boss, from the Codex's sources.
@@ -340,9 +465,11 @@ function M.MarkKilled(name)
 	name = BP.Known(name)
 	if type(name) ~= "string" then return end
 	killed[string.lower(name)] = true
+	pcall(notePart, string.lower(name))
+	if M.PartMoved then M.PartMoved() end
 	if BP.Tracker and BP.Tracker.Refresh then BP.Tracker.Refresh() end
 end
-function M.ForgetKills() killed = {} end
+function M.ForgetKills() killed = {}; lastPart = nil end
 
 -- On the way in: one line in chat.
 local lastInstance
@@ -775,12 +902,28 @@ local function after(sec, fn) if C_Timer and C_Timer.After then C_Timer.After(se
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "START_LOOT_ROLL", "CANCEL_LOOT_ROLL", "MERCHANT_SHOW",
-	"MERCHANT_CLOSED", "BAG_UPDATE_DELAYED", "DELETE_ITEM_CONFIRM", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP" }) do
+	"MERCHANT_CLOSED", "BAG_UPDATE_DELAYED", "DELETE_ITEM_CONFIRM", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP",
+	"ZONE_CHANGED", "ZONE_CHANGED_INDOORS" }) do
 	pcall(ev.RegisterEvent, ev, e)
 end
 local driftPending = {}
+-- Walking into another part (a new area or floor): the tracker's Here tab
+-- and the Dungeons tab follow.
+local shownPart
+local function partMoved()
+	local inst = M.Instance()
+	local ok, p = pcall(M.PartHere, inst)
+	local now = (inst and ok and p) and (inst.key .. "#" .. p[1]) or nil
+	if now == shownPart then return end
+	shownPart = now
+	if BP.Tracker and BP.Tracker.Refresh then BP.Tracker.Refresh() end
+	if BP.Journal and BP.Journal.PartMoved then BP.Journal.PartMoved() end
+end
+M.PartMoved = partMoved
 ev:SetScript("OnEvent", function(_, event, a1)
-	if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+	if event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then
+		partMoved()
+	elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
 		M.ClearDungeon()
 		after(3, onEnter)
 	elseif event == "START_LOOT_ROLL" then onRoll(a1)

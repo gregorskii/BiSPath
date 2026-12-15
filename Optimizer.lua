@@ -327,8 +327,31 @@ end
 -- An item objective: kills for its best drop (at its chance), an object's
 -- clicks, nothing when the quest hands it over; -> seconds, where, known.
 local ITEM_UNKNOWN = 600 -- an item no data places (a snapshot, a found thing)
+-- Gear a quest takes that you already have (the Devout Crown, for Saving the
+-- Best for Last): no time to get it. Watched, so a loot or a sale redoes the chains.
+local heldGear = {} -- id -> { n = how many the quest wants, held = you had them }
+local function holdsGear(id, n)
+	local IDB = Polestar and Polestar.ItemDB
+	local it = IDB and IDB.Get and IDB.Get(id)
+	if not (it and BP.INV_GROUP[it.inv] and BP.Holding) then return false end
+	local held = BP.Holding(id) >= n
+	heldGear[id] = { n = n, held = held }
+	return held
+end
+BP.On("LOGIN", function()
+	local f = CreateFrame("Frame")
+	pcall(f.RegisterEvent, f, "BAG_UPDATE_DELAYED")
+	pcall(f.RegisterEvent, f, "PLAYER_EQUIPMENT_CHANGED")
+	f:SetScript("OnEvent", function()
+		for id, h in pairs(heldGear) do
+			if (BP.Holding(id) >= h.n) ~= h.held then BP.ClearChainCache(); heldGear = {}; return end
+		end
+	end)
+end)
+
 local function itemObjective(C, L, o, q, level, at)
 	local n = o.count or 1
+	if o.id and holdsGear(o.id, n) then return 0, nil, true end
 	local item = o.id and C.Item(o.id)
 	local best, where
 	for _, src in ipairs(item and item.sources or {}) do
@@ -2438,6 +2461,42 @@ local function run(progress, opts)
 	local planned, alone = chosen(nil), 0
 	for _, j in ipairs(planned) do alone = alone + (j.seconds or 0) end
 	plan.seconds, plan.alone = BP.TogetherSeconds(planned), alone
+	-- Why the slot's best (its `top[1]`) isn't the pick, in a line for the
+	-- Gear tab: a pin or wish first, then the best's own quickest way as the
+	-- plan saw it (none it can use, content off, gold with None, over the
+	-- slot's effort), else the other ring or trinket slot has it.
+	local CONTENT = { quests = "Quests", dungeons = "Dungeons", raids = "Raids", farming = "Farming", crafting = "Crafted gear",
+		vendors = "Vendors", pvp = "PvP", faire = "the Darkmoon Faire" }
+	local function hours(sec)
+		if sec < 3600 then return math.max(1, math.floor(sec / 60 + 0.5)) .. " min" end
+		local h = sec / 3600
+		return (h < 10 and string.format("%.1f", h):gsub("%.0$", "") or tostring(math.floor(h + 0.5))) .. " h"
+	end
+	for _, en in ipairs(plan.slots) do
+		local best = en.top and en.top[1]
+		if best and not (en.pick and en.pick.id == best) and not (BP.Sets and BP.Sets.Have and BP.Sets.Have(best)) then
+			local c
+			for _, x in ipairs(en.pool or {}) do if x.id == best then c = x; break end end
+			local why
+			if en.why == "pinned" and en.pick then why = "You pinned " .. BP.ItemName(en.pick.id) .. " to this slot."
+			elseif en.why == "wish" then why = "Your wish list's item goes first."
+			elseif not c then why = "No way to get it that the plan can use (a pattern or drop left to luck, or behind content you have off)."
+			elseif not c.open then
+				local j = c.anySrc or {}
+				if noGold and (j.gold or 0) > 0 and s.content[j.kind] then
+					why = "It costs gold (" .. BP.Money(j.gold) .. ") and your gold is set to None."
+				else
+					why = (CONTENT[j.kind] or tostring(j.kind)) .. " are off in Settings."
+				end
+			elseif c.open.seconds > (en.cap or math.huge) then
+				why = "About " .. hours(c.open.seconds) .. " to get, over this slot's " .. (BP.EFFORT_LABEL[en.effort] or "") .. " effort."
+				if en.why == "bundled" then why = why .. " The pick shares runs with your other picks." end
+			elseif en.why == "ilvl" then why = "Prefer higher item level is on: the pick is within 2% and a higher level."
+			elseif taken[best] then why = "Your other " .. ((c.group == "trinket") and "trinket" or (c.group == "finger") and "ring" or "weapon") .. " slot takes it."
+			end
+			en.bestWhy = why
+		end
+	end
 	for _, en in ipairs(plan.slots) do en.pool = nil end
 
 	-- Value order: greedily the pick with the most gain per hour it adds
@@ -2564,7 +2623,7 @@ local function planData(plan)
 			slot = e.slot.key, ref = e.ref, top = BP.DataCopy(e.top), topScore = BP.DataCopy(e.topScore), empty = e.empty, why = e.why, pct = e.pct, gain = e.gain, gains = BP.DataCopy(e.gains),
 			value = e.value, have = e.have, order = e.order, marginal = e.marginal, perHour = e.perHour, inSession = e.inSession,
 			overGold = e.overGold, added = e.added, conflict = e.conflict, trip = e.trip,
-			gainPct = e.gainPct, newSlot = e.newSlot, small = e.small, passedBy = e.passedBy, pick = candData(e.pick), src = srcData(e.src), alts = alts,
+			gainPct = e.gainPct, newSlot = e.newSlot, small = e.small, passedBy = e.passedBy, bestWhy = e.bestWhy, pick = candData(e.pick), src = srcData(e.src), alts = alts,
 			bundle = e.bundle and e.bundle.key or nil,
 			effort = e.effort, custom = e.custom, tiers = tierData(e.tiers),
 		}

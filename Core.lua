@@ -454,8 +454,11 @@ end
 
 function BP.PS() return Polestar end
 
--- Theme colour with a fallback to Polestar's Dusk scheme.
-local FALLBACK = {
+-- BiS Path's own look: its palette, fonts, borders, washes and the night-sky
+-- band, fixed here (and its icons in media/ui, from tools/gen_media.py), so
+-- it stays as it is when another add-on changes its look. It started from
+-- Polestar's Dusk scheme, by eye.
+local PALETTE = {
 	bg = { 0.095, 0.115, 0.178, 0.97 }, panel = { 0.11, 0.133, 0.203, 0.98 }, panelAlt = { 0.139, 0.166, 0.249, 1 },
 	sidebar = { 0.072, 0.088, 0.14, 1 }, footer = { 0.08, 0.097, 0.151, 1 },
 	text = { 0.967, 0.974, 0.991, 1 }, textDim = { 0.765, 0.793, 0.868, 1 }, textMuted = { 0.606, 0.637, 0.726, 1 },
@@ -464,21 +467,103 @@ local FALLBACK = {
 	quest = { 1, 0.84, 0.45, 1 }, npc = { 0.58, 0.79, 1, 1 }, item = { 0.78, 0.68, 1, 1 }, place = { 0.96, 0.68, 0.52, 1 },
 }
 
+-- The looks: Dusk (the palette above, the night-sky band) and others, each
+-- its own colours over Dusk's and its own band (tools/gen_media.py). Chosen
+-- on the Settings tab (BiSPathDB.look) and fixed for the session: windows
+-- are coloured as they're built, so a new look shows after a reload.
+local function hex(h, a)
+	return { tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255, a or 1 }
+end
+BP.LOOKS = {
+	{ key = "dusk", label = "Dusk", band = "band", desc = "Night sky and gold: the look Polestar's windows have." },
+	{ key = "arcane", label = "Arcane", band = "band-arcane", desc = "Plum and violet, faint runes.",
+		pal = { bg = hex("16121f", 0.97), panel = hex("1d1729", 0.98), panelAlt = hex("2a2139"), sidebar = hex("120e1a"), footer = hex("140f1d"),
+			accent = hex("c9a2ff"), text = hex("f5f2fb"), textDim = hex("d2c9e2"), textMuted = hex("a399b8") } },
+	{ key = "forge", label = "Forge", band = "band-forge", desc = "Charcoal and embers, sparks rising.",
+		pal = { bg = hex("17130f", 0.97), panel = hex("201a14", 0.98), panelAlt = hex("2c241b"), sidebar = hex("120f0b"), footer = hex("15110d"),
+			accent = hex("ffa24a"), text = hex("fbf6ef"), textDim = hex("dbd0c2"), textMuted = hex("b3a593") } },
+	{ key = "verdant", label = "Verdant", band = "band-verdant", desc = "Deep green and mint, a path winding through.",
+		pal = { bg = hex("0f1916", 0.97), panel = hex("14221e", 0.98), panelAlt = hex("1d2f29"), sidebar = hex("0b1411"), footer = hex("0d1714"),
+			accent = hex("5fd6a8"), text = hex("f1faf6"), textDim = hex("c6dad3"), textMuted = hex("95b0a7") } },
+	{ key = "classic", label = "Classic", band = "band-classic", desc = "The game's own windows: dark stone and Blizzard gold.",
+		pal = { bg = hex("0d0c0b", 0.96), panel = hex("161412", 0.97), panelAlt = hex("221f1b"), sidebar = hex("0a0908"), footer = hex("100e0d"),
+			accent = hex("ffd100"), text = hex("ffffff"), textDim = hex("d9d4c8"), textMuted = hex("9d978b") } },
+}
+local LOOK_BY_KEY = {}
+for _, l in ipairs(BP.LOOKS) do
+	local pal = {}
+	for k, v in pairs(PALETTE) do pal[k] = v end
+	for k, v in pairs(l.pal or {}) do pal[k] = v end
+	l.palette = pal
+	LOOK_BY_KEY[l.key] = l
+end
+local activeLook
+-- The look this session draws in (Dusk until the saved settings are read).
+function BP.Look()
+	if activeLook then return activeLook end
+	if not BiSPathDB then return LOOK_BY_KEY.dusk end
+	activeLook = LOOK_BY_KEY[BiSPathDB.look] or LOOK_BY_KEY.dusk
+	return activeLook
+end
+-- The look chosen (shown after a reload) and choosing one.
+function BP.ChosenLook() return (BiSPathDB and LOOK_BY_KEY[BiSPathDB.look or "dusk"] and BiSPathDB.look) or "dusk" end
+function BP.SetLook(key)
+	local db = BP.Account()
+	db.look = (key ~= "dusk" and LOOK_BY_KEY[key]) and key or nil
+end
+function BP._ResetLook() activeLook = nil end -- for tests
+
 function BP.Color(name)
-	local T = Polestar and Polestar.Theme
-	if name == "accent" and T and T.Accent then
-		local ok, r, g, b = pcall(T.Accent)
-		if ok and r then return r, g, b, 1 end
-	end
-	if T and T.Palette then
-		local ok, pal = pcall(T.Palette)
-		if ok and type(pal) == "table" and pal[name] then
-			local c = pal[name]
-			return c[1], c[2], c[3], c[4] or 1
-		end
-	end
-	local c = FALLBACK[name] or FALLBACK.text
+	local pal = BP.Look().palette
+	local c = pal[name] or pal.text
 	return c[1], c[2], c[3], c[4]
+end
+
+-- Hover, selected and divider washes: white ink at these alphas.
+local WASH = { hover = 0.07, selected = 0.12, divider = 0.1, border = 0.1 }
+function BP.Wash(t, name)
+	t:SetColorTexture(1, 1, 1, WASH[name] or 0.1)
+	return t
+end
+
+-- An item's quality colour, lifted toward the text colour until it reads
+-- (4.5:1) on the lightest ground a name sits on (a selected row).
+local function lum(r, g, b)
+	local function ch(c) return c <= 0.03928 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4 end
+	return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+end
+local function contrast(a, b)
+	local la, lb = lum(a[1], a[2], a[3]), lum(b[1], b[2], b[3])
+	if la < lb then la, lb = lb, la end
+	return (la + 0.05) / (lb + 0.05)
+end
+local function lightest(pal)
+	local p, k = pal.panel, WASH.selected
+	return { p[1] + (1 - p[1]) * k, p[2] + (1 - p[2]) * k, p[3] + (1 - p[3]) * k }
+end
+function BP.Legible(r, g, b)
+	if not r then return r, g, b end
+	local pal = BP.Look().palette
+	local t, LIGHTEST = pal.text, lightest(pal)
+	local c = { r, g, b }
+	for i = 0, 20 do
+		local k = i / 20
+		c = { r + (t[1] - r) * k, g + (t[2] - g) * k, b + (t[3] - b) * k }
+		if contrast(c, LIGHTEST) >= 4.5 then break end
+	end
+	return c[1], c[2], c[3]
+end
+
+-- The look's band (media/ui/band*, 1024x128): a texture on `parent`, and
+-- the part of it to show at w x h, cropped so its art keeps its size.
+local BAND_DIR, BAND_W, BAND_H = "Interface\\AddOns\\BiSPath\\media\\ui\\", 1024, 128
+function BP.Band(parent, layer, sub)
+	local t = parent:CreateTexture(nil, layer or "BACKGROUND", nil, sub)
+	t:SetTexture(BAND_DIR .. BP.Look().band)
+	return t
+end
+function BP.BandCoords(w, h)
+	return 0, math.min(1, (w or BAND_W) / BAND_W), 0, math.min(1, (h or BAND_H) / BAND_H)
 end
 
 -- Copper as gold, silver and copper with their coin icons ("5g 20s 98c"):
@@ -503,17 +588,16 @@ function BP.Hex(name)
 	return string.format("ff%02x%02x%02x", math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5))
 end
 
+-- The game's font, at a size for each role, with a soft shadow.
+local FONT_SIZE = { hero = 26, display = 18, title = 15, name = 15, goal = 14, cardTitle = 14, heading = 13, body = 13,
+	label = 12, note = 12, number = 12, mono = 12, small = 11, caption = 11 }
 function BP.Font(fs, role)
-	local T = Polestar and Polestar.Theme
-	if T and T.Font and pcall(T.Font, fs, role) then return fs end
-	local sizes = { title = 15, name = 15, goal = 14, heading = 13, body = 13, label = 12, note = 12, small = 11, caption = 11, display = 18, number = 12 }
-	fs:SetFont(STANDARD_TEXT_FONT, sizes[role] or 12, "")
+	fs:SetFont(STANDARD_TEXT_FONT, FONT_SIZE[role] or 12, "")
+	if fs.SetShadowOffset then fs:SetShadowOffset(1, -1); fs:SetShadowColor(0, 0, 0, 0.6) end
 	return fs
 end
 
 function BP.Border(frame, r, g, b, a)
-	local T = Polestar and Polestar.Theme
-	if T and T.Border and pcall(T.Border, frame, r, g, b, a) then return end
 	if not frame.bpBorder then
 		frame.bpBorder = {}
 		for i = 1, 4 do frame.bpBorder[i] = frame:CreateTexture(nil, "BORDER") end
@@ -842,7 +926,7 @@ function BP.MakeResizable(frame, minW, minH, maxW, maxH, onDone)
 	grip:SetFrameLevel((frame:GetFrameLevel() or 1) + 10)
 	grip.icon = grip:CreateTexture(nil, "OVERLAY")
 	grip.icon:SetAllPoints()
-	grip.icon:SetTexture("Interface\\AddOns\\Polestar\\Media\\UI\\resize")
+	grip.icon:SetTexture("Interface\\AddOns\\BiSPath\\media\\ui\\resize")
 	grip.icon:SetVertexColor(BP.Color("textMuted"))
 	grip:SetScript("OnEnter", function(self) self.icon:SetVertexColor(BP.Color("text")) end)
 	grip:SetScript("OnLeave", function(self) self.icon:SetVertexColor(BP.Color("textMuted")) end)

@@ -209,6 +209,9 @@ assert(fp.limited, "a gold budget limits the plan")
 S.goldBudget = 0
 fp = ENV.drive(BP)
 for _, e in ipairs(fp.slots) do assert(not (e.pick and e.pick.id == 1013 and e.pick.src), "no-gold plan picked a vendor item") end
+for _, e in ipairs(fp.slots) do
+	if e.top and e.top[1] == 1013 then assert(e.bestWhy and e.bestWhy:find("your gold is set to None", 1, true), "the best costs gold: " .. tostring(e.bestWhy)) end
+end
 assert(fp.noGold, "no-gold plan")
 S.goldBudget, S.content.faire = nil, false
 print("faire and gold ok")
@@ -948,6 +951,118 @@ do
 	BP.Toggle("plan")
 	P.Codex.Instance, P.Codex.Each, BP.LastPlan = oldInst, oldEach, oldPlan
 end
+
+-- A place in parts: Blackrock Spire's Lower and Upper (behind the Seal of
+-- Ascension) list apart, each with its own picks; the key card only on Upper.
+do
+	local P, J = Polestar, BP.Journal
+	local oldInst, oldEach, oldNpc, oldPlan = P.Codex.Instance, P.Codex.Each, P.Codex.Npc, BP.LastPlan
+	local omokk = { name = "Highlord Omokk", npc = 9196, items = { 1004 } }
+	local drakk = { name = "General Drakkisath", npc = 10363, items = { 1013 } }
+	local brs = { key = "blackrock-spire", kind = "dungeon", name = "Blackrock Spire", map = 229, levels = { 48, 53, 60 }, bosses = { omokk, drakk } }
+	P.Codex.Instance = function(k) if k == "blackrock-spire" then return brs end return oldInst(k) end
+	P.Codex.Each = function(kind, fn) if kind == "instance" then fn("blackrock-spire") return end return oldEach(kind, fn) end
+	P.Codex.Npc = function(id)
+		if id == 9196 then return { name = "Highlord Omokk", instance = "blackrock-spire" } end
+		if id == 10363 then return { name = "General Drakkisath", instance = "blackrock-spire" } end
+		return oldNpc(id)
+	end
+	assert(J.WingOf(brs, omokk)[2] == "Lower" and J.WingOf(brs, drakk)[2] == "Upper", "Lower and Upper by the Seal's bosses")
+	BP.LastPlan = { slots = { { slot = { key = "finger1", label = "Ring" }, pick = { id = 1004 }, src = { row = { type = "drop", instance = "blackrock-spire", src = { npc = 9196 } } } } } }
+	local runs = J.PlanInstances()
+	assert(#runs == 1 and runs[1].name == "Blackrock Spire: Lower" and runs[1].picks == 1 and #runs[1].part.bosses == 1, "only Lower, for its pick")
+	BP.LastPlan = { slots = {
+		{ slot = { key = "finger1", label = "Ring" }, pick = { id = 1004 }, src = { row = { type = "drop", instance = "blackrock-spire", src = { npc = 9196 } } } },
+		{ slot = { key = "neck", label = "Neck" }, pick = { id = 1013 }, src = { row = { type = "drop", instance = "blackrock-spire", src = { npc = 10363 } } } },
+	} }
+	runs = J.PlanInstances()
+	assert(#runs == 2 and runs[2].name == "Blackrock Spire: Upper", "both parts, Lower first")
+	if BiSPathFrame then
+		BP.Toggle("dungeons")
+		J.state.kind, J.state.sel, J.state.query = "plan", "blackrock-spire#1", nil
+		assert(pcall(J.Render))
+		assert(not (J.ui.lock and J.ui.lock:IsShown()), "Lower: no key card")
+		J.state.sel = "blackrock-spire#2"
+		assert(pcall(J.Render))
+		assert(J.ui.lock and J.ui.lock:IsShown(), "Upper: the Seal of Ascension's card")
+		-- Asked for by the place's own key (from the Plan tab): its first part.
+		J.state.sel = "blackrock-spire"
+		assert(pcall(J.Render) and J.state.sel == "blackrock-spire#1", "the place's key: its first part")
+		BP.Toggle("plan")
+	end
+	-- Inside: which part you're in, by the area, then the floor a part's boss
+	-- died on, then the last boss down. The tracker's Here tab opens that
+	-- part and folds the other; the Dungeons tab lists it as "You're here".
+	local M, T = BP.Moments, BP.Tracker
+	local oldCompat, oldMap, oldSub, oldMini = P.Compat, C_Map.GetBestMapForUnit, GetSubZoneText, GetMinimapZoneText
+	local sub, floor = "Hordemar City", 250
+	P.Compat = setmetatable({ GetInstanceMapID = function() return 229 end }, { __index = oldCompat })
+	GetSubZoneText = function() return sub end
+	GetMinimapZoneText = function() return "" end
+	C_Map.GetBestMapForUnit = function() return floor end
+	BP.Account().partFloors = nil
+	M.ClearDungeon(); M.ForgetKills()
+	assert(M.Instance() == brs and M.PartHere()[2] == "Lower", "Hordemar City: Lower")
+	local hereRun
+	for _, e in ipairs(J.PlanInstances()) do if e.group == "here" then hereRun = e end end
+	assert(hereRun and hereRun.key == "blackrock-spire#1" and hereRun.name == "Blackrock Spire: Lower", "the Dungeons tab: Lower is here")
+	for _, e in ipairs(BP.LastPlan.slots) do e.src.kind = "dungeons" end
+	if BiSPathTracker then
+		T.Show(); T.SetTab("here")
+		local heads = BiSPathTracker.heads
+		assert(BiSPathTracker.tabButtons.here.label:GetText() == "Here: Blackrock Spire  ·  Lower", "the tab names the part")
+		assert(not (heads.part1 and heads.part1:IsShown()), "Lower: no header, the tab names it")
+		assert(heads.part2:IsShown() and heads.part2.isFolded, "Upper: folded at the bottom")
+		local names = {}
+		for _, h in ipairs(BiSPathTracker.bossHeads or {}) do if h:IsShown() then names[#names + 1] = h.label:GetText() end end
+		assert(table.concat(names, ",") == "Highlord Omokk", "only Lower's bosses: " .. table.concat(names, ","))
+		heads.part2._scripts.OnClick(heads.part2)
+		assert(not heads.part2.isFolded, "a click opens Upper")
+		names = {}
+		for _, h in ipairs(BiSPathTracker.bossHeads or {}) do if h:IsShown() then names[#names + 1] = h.label:GetText() end end
+		assert(table.concat(names, ",") == "Highlord Omokk,General Drakkisath", "both now: " .. table.concat(names, ","))
+	end
+	-- Sized smaller from the grip: the body grows no taller, it scrolls.
+	if BiSPathTracker then
+		local f, w = BiSPathTracker, S.tracker and S.tracker.w or 270
+		T.Sized(w + 20, 300, 300)
+		assert(T.MaxBody() >= 320, "only wider: the height stays automatic")
+		T.Sized(w, 28 + T.TabsHeight() + 80, 300)
+		assert(T.MaxBody() == 80 and f.shownH <= 80, "dragged to 80: " .. tostring(T.MaxBody()) .. ", " .. tostring(f.shownH))
+		T.AutoHeight()
+		assert(T.MaxBody() >= 320, "right-click: automatic again")
+	end
+	-- An area it doesn't know, on a floor it hasn't seen: it can't tell.
+	sub = "Somewhere"
+	assert(M.PartHere() == nil, "unknown area and floor: no part")
+	if BiSPathTracker then
+		T.Refresh()
+		assert(BiSPathTracker.heads.part1:IsShown() and not BiSPathTracker.heads.part1.isFolded and not BiSPathTracker.heads.part2.isFolded, "can't tell: both open, under headers")
+	end
+	-- Drakkisath down here: this floor is Upper's, for good.
+	M.MarkKilled("General Drakkisath")
+	assert(M.PartHere()[2] == "Upper" and BP.Account().partFloors["blackrock-spire"][250] == 2, "the floor learned: Upper")
+	M.ForgetKills()
+	assert(M.PartHere()[2] == "Upper", "next visit, the floor still says Upper")
+	-- A Lower boss down on the same floor: the floor is no answer; the last kill is.
+	-- The floor learned beats the area's name (the names aren't checked on Forever).
+	sub = "Hordemar City"
+	assert(M.PartHere()[2] == "Upper", "a learned floor first")
+	sub = "Somewhere"
+	M.MarkKilled("Highlord Omokk")
+	assert(BP.Account().partFloors["blackrock-spire"][250] == false and M.PartHere()[2] == "Lower", "a shared floor: by the last kill")
+	-- Another place's area names don't count here.
+	floor, sub = 999, "Warpwood Quarter"
+	M.ForgetKills()
+	assert(M.PartHere() == nil, "Dire Maul's East quarter: no part of Blackrock Spire")
+	if BiSPathTracker then T.SetTab("plan") end
+	M.ForgetKills(); BP.Account().partFloors = nil
+	P.Compat, C_Map.GetBestMapForUnit, GetSubZoneText, GetMinimapZoneText = oldCompat, oldMap, oldSub, oldMini
+	M.ClearDungeon()
+	P.Codex.Instance, P.Codex.Each, P.Codex.Npc, BP.LastPlan = oldInst, oldEach, oldNpc, oldPlan
+	J.state.sel = nil
+end
+print("dungeon parts ok")
 print("journal ok")
 
 -- Another class's gear stays out: Naxxramas's Frostfire pieces (a Mage quest,
@@ -1289,6 +1404,39 @@ do
 	assert(t.collapsed and not BiSPathTracker.scroll:IsShown(), "a click on the bar folds it")
 	BiSPathTracker.bar._scripts.OnClick(BiSPathTracker.bar)
 	assert(not t.collapsed and BiSPathTracker.scroll:IsShown(), "and opens it again")
+	-- The current pick folds to its name and slot line, and back; kept.
+	BP.Tracker.SetTab("plan")
+	assert(BiSPathTracker.current, "a current pick to fold")
+	do
+		assert(BiSPathTracker.go:IsShown() and BiSPathTracker.cardFold:IsShown(), "the pick in full, with its fold")
+		BiSPathTracker.cardFold._scripts.OnClick(BiSPathTracker.cardFold)
+		assert(t.cardFolded and BiSPathTracker.item:IsShown() and BiSPathTracker.name:IsShown()
+			and not BiSPathTracker.go:IsShown() and not BiSPathTracker.now:IsShown() and not BiSPathTracker.src:IsShown(), "folded: name and slot only")
+		BiSPathTracker.cardFold._scripts.OnClick(BiSPathTracker.cardFold)
+		assert(not t.cardFolded and BiSPathTracker.go:IsShown(), "open again")
+	end
+	-- A row's tooltip goes beside the tracker, on the side with room, not over the list.
+	do
+		local tr, owner = BiSPathTracker, {}
+		function owner.GetLeft() return 20 end
+		function owner.GetRight() return 300 end
+		local oldL, oldR, oldW = rawget(tr, "GetLeft"), rawget(tr, "GetRight"), rawget(UIParent, "GetWidth")
+		local pts, oldSP, oldOwner = {}, rawget(GameTooltip, "SetPoint"), rawget(GameTooltip, "SetOwner")
+		GameTooltip.SetPoint = function(_, ...) pts[#pts + 1] = { ... } end
+		GameTooltip.SetOwner = function(_, _, a) pts.anchor = a end
+		UIParent.GetWidth = function() return 1920 end
+		tr.GetLeft, tr.GetRight = function() return 10 end, function() return 310 end
+		BP.Tracker.Tip(owner)
+		assert(pts.anchor == "ANCHOR_NONE" and pts[1][1] == "TOPLEFT" and pts[1][3] == "TOPRIGHT" and pts[1][4] == 16, "at the left edge: to its right, past its edge")
+		pts = {}
+		tr.GetLeft, tr.GetRight = function() return 1600 end, function() return 1900 end
+		function owner.GetLeft() return 1610 end
+		function owner.GetRight() return 1890 end
+		BP.Tracker.Tip(owner)
+		assert(pts[1][1] == "TOPRIGHT" and pts[1][3] == "TOPLEFT" and pts[1][4] == -16, "at the right edge: to its left")
+		tr.GetLeft, tr.GetRight, UIParent.GetWidth = oldL, oldR, oldW
+		GameTooltip.SetPoint, GameTooltip.SetOwner = oldSP, oldOwner
+	end
 	BiSPathFrame:Hide()
 	BiSPathTracker.openApp._scripts.OnClick(BiSPathTracker.openApp)
 	assert(BiSPathFrame:IsShown(), "the window button opens BiS Path")
@@ -2142,6 +2290,13 @@ do
 		assert(tid ~= 1011, "PvP rank gear (a vendor's, behind its rank): not BiS with PvP off")
 	end
 	assert(head.pick and head.pick.id ~= 1030, "but not the pick")
+	assert(type(head.bestWhy) == "string" and head.bestWhy:find("No way to get it", 1, true), "and why not: " .. tostring(head.bestWhy))
+	local oldSaved = S.plan
+	BP.SavePlan(plan)
+	local back
+	for _, e in ipairs(BP.RestorePlan().slots) do if e.slot.key == "head" then back = e end end
+	assert(back and back.bestWhy == head.bestWhy, "kept through a /reload")
+	S.plan = oldSaved
 	-- Never BiS for you: a Horde vendor's neck (you're Alliance), honor gear
 	-- and rank gear with PvP off.
 	for _, e in ipairs(plan.slots) do
@@ -3120,6 +3275,54 @@ do
 	C.Quest, BP.LastPlan = savedQ, savedPlan
 end
 print("boss items and hand-ins ok")
+-- A pick's base in your bags (the Devout Crown, for the Virtuous Crown): no
+-- drop left, only the quest; the Gear tab counts the slot done but the upgrade.
+do
+	local M, C, IDB, S = BP.Moments, Polestar.Codex, Polestar.ItemDB, BP.Sets
+	local CROWN, ROBE, VCROWN, VROBE = 16693, 16690, 226773, 226776
+	local savedQ, savedGet, savedHave, savedPlan = C.Quest, IDB.Get, S.Have, BP.LastPlan
+	local inv = { [CROWN] = 1, [VCROWN] = 1, [ROBE] = 5, [VROBE] = 5 }
+	IDB.Get = function(id) if inv[id] then return { inv = inv[id] } end return savedGet(id) end
+	C.Quest = function(id) if id == 84199 then return { id = 84199, objectives = {
+		{ type = "item", id = CROWN, count = 1 }, { type = "item", id = ROBE, count = 1 } } } end return savedQ(id) end
+	local held = {}
+	S.Have = function(id) return held[id] or false end
+	local head, chest
+	for _, sl in ipairs(BP.SLOTS) do if sl.key == "head" then head = sl elseif sl.key == "chest" then chest = sl end end
+	local q = { row = { type = "quest", src = { quest = 84199 } } }
+	local plan = { lines = { {} }, slots = {
+		{ slot = head, pick = { id = VCROWN, score = 60 }, src = q, top = { VCROWN }, topScore = { 60 } },
+		{ slot = chest, pick = { id = VROBE, score = 63 }, src = q, top = { VROBE }, topScore = { 63 } },
+	} }
+	BP.LastPlan = plan
+	assert(M.NeededFor(ROBE) == VROBE and M.NeededFor(CROWN) == VCROWN, "one quest, two picks: each piece to its own slot's")
+	assert(M.BaseInHand(VCROWN) == nil and M.StillNeeded(CROWN) == VCROWN, "no Crown yet: Gandling's drop is still for the plan")
+	local sig = M.HeldSig()
+	held[CROWN] = true
+	local base, missing = M.BaseInHand(VCROWN)
+	assert(base == CROWN and #missing == 1 and missing[1] == ROBE, "the Crown in hand; the quest also takes the Robe")
+	assert(M.StillNeeded(CROWN) == nil and M.NeededFor(CROWN) == VCROWN, "no run is for the Crown now, though it's still the hand-in")
+	assert(M.HeldSig() ~= sig, "a loot changes what's held")
+	assert(not BP.Journal.ForPlan({ id = CROWN }) and BP.Journal.ForPlan({ id = ROBE }), "the Here tab: the Robe still a plan drop, the Crown not")
+	local V = BP.BisView
+	if V and V._slotView then
+		local v = V._slotView(plan, "head")
+		assert(v.base == CROWN and v.finished and not v.done, "the head: done but the upgrade")
+		assert(V._slotView(plan, "chest").base == nil, "the chest: no Robe, nothing done")
+		if BiSPathFrame then
+			BP.Toggle("bis")
+			local ok, err = pcall(V.Render)
+			assert(ok, "the Gear tab draws a base-in-hand slot: " .. tostring(err))
+			assert(V.ui.rows.head.done and V.ui.rows.head.fan[1].item == VCROWN and V.ui.rows.head.fan[1].base == CROWN, "a framed slot, and the Virtuous Crown still shown with its base")
+			assert(V.ui.rows.head.worn.held, "blue: a lower-rank piece in your bags or bank")
+			assert(V.ui.sub:GetText():find("waiting on an upgrade quest", 1, true), "the count says so")
+		end
+	end
+	held[ROBE] = true
+	assert(#select(2, M.BaseInHand(VCROWN)) == 0, "both pieces: nothing else to get")
+	C.Quest, IDB.Get, S.Have, BP.LastPlan = savedQ, savedGet, savedHave, savedPlan
+end
+print("base in hand ok")
 
 -- Link in chat: into the open chat box, else a new one with the link; the
 -- link built without the game's has no trailing empty fields.
@@ -3163,4 +3366,89 @@ do
 	BP.ClearChecklist()
 end
 print("currencies ok")
+-- Two picks through one chain (the Virtuous Crown and Robe, both through
+-- Three Kings of Flame): its Hallowed Brazier is bought once, not twice; one
+-- pick's own two buys of a thing still add up.
+do
+	local savedDef = BP.GuideDef
+	local chain = { steps = {
+		{ goals = { { t = "buy", item = 22014, itemName = "Hallowed Brazier", count = 1 } } },
+		{ goals = { { t = "buy", item = 12810, itemName = "Enchanted Leather", count = 2 } } },
+		{ goals = { { t = "buy", item = 12810, itemName = "Enchanted Leather", count = 3 } } },
+	} }
+	BP.GuideDef = function() return chain end
+	local row = { type = "quest", src = { quest = 84199 } }
+	local plan = { target = 60, slots = {
+		{ slot = { key = "head", label = "Head" }, pick = { id = 226773 }, src = { kind = "quests", seconds = 60, row = row } },
+		{ slot = { key = "chest", label = "Chest" }, pick = { id = 226776 }, src = { kind = "quests", seconds = 60, row = row } },
+	} }
+	BP.ClearChecklist()
+	local data = BP.Checklist(plan)
+	local n = {}
+	for _, m in ipairs(data.materials) do n[m.item] = m.count end
+	assert(n[22014] == 1, "one Hallowed Brazier for both picks, not " .. tostring(n[22014]))
+	assert(n[12810] == 5, "one pick's two buys add up: " .. tostring(n[12810]))
+	BP.GuideDef = savedDef
+	BP.ClearChecklist()
+end
+print("shared buys ok")
+-- Looks: chosen on the Settings tab, shown after a reload (the session keeps
+-- the one it started with); each has its own colours and band.
+do
+	local saved = BiSPathDB.look
+	local before = BP.Look().key
+	local ar, ag, ab = BP.Color("accent")
+	BP.SetLook("verdant")
+	assert(BP.ChosenLook() == "verdant" and BP.Look().key == before, "chosen, but this session keeps its look")
+	local r1 = BP.Color("accent")
+	assert(r1 == ar, "colours don't change mid-session")
+	BP._ResetLook()
+	assert(BP.Look().key == "verdant", "after a reload: Verdant")
+	local vr, vg, vb = BP.Color("accent")
+	assert(math.abs(vg - 0xd6 / 255) < 0.01 and (vr ~= ar or vg ~= ag or vb ~= ab), "Verdant's mint accent")
+	local band = BP.Band(UIParent)
+	assert(band, "a band")
+	for _, l in ipairs(BP.LOOKS) do
+		local f = io.open("media/ui/" .. l.band .. ".tga", "rb")
+		assert(f, "the " .. l.label .. " band is drawn"); f:close()
+		assert(l.palette.accent and l.palette.text and l.palette.panel, l.label .. " has a full palette")
+		local lr = BP.Legible(0.64, 0.21, 0.93) -- an epic purple
+		assert(lr, "readable colours in " .. l.label)
+	end
+	BP.SetLook("nonsense")
+	assert(BP.ChosenLook() == "dusk", "an unknown look: Dusk")
+	-- The Settings row: picking a look says to reload.
+	local row
+	for _, d in ipairs(BP.SETTINGS) do if d.label == "Look" then row = d end end
+	assert(row and #row.choices == #BP.LOOKS, "a Look row with every look")
+	local said
+	local oldPrint = BP.Print
+	BP.Print = function(m) said = m end
+	row.bind[2]("forge"); row.after()
+	BP.Print = oldPrint
+	assert(BP.ChosenLook() == "forge" and said and said:find("reload", 1, true), "asks for a reload")
+	BiSPathDB.look = saved
+	BP._ResetLook()
+	assert(BP.Look().key == (saved or "dusk"), "back as it was")
+end
+print("looks ok")
+-- The add-on's art is its own: every texture it asked for under BiS Path's
+-- media exists, and none comes from Polestar (whose look changes with it).
+do
+	local missing, borrowed = {}, {}
+	for path in pairs(TEXTURES_SEEN) do
+		local low = path:lower()
+		if low:find("addons\\polestar", 1, true) then borrowed[#borrowed + 1] = path end
+		local rel = low:match("^interface\\addons\\bispath\\(.+)$")
+		if rel then
+			local file = rel:gsub("\\", "/")
+			local f = io.open(file, "rb") or io.open(file .. ".tga", "rb") or io.open(file .. ".blp", "rb")
+			if f then f:close() else missing[#missing + 1] = path end
+		end
+	end
+	table.sort(missing); table.sort(borrowed)
+	assert(#borrowed == 0, "Polestar's art used: " .. table.concat(borrowed, ", "))
+	assert(#missing == 0, "art missing: " .. table.concat(missing, ", "))
+end
+print("own art ok")
 print("harness ok")

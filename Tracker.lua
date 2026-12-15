@@ -163,6 +163,29 @@ end
 -- The window
 ---------------------------------------------------------------------------
 
+-- A tooltip beside the tracker, on the side with more screen: anchored to a
+-- row's own side, the game pushes it back on screen over the list when the
+-- tracker sits at an edge, and the list can't be clicked under it.
+function T.Tip(owner)
+	local f = frame
+	local fs = f and f.GetEffectiveScale and f:GetEffectiveScale()
+	local us = UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()
+	local l, r, oL, oR = f and f:GetLeft(), f and f:GetRight(), owner:GetLeft(), owner:GetRight()
+	local sw = UIParent and UIParent.GetWidth and UIParent:GetWidth()
+	if not (fs and us and l and r and oL and oR and sw and sw > 0) then
+		GameTooltip:SetOwner(owner, "ANCHOR_LEFT")
+		return
+	end
+	GameTooltip:SetOwner(owner, "ANCHOR_NONE")
+	GameTooltip:ClearAllPoints()
+	local roomRight, roomLeft = sw * us - r * fs, l * fs
+	if roomRight >= roomLeft then
+		GameTooltip:SetPoint("TOPLEFT", owner, "TOPRIGHT", r - oR + 6, 0)
+	else
+		GameTooltip:SetPoint("TOPRIGHT", owner, "TOPLEFT", l - oL - 6, 0)
+	end
+end
+
 local function save()
 	local db = BP.Account()
 	db.tracker = db.tracker or {}
@@ -172,36 +195,17 @@ end
 -- Polestar's guide-window grid: glyphs in a gutter at 14, text on the 39
 -- edge, 24px rows, 28px list headers with a hairline under them.
 local INSET, GUTTER, TEXT_X, ROW_H, HEAD_H = 14, 14, 39, 24, 28
-local function PT() return Polestar and Polestar.Theme end
--- A wash (hover, selected, divider): ink at the scheme's alpha.
-local WASH_FALLBACK = { hover = 0.07, selected = 0.12, divider = 0.1, border = 0.1 }
-local function wash(t, name)
-	local Th = PT()
-	if Th and Th.Wash then
-		local ok, r, g, b, a = pcall(Th.Wash, name)
-		if ok and r then t:SetColorTexture(r, g, b, a or 1) return t end
-	end
-	t:SetColorTexture(1, 1, 1, WASH_FALLBACK[name] or 0.1)
-	return t
-end
+-- A wash (hover, selected, divider): BiS Path's own (Core.lua).
+local function wash(t, name) return BP.Wash(t, name) end
 T.Wash = wash
 -- An item's quality colour, lifted until it reads on the window.
-local function itemColor(id)
-	local r, g, b = K.itemColor(id)
-	local Th = PT()
-	if Th and Th.Legible and r then
-		local ok, lr, lg, lb = pcall(Th.Legible, r, g, b)
-		if ok and lr then return lr, lg, lb end
-	end
-	return r, g, b
-end
+local function itemColor(id) return BP.Legible(K.itemColor(id)) end
 -- What you do to get a pick, as Polestar's verb glyph.
 local VERB = { quests = "accept", dungeons = "dungeon", raids = "dungeon", crafting = "craft", vendors = "buy",
 	farming = "collect", pvp = "kill", faire = "buy", auction = "buy", reputation = "rep" }
 local function verbGlyph(kind) return K.MEDIA .. "icon-" .. (VERB[kind] or "note") end
 
--- The night-sky band behind the bar and the tabs (Polestar's, else a plain
--- ground), its stars cropped to the size shown, never stretched; mirrored
+-- The night-sky band behind the bar and the tabs (BiS Path's own), its stars cropped to the size shown, never stretched; mirrored
 -- when the tracker opens up and the bar sits at its foot.
 local function placeBand()
 	local b = frame and frame.band
@@ -211,25 +215,37 @@ local function placeBand()
 	if frame.flipped then b:SetPoint("BOTTOMLEFT"); b:SetPoint("BOTTOMRIGHT")
 	else b:SetPoint("TOPLEFT"); b:SetPoint("TOPRIGHT") end
 	b:SetHeight(h)
-	local Th = PT()
-	if frame.sky and Th and Th.BandCoords then
-		local ok, l, r, t, btm = pcall(Th.BandCoords, frame:GetWidth() or WIDTH, h)
-		if ok and l then
-			if frame.flipped then b:SetTexCoord(l, r, btm, t) else b:SetTexCoord(l, r, t, btm) end
-		end
-	end
+	local l, r, t, btm = BP.BandCoords(frame:GetWidth() or WIDTH, h)
+	if frame.flipped then b:SetTexCoord(l, r, btm, t) else b:SetTexCoord(l, r, t, btm) end
 end
 
 local function build()
 	K = BP.UIKit
 	frame = CreateFrame("Frame", "BiSPathTracker", UIParent)
 	frame:SetSize(save().w or WIDTH, 30)
-	-- Wider or narrower from the corner grip; its height follows what it shows.
-	frame.grip = BP.MakeResizable(frame, 230, 28, 560, 900, function(w)
-		save().w = math.floor(w + 0.5)
-		T.PinTop() -- sizing can leave it held by another corner
-		T.Refresh()
+	-- Sized from the corner grip: the width, and the tallest it grows (its
+	-- height follows what it shows, up to that, then it scrolls). A drag that
+	-- leaves the height alone only sets the width; right-click the grip for
+	-- the automatic height again.
+	frame.grip = BP.MakeResizable(frame, 230, 28, 560, 900, function(w, h)
+		T.Sized(w, h, frame.preH)
+		frame.preH = nil
 	end)
+	frame.grip:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	frame.grip:HookScript("OnMouseDown", function(_, button)
+		if button == "RightButton" then frame:StopMovingOrSizing(); return end
+		frame.preH = frame:GetHeight()
+	end)
+	frame.grip:HookScript("OnMouseUp", function(_, button)
+		if button == "RightButton" then frame.preH = nil; T.AutoHeight() end
+	end)
+	frame.grip:HookScript("OnEnter", function(self)
+		T.Tip(self)
+		GameTooltip:AddLine("Drag: width, and the tallest it grows", 1, 1, 1)
+		GameTooltip:AddLine(save().maxBody and "Right-click: automatic height" or "Its height follows what it shows", 0.7, 0.7, 0.7)
+		GameTooltip:Show()
+	end)
+	frame.grip:HookScript("OnLeave", function() GameTooltip:Hide() end)
 	frame:SetFrameStrata("MEDIUM")
 	frame:SetClampedToScreen(true)
 	frame:SetMovable(true)
@@ -250,11 +266,7 @@ local function build()
 	BP.Border(frame, 1, 1, 1, 0.12)
 
 	-- The bar: star, the current pick, progress, collapse, close.
-	local Th = PT()
-	local okB, sky = false, nil
-	if Th and Th.Band then okB, sky = pcall(Th.Band, frame, "BACKGROUND", 1) end
-	if okB and sky then frame.band, frame.sky = sky, true
-	else frame.band = K.tex(frame, "BACKGROUND", "sidebar") end
+	frame.band = BP.Band(frame, "BACKGROUND", 1)
 	local bar = CreateFrame("Button", nil, frame)
 	bar:SetPoint("TOPLEFT"); bar:SetPoint("TOPRIGHT"); bar:SetHeight(28)
 	bar:RegisterForDrag("LeftButton")
@@ -405,6 +417,20 @@ local function build()
 		tt:AddLine("Link in chat")
 		tt:AddLine("This pick's item in the chat box you are typing in, or a new one.", 0.7, 0.7, 0.7, true)
 	end
+	-- Fold the card to its name and slot line (and back); kept.
+	frame.cardFold = CreateFrame("Button", nil, body)
+	frame.cardFold:SetSize(16, 16)
+	frame.cardFold.icon = frame.cardFold:CreateTexture(nil, "ARTWORK")
+	frame.cardFold.icon:SetAllPoints()
+	frame.cardFold.icon:SetVertexColor(BP.Color("textDim"))
+	frame.cardFold:SetScript("OnClick", function() T.ToggleCard() end)
+	frame.cardFold:SetScript("OnEnter", function(self)
+		self.icon:SetVertexColor(BP.Color("text"))
+		T.Tip(self)
+		GameTooltip:AddLine(save().cardFolded and "Show this pick in full" or "Fold this pick to one line", 0.8, 0.8, 0.8)
+		GameTooltip:Show()
+	end)
+	frame.cardFold:SetScript("OnLeave", function(self) self.icon:SetVertexColor(BP.Color("textDim")); GameTooltip:Hide() end)
 	frame.dlines = {}
 	frame.rows = {}
 	-- The zone's own section: a rule across, then a heading in the accent.
@@ -477,6 +503,11 @@ function T.ToggleCollapsed()
 	T.Refresh()
 end
 
+function T.ToggleCard()
+	save().cardFolded = not save().cardFolded or nil
+	T.Refresh()
+end
+
 function T.Folded(key)
 	local f = save().fold
 	return f and f[key] or false
@@ -507,6 +538,7 @@ local function header(key)
 	h.rule:SetHeight(1)
 	h.rule:SetPoint("BOTTOMLEFT", INSET, 0); h.rule:SetPoint("BOTTOMRIGHT", -INSET, 0)
 	h:SetScript("OnClick", function(self)
+		if self.onFold then self.onFold(); T.Refresh() return end
 		if not self.fold then return end
 		local f = save().fold or {}
 		save().fold = f
@@ -514,9 +546,10 @@ local function header(key)
 		T.Refresh()
 	end)
 	h:SetScript("OnEnter", function(self)
-		if not self.fold then return end
-		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-		GameTooltip:AddLine(T.Folded(self.fold) and "Click to open" or "Click to fold", 0.8, 0.8, 0.8)
+		if not (self.fold or self.onFold) then return end
+		T.Tip(self)
+		if self.tip then GameTooltip:AddLine(self.tip, 1, 1, 1, true) end
+		GameTooltip:AddLine(self.isFolded and "Click to open" or "Click to fold", 0.8, 0.8, 0.8)
 		GameTooltip:Show()
 	end)
 	h:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -528,12 +561,15 @@ T.Header = header
 local function hideHeader(h) h:Hide(); h.label:Hide() end
 
 -- Shows header `key` at y: o = { label, count, countColor, glyph, glyphColor,
--- labelColor, fold (a fold key), dim }. Returns the new y and whether folded.
+-- labelColor, fold (a fold key), dim, or folded + onFold: its own fold, and
+-- tip: a line over "Click to open" }. Returns the new y and whether folded.
 local function showHeader(key, y, o)
 	local h = header(key)
-	local folded = o.fold and T.Folded(o.fold) or false
-	h.fold = o.fold
-	h:EnableMouse(o.fold ~= nil)
+	local folded
+	if o.onFold then folded = o.folded or false else folded = o.fold and T.Folded(o.fold) or false end
+	h.fold, h.onFold, h.isFolded, h.tip = o.fold, o.onFold, folded, o.tip
+	local folds = o.fold ~= nil or o.onFold ~= nil
+	h:EnableMouse(folds)
 	h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("RIGHT", frame.body, "RIGHT", 0, 0)
 	h.label:ClearAllPoints()
 	if o.glyph then
@@ -550,11 +586,11 @@ local function showHeader(key, y, o)
 	h.label:SetTextColor(BP.Color(o.labelColor or "textMuted"))
 	h.label:Show()
 	h.count:ClearAllPoints()
-	h.count:SetPoint("RIGHT", o.fold and -INSET - 16 or -INSET, 0)
+	h.count:SetPoint("RIGHT", folds and -INSET - 16 or -INSET, 0)
 	h.count:SetText(o.count or "")
 	h.count:SetTextColor(BP.Color(o.countColor or "textMuted"))
-	h.chev:SetShown(o.fold ~= nil)
-	if o.fold then h.chev:SetTexture(K.MEDIA .. (folded and "chevron-right" or "chevron-down")) end
+	h.chev:SetShown(folds)
+	if folds then h.chev:SetTexture(K.MEDIA .. (folded and "chevron-right" or "chevron-down")) end
 	h:SetAlpha(o.dim and 0.6 or 1)
 	h:Show()
 	return y + HEAD_H + 4, folded
@@ -601,7 +637,7 @@ local function row(i)
 		end
 	end)
 	r:SetScript("OnEnter", function(self)
-		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		T.Tip(self)
 		GameTooltip:SetItemByID(self.entry.pick.id)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine("Click: what it needs, here  ·  Right-click: BiS Path's panel", 0.6, 0.6, 0.6)
@@ -661,7 +697,7 @@ local function zoneRow(i)
 	r:SetScript("OnEnter", function(self)
 		local z = self.up
 		if not z then return end
-		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		T.Tip(self)
 		if z.notUp then
 			GameTooltip:SetItemByID(z.item)
 			GameTooltip:AddLine(" ")
@@ -1153,7 +1189,7 @@ local function hidePlan()
 	clearDetails()
 	for _, r in ipairs(frame.rows) do r:Hide() end
 	frame.icon:Hide(); frame.name:Hide(); frame.src:Hide(); frame.now:Hide(); frame.go:Hide(); frame.open:Hide(); frame.link:Hide()
-	frame.card:Hide(); frame.item:Hide()
+	frame.card:Hide(); frame.item:Hide(); frame.nowGlyph:Hide(); frame.cardFold:Hide()
 	if frame.more then frame.more:Hide() end
 	for i = 1, ALT_ROWS do local r = frame.zrows and frame.zrows[1000 + i]; if r then r:Hide() end end
 	frame.empty:Hide(); frame.start:Hide()
@@ -1187,6 +1223,7 @@ end
 -- your spec, upgrades first (your plan's picks first of all) with their
 -- gain, then the rest, marked not an upgrade; a boss down gets a check.
 -- With hints only, just the upgrades, as hints. Returns the new y.
+local partFolds = {} -- a part header's fold, by its order, while you stay in one part
 local function placeSection(y)
 	hidePlace()
 	local Z = BP.Zone
@@ -1213,9 +1250,13 @@ local function placeSection(y)
 		end
 		local only = hints or upOnly
 		local any, shownBoss = false, 0
-		for _, b in ipairs(bosses) do
+		local function listOf(b)
 			local list = {}
 			for _, it in ipairs(b.items) do if it.up or it.picked or not only then list[#list + 1] = it end end
+			return list
+		end
+		local function drawBoss(b)
+			local list = listOf(b)
 			if #list > 0 or (b.npc and not only) then
 				any = any or #list > 0
 				shownBoss = shownBoss + 1
@@ -1227,6 +1268,56 @@ local function placeSection(y)
 					y = zoneRowAt(n, z, y, hints)
 				end
 			end
+		end
+		-- A place in parts (Blackrock Spire's Lower and Upper, Dire Maul's
+		-- wings; Moments.PartHere). Known: the part you're in first, bare
+		-- (the tab names it), then the trash, then each other part folded
+		-- at the bottom with its upgrades counted (a click opens it), so a
+		-- small tracker shows your part. Not known: every part under its
+		-- header, open, then the trash.
+		local J, M = BP.Journal, BP.Moments
+		local wings = J and J.Wings and J.Wings(inst)
+		local here = wings and M.PartHere and M.PartHere(inst)
+		local inWing = {}
+		local function partHead(gi, g)
+			local order, ups, has = g.wing[1], 0, false
+			for _, b in ipairs(bosses) do
+				if inWing[b] == order then
+					has = has or not only or #listOf(b) > 0
+					if not b.killed then for _, it in ipairs(b.items) do if it.up then ups = ups + 1 end end end
+				end
+			end
+			if not has then return end
+			any = any or ups > 0
+			local folded = partFolds[order]
+			if folded == nil then folded = here ~= nil end
+			y = showHeader("part" .. gi, y + 8, { label = g.wing[2],
+				count = (ups > 0 and (ups .. (ups == 1 and " upgrade" or " upgrades"))) or "",
+				countColor = ups > 0 and "success" or "textMuted", folded = folded,
+				tip = g.wing[3] and (g.wing[2] .. ": " .. g.wing[3]) or nil,
+				onFold = function() partFolds[order] = not folded end })
+			if not folded then
+				for _, b in ipairs(bosses) do if inWing[b] == order then drawBoss(b) end end
+			end
+		end
+		if wings then
+			local sig = inst.key .. "#" .. tostring(here and here[1])
+			if partFolds.sig ~= sig then partFolds = { sig = sig } end
+			for _, b in ipairs(bosses) do
+				local w = (not b.trash) and b.npc and J.WingOf(inst, b)
+				if w then inWing[b] = w[1] end
+			end
+		end
+		if here then
+			for _, b in ipairs(bosses) do if inWing[b] == here[1] then drawBoss(b) end end
+		elseif wings then
+			for gi, g in ipairs(wings) do if g.wing then partHead(gi, g) end end
+		end
+		for _, b in ipairs(bosses) do
+			if not inWing[b] then drawBoss(b) end
+		end
+		if here then
+			for gi, g in ipairs(wings) do if g.wing and g.wing[1] ~= here[1] then partHead(gi, g) end end
 		end
 		if #bosses == 0 then
 			y = noneLine("Polestar has no loot list for " .. inst.name .. ".", y)
@@ -1357,7 +1448,21 @@ local combatHidden = false
 function T.Active() return frame ~= nil and (frame:IsShown() or combatHidden) end
 
 -- The tallest the body grows before it scrolls: a third of the screen.
+T.MIN_BODY = 60
+-- A drag of the grip ended at w x h, from a height of `before`: the width,
+-- and the tallest the body grows when the height moved.
+function T.Sized(w, h, before)
+	save().w = math.floor(w + 0.5)
+	if before and math.abs(h - before) > 4 then
+		save().maxBody = math.max(T.MIN_BODY, math.floor(h - 28 - T.TabsHeight() + 0.5))
+	end
+	T.PinTop() -- sizing can leave it held by another corner
+	T.Refresh()
+end
+function T.AutoHeight() save().maxBody = nil; T.Refresh() end
 function T.MaxBody()
+	local m = save().maxBody
+	if m then return math.max(T.MIN_BODY, m) end
 	local h = UIParent and UIParent.GetHeight and UIParent:GetHeight() or 0
 	return math.max(320, math.floor((h or 0) * 0.45))
 end
@@ -1490,12 +1595,13 @@ function T.Refresh()
 		frame.tabs:Show()
 		local inst = BP.Moments and BP.Moments.Instance and BP.Moments.Instance()
 		frame.tabButtons.plan.label:SetText("Plan")
-		frame.tabButtons.here.label:SetText(inst and "Here: " .. inst.name or "Here")
+		local part = inst and BP.Moments.PartHere and BP.Moments.PartHere(inst)
+		frame.tabButtons.here.label:SetText(inst and ("Here: " .. inst.name .. (part and ("  ·  " .. part[2]) or "")) or "Here")
 		for key, b in pairs(frame.tabButtons) do
 			local on = key == tab
 			b.label:SetTextColor(BP.Color(on and "text" or "textMuted"))
 			b.line:SetShown(on); b.bg:SetShown(on)
-			b:SetWidth(math.min(180, b.label:GetStringWidth() + 24))
+			b:SetWidth(math.min(200, b.label:GetStringWidth() + 24))
 		end
 	else
 		frame.tabs:Hide()
@@ -1512,7 +1618,7 @@ function T.Refresh()
 	if not current then
 		clearDetails()
 		frame.icon:Hide(); frame.name:Hide(); frame.src:Hide(); frame.now:Hide(); frame.go:Hide(); frame.open:Hide(); frame.link:Hide()
-		frame.card:Hide(); frame.item:Hide(); frame.nowGlyph:Hide()
+		frame.card:Hide(); frame.item:Hide(); frame.nowGlyph:Hide(); frame.cardFold:Hide()
 		if frame.more then frame.more:Hide() end
 		frame.empty:SetText(total > 0 and "Every pick of the plan is in hand. Optimize again for the next ones."
 			or "No plan yet. Choose an effort in BiS Path (Low: quick wins, Medium: best value, High: everything), then Optimize.")
@@ -1534,33 +1640,47 @@ function T.Refresh()
 	frame.icon:ClearAllPoints(); frame.icon:SetPoint("TOPLEFT", 10, -y + 1)
 	frame.item:SetText(K.itemName(current.pick.id))
 	frame.item:SetTextColor(itemColor(current.pick.id))
-	frame.item:ClearAllPoints(); frame.item:SetPoint("TOPLEFT", TEXT_X, -y); frame.item:SetPoint("RIGHT", frame.body, "RIGHT", -INSET, 0)
+	frame.item:ClearAllPoints(); frame.item:SetPoint("TOPLEFT", TEXT_X, -y); frame.item:SetPoint("RIGHT", frame.body, "RIGHT", -INSET - 20, 0)
+	local cardFolded = save().cardFolded
+	frame.cardFold.icon:SetTexture(K.MEDIA .. (cardFolded and "chevron-right" or "chevron-down"))
+	frame.cardFold:ClearAllPoints(); frame.cardFold:SetPoint("TOPRIGHT", frame.body, "TOPRIGHT", -INSET + 2, -y + 1)
+	frame.cardFold:Show()
 	y = y + frame.item:GetStringHeight() + 3
 	frame.name:SetText(current.slot.label .. "  ·  " .. BP.EffortText(BP.PickSeconds(current))
 		.. (spent >= 60 and ("  ·  " .. BP.EffortText(spent):gsub("^~", "") .. " so far") or "")
 		.. (grey and ("  ·  " .. K.colored("warning", "grey at " .. grey)) or ""))
 	frame.name:ClearAllPoints(); frame.name:SetPoint("TOPLEFT", TEXT_X, -y); frame.name:SetPoint("RIGHT", frame.body, "RIGHT", -INSET, 0)
 	y = y + frame.name:GetStringHeight() + 2
-	frame.src:SetText(K.sourceText(current.src))
-	frame.src:ClearAllPoints(); frame.src:SetPoint("TOPLEFT", TEXT_X, -y); frame.src:SetPoint("RIGHT", frame.body, "RIGHT", -INSET, 0)
-	y = y + frame.src:GetStringHeight() + 12
-	-- What to do now: the goal line, under the accent glyph of its verb.
-	frame.nowGlyph:SetTexture(verbGlyph(current.src and current.src.kind))
-	frame.nowGlyph:SetVertexColor(BP.Color("accent"))
-	frame.nowGlyph:ClearAllPoints(); frame.nowGlyph:SetPoint("TOPLEFT", GUTTER, -y)
-	frame.now:SetText(BP.NowText(current) .. ((save().focus == current.pick.id) and ("  " .. K.colored("textMuted", "your pick")) or ""))
-	frame.now:ClearAllPoints(); frame.now:SetPoint("TOPLEFT", TEXT_X, -y); frame.now:SetPoint("RIGHT", frame.body, "RIGHT", -INSET, 0)
-	y = y + frame.now:GetStringHeight() + 12
-	frame.go:ClearAllPoints(); frame.go:SetPoint("TOPLEFT", TEXT_X, -y)
-	frame.open:ClearAllPoints(); frame.open:SetPoint("LEFT", frame.go, "RIGHT", 8, 0)
-	frame.open.label:SetText(save().open == current.pick.id and "Less" or "Details")
-	frame.open:SetWidth(frame.open.label:GetStringWidth() + 32)
-	frame.link:ClearAllPoints(); frame.link:SetPoint("LEFT", frame.open, "RIGHT", 8, 0)
-	y = y + 28 + 10
-	clearDetails()
-	y = detailsSection(current, y, 0, false)
-	frame.card:ClearAllPoints(); frame.card:SetPoint("TOPLEFT", 0, -8); frame.card:SetSize(2, y - 12)
-	y = y + 6
+	-- Folded: the name and slot line only (Guide me's key binding still works).
+	frame.src:SetShown(not cardFolded); frame.now:SetShown(not cardFolded); frame.nowGlyph:SetShown(not cardFolded)
+	frame.go:SetShown(not cardFolded); frame.open:SetShown(not cardFolded); frame.link:SetShown(not cardFolded)
+	if cardFolded then
+		clearDetails()
+		y = y + 8
+		frame.card:ClearAllPoints(); frame.card:SetPoint("TOPLEFT", 0, -8); frame.card:SetSize(2, y - 12)
+		y = y + 6
+	else
+		frame.src:SetText(K.sourceText(current.src))
+		frame.src:ClearAllPoints(); frame.src:SetPoint("TOPLEFT", TEXT_X, -y); frame.src:SetPoint("RIGHT", frame.body, "RIGHT", -INSET, 0)
+		y = y + frame.src:GetStringHeight() + 12
+		-- What to do now: the goal line, under the accent glyph of its verb.
+		frame.nowGlyph:SetTexture(verbGlyph(current.src and current.src.kind))
+		frame.nowGlyph:SetVertexColor(BP.Color("accent"))
+		frame.nowGlyph:ClearAllPoints(); frame.nowGlyph:SetPoint("TOPLEFT", GUTTER, -y)
+		frame.now:SetText(BP.NowText(current) .. ((save().focus == current.pick.id) and ("  " .. K.colored("textMuted", "your pick")) or ""))
+		frame.now:ClearAllPoints(); frame.now:SetPoint("TOPLEFT", TEXT_X, -y); frame.now:SetPoint("RIGHT", frame.body, "RIGHT", -INSET, 0)
+		y = y + frame.now:GetStringHeight() + 12
+		frame.go:ClearAllPoints(); frame.go:SetPoint("TOPLEFT", TEXT_X, -y)
+		frame.open:ClearAllPoints(); frame.open:SetPoint("LEFT", frame.go, "RIGHT", 8, 0)
+		frame.open.label:SetText(save().open == current.pick.id and "Less" or "Details")
+		frame.open:SetWidth(frame.open.label:GetStringWidth() + 32)
+		frame.link:ClearAllPoints(); frame.link:SetPoint("LEFT", frame.open, "RIGHT", 8, 0)
+		y = y + 28 + 10
+		clearDetails()
+		y = detailsSection(current, y, 0, false)
+		frame.card:ClearAllPoints(); frame.card:SetPoint("TOPLEFT", 0, -8); frame.card:SetSize(2, y - 12)
+		y = y + 6
+	end
 
 	-- NEXT: the first LIST_MAX, or all of them (Show all): every pick can be
 	-- looked over, and opened in place, without changing the current one.

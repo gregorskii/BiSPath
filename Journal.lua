@@ -27,24 +27,8 @@ local function Sets_Have(id) return BP.Sets and BP.Sets.Have(id) end
 local function level() return UnitLevel("player") or 1 end
 
 -- A wash (hover, selected, divider): ink at the look's alpha.
-local function wash(t, name)
-	local Th = Polestar and Polestar.Theme
-	if Th and Th.Wash then
-		local ok, r, g, b, a = pcall(Th.Wash, name)
-		if ok and r then t:SetColorTexture(r, g, b, a or 1) return t end
-	end
-	t:SetColorTexture(1, 1, 1, ({ hover = 0.07, selected = 0.12 })[name] or 0.1)
-	return t
-end
-
-local function legible(r, g, b)
-	local Th = Polestar and Polestar.Theme
-	if Th and Th.Legible and r then
-		local ok, lr, lg, lb = pcall(Th.Legible, r, g, b)
-		if ok and lr then return lr, lg, lb end
-	end
-	return r, g, b
-end
+local function wash(t, name) return BP.Wash(t, name) end
+local function legible(r, g, b) return BP.Legible(r, g, b) end
 
 ---------------------------------------------------------------------------
 -- Data
@@ -114,13 +98,28 @@ function J.PlanKeys()
 	local plan = BP.LastPlan
 	if not plan then return {} end
 	local ready = J.TrashReady() and true or false
+	-- Which hand-in pieces you hold: one looted, and its run isn't for it any more.
+	local M0 = BP.Moments
+	local held = (M0 and M0.HeldSig) and M0.HeldSig() or ""
 	local c = planKeysCache[plan]
-	if c and c.ready == ready then return c.keys end
+	if c and c.ready == ready and c.held == held then return c.keys end
+	-- keys[instance][pick] = the part it's from (its wing's order), or 0:
+	-- somewhere in the place (a chain's step, trash).
 	local keys, C = {}, codex()
-	local function add(key, id)
+	local function add(key, id, part)
 		if not (key and id) then return end
 		keys[key] = keys[key] or {}
-		keys[key][id] = true
+		local had = keys[key][id]
+		if not had or had == 0 then keys[key][id] = part or 0 end
+	end
+	local function partOf(inst, npc)
+		local rec = inst and npc and C and C.Instance and C.Instance(inst)
+		for _, b in ipairs(rec and rec.bosses or {}) do
+			if b.npc == npc then
+				local w = J.WingOf(rec, b)
+				return w and w[1] or nil
+			end
+		end
 	end
 	for _, e in ipairs(plan.slots or {}) do
 		if e.pick and not e.have and e.src then
@@ -130,48 +129,67 @@ function J.PlanKeys()
 				local npc = C.Npc(row.src.npc)
 				inst = npc and npc.instance
 			end
-			add(inst, e.pick.id)
+			add(inst, e.pick.id, partOf(inst, row.src and row.src.npc))
 			if e.src.dungeonStep then add(e.src.dungeonStep.key, e.pick.id) end
 		end
 	end
 	local M = BP.Moments
-	if M and M.NeededFor then
+	if M and M.StillNeeded then
 		for _, kind in ipairs({ "dungeon", "raid" }) do
 			for _, en in ipairs(J.Instances(kind)) do
-				local groups = {}
-				for _, b in ipairs(en.rec.bosses or {}) do groups[#groups + 1] = J.BossItems(b) end
-				local t = ready and J.Trash(en.rec)
-				if t then groups[#groups + 1] = t.items or {} end
-				for _, items in ipairs(groups) do
-					for _, id in ipairs(items) do add(en.rec.key, M.NeededFor(id)) end
+				for _, b in ipairs(en.rec.bosses or {}) do
+					local w = J.WingOf(en.rec, b)
+					for _, id in ipairs(J.BossItems(b)) do add(en.rec.key, M.StillNeeded(id), w and w[1]) end
 				end
+				local t = ready and J.Trash(en.rec)
+				for _, id in ipairs(t and t.items or {}) do add(en.rec.key, M.StillNeeded(id)) end
 			end
 		end
 	end
-	planKeysCache[plan] = { ready = ready, keys = keys }
+	planKeysCache[plan] = { ready = ready, held = held, keys = keys }
 	return keys
 end
 
 -- The list: the place you're in, your plan's runs, and one opened from
 -- elsewhere (BP.OpenJournal: Onyxia's Lair for her attunement), in that
 -- order; each as J.Instances has it, with `picks` (how many of your plan's
--- picks it's for) and `group` (its heading).
+-- picks it's for), `group` (its heading), `key` and `name`. A place in parts
+-- (Blackrock Spire's Lower and Upper, Stratholme's sides, Dire Maul's wings)
+-- lists each part your picks come from on its own (`part`: { wing, bosses });
+-- picks from somewhere in the place (a chain's step, trash) keep the whole.
 local GROUP_ORDER = { here = 1, plan = 2, opened = 3 }
 local GROUP_LABEL = { here = "You're here", plan = "Your plan's runs", opened = "Opened" }
 function J.PlanInstances()
 	local keys = J.PlanKeys()
-	local here = BP.Moments and BP.Moments.Instance and BP.Moments.Instance()
+	local M = BP.Moments
+	local here = M and M.Instance and M.Instance()
 	local hereKey = here and here.key
+	-- In a place in parts, the part you're in (Moments.PartHere) is "here".
+	local herePart = here and M.PartHere and M.PartHere(here)
 	local out, n = {}, 0
 	for _, kind in ipairs({ "dungeon", "raid" }) do
 		for _, e in ipairs(J.Instances(kind)) do
 			local key = e.rec.key
-			local picks = 0
-			for _ in pairs(keys[key] or {}) do picks = picks + 1 end
-			local group = (key == hereKey and "here") or (picks > 0 and "plan") or (key == state.extra and "opened") or nil
+			local wings = J.Wings(e.rec)
+			local byPart, whole = {}, 0
+			for _, part in pairs(keys[key] or {}) do
+				if wings and part ~= 0 then byPart[part] = (byPart[part] or 0) + 1 else whole = whole + 1 end
+			end
+			local partHere = key == hereKey and herePart and herePart[1] or nil
+			for _, g in ipairs(wings or {}) do
+				local c = g.wing and byPart[g.wing[1]]
+				local isHere = g.wing and g.wing[1] == partHere
+				if c or isHere then
+					n = n + 1
+					local pe = setmetatable({ part = g, picks = c or 0, group = isHere and "here" or "plan", order = n,
+						key = key .. "#" .. g.wing[1], name = e.rec.name .. ": " .. g.wing[2] }, { __index = e })
+					out[#out + 1] = pe
+				end
+			end
+			local group = (key == hereKey and not partHere and "here") or (whole > 0 and "plan") or (key == state.extra and "opened") or nil
 			if group then
 				n = n + 1
-				e.picks, e.group, e.order = picks, group, n
+				e.picks, e.group, e.order, e.key, e.name, e.part = whole, group, n, key, e.rec.name, nil
 				out[#out + 1] = e
 			end
 		end
@@ -355,7 +373,7 @@ end
 -- for (a Tier 0.5 hand-in).
 function J.ForPlan(d)
 	local M = BP.Moments
-	if M and M.NeededFor and M.NeededFor(d.id) then return true end
+	if M and M.StillNeeded and M.StillNeeded(d.id) then return true end
 	if not (M and M.PlanRank) then return false end
 	local _, picked = M.PlanRank(d.id)
 	return picked and true or false
@@ -400,11 +418,13 @@ function J.Search(q, all)
 		places = J.PlanInstances()
 	end
 	do
+		local trashDone = {}
 		for _, e in ipairs(places) do
-			local placeHit = tostring(e.rec.name):lower():find(q, 1, true) ~= nil
+			local placeHit = tostring(e.name or e.rec.name):lower():find(q, 1, true) ~= nil
 			local groups = {}
-			for _, b in ipairs(e.rec.bosses or {}) do groups[#groups + 1] = b end
-			local t = J.Trash(e.rec)
+			for _, b in ipairs(e.part and e.part.bosses or e.rec.bosses or {}) do groups[#groups + 1] = b end
+			local t = not trashDone[e.rec.key] and J.Trash(e.rec)
+			trashDone[e.rec.key] = true
 			if t then groups[#groups + 1] = t end
 			for _, b in ipairs(groups) do
 				local bossHit = placeHit or tostring(b.name):lower():find(q, 1, true) ~= nil
@@ -522,14 +542,26 @@ local function makeWing(parent)
 	return h
 end
 
--- A place's bosses grouped by wing (Forever.lua's WINGS): { { wing, bosses } }
--- in the wings' order, bosses no wing lists last; nil when it has no wings.
+-- A boss's wing or part: Forever.lua's WINGS by NPC (Stratholme's sides,
+-- Dire Maul's, Scarlet Monastery's), else KEY_PARTS by the key's bosses
+-- (Blackrock Spire: Upper behind the Seal, Lower not). -> { order, name, how } or nil.
+function J.WingOf(rec, boss)
+	local F = BP.Forever
+	if not (F and rec and boss) then return nil end
+	local w = boss.npc and F.WINGS and F.WINGS[boss.npc]
+	if w then return w end
+	local kp, key = F.KEY_PARTS and F.KEY_PARTS[rec.key], F.KEYS and F.KEYS[rec.key]
+	if kp and key and key.bosses then return key.bosses[boss.name or ""] and kp.inside or kp.outside end
+	return nil
+end
+
+-- A place's bosses grouped by wing (J.WingOf): { { wing, bosses } } in the
+-- wings' order, bosses no wing lists last; nil when it has no wings.
 function J.Wings(rec)
-	local W = BP.Forever and BP.Forever.WINGS
-	if not (W and rec) then return nil end
+	if not rec then return nil end
 	local groups, list, any = {}, {}, false
 	for _, b in ipairs(rec.bosses or {}) do
-		local w = b.npc and W[b.npc]
+		local w = J.WingOf(rec, b)
 		if w then any = true end
 		local k = w and w[1] or 99
 		if not groups[k] then groups[k] = { wing = w, bosses = {} }; list[#list + 1] = k end
@@ -585,7 +617,9 @@ local function makeDrop(parent)
 			local note = BP.GainNote and BP.GainNote({ gainPct = d.up.pct, newSlot = d.up.pct == nil })
 			if note then GameTooltip:AddLine(note, 0.6, 0.6, 0.6, true) end
 			local need = BP.Moments and BP.Moments.NeededFor and BP.Moments.NeededFor(d.id)
-			if need then
+			if need and BP.Sets and BP.Sets.Have and BP.Sets.Have(d.id) then
+				GameTooltip:AddLine("You have it: keep it for the quest that makes it " .. itemName(need) .. ". No need to farm it again.", BP.Color("success"))
+			elseif need then
 				GameTooltip:AddLine("Your plan needs it: a quest takes it for " .. itemName(need) .. ".", BP.Color("accent"))
 			end
 			local below = not need and BP.Moments and BP.Moments.BelowPlan and BP.Moments.BelowPlan(d.id)
@@ -642,15 +676,17 @@ local function fillDrop(r, d, boss)
 		local below = not need and BP.Moments and BP.Moments.BelowPlan and BP.Moments.BelowPlan(d.id)
 		r.fit:SetTextColor(BP.Color((need and "accent") or (below and "textMuted") or "success"))
 		if need then
-			r.sub:SetText((r.sub:GetText() or "") .. K.colored("accent", "  ·  for your plan's " .. itemName(need)))
+			local held = BP.Sets and BP.Sets.Have and BP.Sets.Have(d.id)
+			r.sub:SetText((r.sub:GetText() or "") .. K.colored(held and "textMuted" or "accent", (held and "  ·  yours, " or "  ·  ") .. "for your plan's " .. itemName(need)))
 		elseif below then
 			r.sub:SetText((r.sub:GetText() or "") .. K.colored("textMuted", "  ·  below your plan's " .. itemName(below)))
 		end
 	elseif BP.Moments and BP.Moments.NeededFor and BP.Moments.NeededFor(d.id) then
 		-- No upgrade itself, but a pick's quest takes it.
 		local need = BP.Moments.NeededFor(d.id)
-		r.fit:SetText("hand-in"); r.fit:SetTextColor(BP.Color("accent"))
-		r.sub:SetText((r.sub:GetText() or "") .. K.colored("accent", "  ·  for your plan's " .. itemName(need)))
+		local held = BP.Sets and BP.Sets.Have and BP.Sets.Have(d.id)
+		r.fit:SetText(held and "have it" or "hand-in"); r.fit:SetTextColor(BP.Color(held and "textMuted" or "accent"))
+		r.sub:SetText((r.sub:GetText() or "") .. K.colored(held and "textMuted" or "accent", (held and "  ·  yours, " or "  ·  ") .. "for your plan's " .. itemName(need)))
 	elseif d.fit == "spec" then
 		r.fit:SetText("no gain"); r.fit:SetTextColor(BP.Color("textMuted"))
 	else
@@ -809,11 +845,31 @@ end
 
 -- The chosen place: the one you're in, else the one picked, else the first
 -- of the list (for your level).
+local function hereKey()
+	local M = BP.Moments
+	local here = M and M.Instance and M.Instance()
+	if not here then return nil end
+	local p = M.PartHere and M.PartHere(here)
+	return p and (here.key .. "#" .. p[1]) or here.key
+end
+-- You walked into another part: if the tab shows the place you're in (any
+-- part of it), it shows the part you're in now.
+function J.PartMoved()
+	local now = hereKey()
+	if not now then return end
+	local inst = now:match("^[^#]+")
+	if type(state.sel) == "string" and state.sel ~= now and state.sel:match("^[^#]+") == inst then
+		state.sel = now
+		J.Render()
+	end
+end
 local function chosen(list)
-	local here = BP.Moments and BP.Moments.Instance and BP.Moments.Instance()
-	if not state.sel and here then state.sel = here.key end
-	for _, e in ipairs(list) do if e.rec.key == state.sel then return e end end
-	state.sel = list[1] and list[1].rec.key or nil
+	if not state.sel then state.sel = hereKey() end
+	for _, e in ipairs(list) do if e.key == state.sel then return e end end
+	-- A place asked for by its own key (you're in it, or opened from the Plan
+	-- tab): its first entry.
+	for _, e in ipairs(list) do if e.rec.key == state.sel then state.sel = e.key; return e end end
+	state.sel = list[1] and list[1].key or nil
 	return list[1]
 end
 
@@ -830,11 +886,11 @@ local function drawList(list, sel)
 			lastGroup = e.group
 		end
 		local r = ui.places:Next()
-		r.key = e.rec.key
+		r.key = e.key
 		r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y); r:SetPoint("RIGHT", body, "RIGHT", 0, 0)
-		local on = sel and e.rec.key == sel.rec.key
+		local on = sel and e.key == sel.key
 		r.sel:SetShown(on); r.bar:SetShown(on)
-		r.name:SetText(e.rec.name)
+		r.name:SetText(e.name or e.rec.name)
 		r.name:SetTextColor(BP.Color(on and "text" or "textDim"))
 		-- How many of your picks it's for; else its levels.
 		r.range:SetText((e.picks or 0) > 0 and (e.picks .. (e.picks == 1 and " pick" or " picks")) or J.Range(e))
@@ -936,7 +992,7 @@ function J.Details(d, from, y)
 	return y + th + 10 + 26 + 14
 end
 
-local function drawBoss(boss, label, y)
+local function drawBoss(boss, label, y, instKey)
 	local h = ui.heads:Next()
 	local drops, ups = {}, 0
 	for _, id in ipairs(boss.trash and (boss.items or {}) or J.BossItems(boss)) do
@@ -959,8 +1015,8 @@ local function drawBoss(boss, label, y)
 	h.glyph:SetVertexColor(BP.Color("textDim"))
 	-- A boss behind a door the instance's key opens (Upper Blackrock Spire's,
 	-- Dire Maul's inner wings): the lock, and the key's name.
-	local whole = BP.Sets and BP.Sets.Lock(state.sel)
-	local lock = whole and (whole.bosses or whole.wings) and not boss.trash and boss.npc and BP.Sets.Lock(state.sel, boss.npc)
+	local whole = BP.Sets and BP.Sets.Lock(instKey)
+	local lock = whole and (whole.bosses or whole.wings) and not boss.trash and boss.npc and BP.Sets.Lock(instKey, boss.npc)
 	if lock and not BP.Sets.HasKey(lock) then
 		label = label .. "  " .. BP.InlineIcon("lock", 11, "warning") .. " " .. K.colored("warning", lock.name)
 	end
@@ -1802,13 +1858,20 @@ function J.Render(keepScroll)
 			local boss = { name = hit.boss.name, npc = hit.boss.npc, items = {} }
 			boss.trash, boss.npcOf, boss.mobOf = hit.boss.trash, hit.boss.npcOf, hit.boss.mobOf
 			while i <= #hits and hits[i].boss == hit.boss do boss.items[#boss.items + 1] = hits[i].d.id; i = i + 1 end
-			y = drawBoss(boss, hit.inst.rec.name .. "  ·  " .. hit.boss.name, y)
+			y = drawBoss(boss, (hit.inst.name or hit.inst.rec.name) .. "  ·  " .. hit.boss.name, y, hit.inst.rec.key)
 		end
 	elseif sel then
 		local total, shown = 0, 0
+		-- The key card: a part shows it only when its bosses are behind the door.
 		local lock = BP.Sets and BP.Sets.Lock(sel.rec.key)
+		if lock and sel.part and (lock.bosses or lock.wings) then
+			local behind = false
+			for _, b in ipairs(sel.part.bosses) do if b.npc and BP.Sets.Lock(sel.rec.key, b.npc) then behind = true end end
+			if not behind then lock = nil end
+		end
 		if lock then y = J.DrawLock(lock, y) end
-		local wings = J.Wings(sel.rec)
+		-- A part: just its bosses, no wing headings (its name says which).
+		local wings = not sel.part and J.Wings(sel.rec)
 		if wings then
 			-- In wings (Stratholme's two sides): each wing's heading, then its bosses.
 			for _, g in ipairs(wings) do
@@ -1822,7 +1885,7 @@ function J.Render(keepScroll)
 				local ups, n = 0, 0
 				for _, b in ipairs(g.bosses) do
 					local u, k
-					y, u, k = drawBoss(b, b.name, y)
+					y, u, k = drawBoss(b, b.name, y, sel.rec.key)
 					ups, n = ups + u, n + k
 				end
 				total, shown = total + ups, shown + n
@@ -1831,9 +1894,9 @@ function J.Render(keepScroll)
 				if n == 0 then h:Hide(); y = top end
 			end
 		else
-			for _, b in ipairs(sel.rec.bosses or {}) do
+			for _, b in ipairs(sel.part and sel.part.bosses or sel.rec.bosses or {}) do
 				local u, k
-				y, u, k = drawBoss(b, b.name, y)
+				y, u, k = drawBoss(b, b.name, y, sel.rec.key)
 				total, shown = total + u, shown + k
 			end
 		end
@@ -1842,20 +1905,21 @@ function J.Render(keepScroll)
 			local t = J.Trash(sel.rec)
 			if t then
 				local u, k
-				y, u, k = drawBoss(t, "Trash", y)
+				y, u, k = drawBoss(t, sel.part and ("Trash, anywhere in " .. sel.rec.name) or "Trash", y, sel.rec.key)
 				total, shown = total + u, shown + k
 			end
 		else
 			J.BuildTrash(function() J.Render() end)
 		end
-		ui.title:SetText(sel.rec.name)
+		ui.title:SetText(sel.name or sel.rec.name)
 		ui.sub:SetText(J.Range(sel) .. ((sel.lo and sel.hi) and " levels" or "")
 			.. ((sel.entry and sel.entry < (sel.lo or 0)) and ("  ·  enter from " .. sel.entry) or "")
-			.. "  ·  " .. #(sel.rec.bosses or {}) .. " bosses"
+			.. ((sel.part and sel.part.wing[3]) and ("  ·  " .. sel.part.wing[3]) or "")
+			.. "  ·  " .. #(sel.part and sel.part.bosses or sel.rec.bosses or {}) .. " bosses"
 			.. ((sel.picks or 0) > 0 and ("  ·  " .. BP.UIKit.colored("accent", sel.picks .. (sel.picks == 1 and " pick" or " picks") .. " in your plan")) or "")
 			.. (total > 0 and ("  ·  " .. BP.UIKit.colored("success", total .. (total == 1 and " upgrade" or " upgrades") .. " for you")) or ""))
 		if shown == 0 and #(sel.rec.bosses or {}) > 0 then
-			ui.empty:SetText("Nothing that drops in " .. sel.rec.name .. (state.show == "plan" and " is on your plan. All upgrades shows the rest." or " is on your plan or an upgrade for you.")
+			ui.empty:SetText("Nothing that drops in " .. (sel.name or sel.rec.name) .. (state.show == "plan" and " is on your plan. All upgrades shows the rest." or " is on your plan or an upgrade for you.")
 				.. " Every drop is in Forever Leveling BiS's Dungeon loot."); ui.empty:Show(); y = lock and y or 80
 		end
 		if #(sel.rec.bosses or {}) == 0 then

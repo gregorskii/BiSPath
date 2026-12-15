@@ -95,6 +95,8 @@ Each entry lists what the player asked, what the answer was and where it came fr
   - Materials for Anthion and Falrin. The Flask of Supreme Power comes near the end.
 - "Is the Ghost Revealer step inside Stratholme?" No: Bokk, Mux, Deliana and Anthion's bridge are all outside. The first dungeon step is Dead Man's Plea (Baron run, 45-minute timer).
 - "How do I get the Virtuous head?" Saving the Best for Last, the last turn-in, which needs the soulbound Devout Crown (Gandling, ~12%) and Robe (Drakkisath, ~11%).
+- "Do I need the gold quests before I can get the Devout helm, chest, boots and pants?" No. The Devout pieces are plain boss drops at any time: Crown from Gandling, Robe from Drakkisath, Sandals from Maleki the Pallid, Skirt from Baron Rivendare, Mantle from Solakar Flamewreath. The gold chain only upgrades them at Deliana: Anthion's Parting Words takes the Sandals, Skirt and Mantle together, and Saving the Best for Last takes the Crown and Robe. Polestar's Forever data leaves those quests' prerequisites empty, so the chain order comes from the guides.
+- **Idea:** a Devout piece in a dungeon's loot list should say "base for Virtuous X: keep it", and that the drop doesn't need the chain started.
 - **Idea:** when a plan pick is a T0.5 piece, show where the player is in the chain and the next step: inside or outside a dungeon, gold due, materials. Link Polestar's `forever/class/<class>/dungeon-set-2` guide.
 
 ## 8. Already shipped from this session (0.2.29-alpha and after)

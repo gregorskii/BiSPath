@@ -3,7 +3,8 @@
 -- down the right, the weapons under the middle. Next to each slot, toward
 -- the middle, what you wear; then your plan's pick for it, and the slot's
 -- best when that's another item. A slot you've done (you wear its best, or
--- the plan's pick) is framed in gold. The middle: your character wearing
+-- the plan's pick) is framed in gold; one where you hold a lower-rank
+-- piece and only its upgrade quest is left, in blue. The middle: your character wearing
 -- the plan's picks, and under it the chosen slot's pick and best in words
 -- (where each comes from, its share of the best); the weapons along the
 -- bottom. Every item for a slot, by source, is Forever Leveling BiS's page:
@@ -102,6 +103,24 @@ local function worn(key)
 	return GetInventoryItemID and GetInventoryItemID("player", sl.inv) or nil
 end
 
+-- A finished slot's frame: gold when you wear the best (or the plan's pick),
+-- blue when you hold a lower-rank piece in your bags or bank and only its
+-- upgrade quest is left.
+local DONE_GOLD = { 1, 0.82, 0 }
+local DONE_BLUE = { 0.25, 0.6, 1 }
+local HELD_TIP = "Lower rank item in inventory or bank"
+
+-- The line for a pick whose base is yours: what's left is the quest.
+local function baseText(base, missing)
+	local t = "You have " .. K.itemName(base) .. ": no drop left, only the quest that upgrades it"
+	if missing and #missing > 0 then
+		local names = {}
+		for _, id in ipairs(missing) do names[#names + 1] = K.itemName(id) end
+		t = t .. " (it also takes " .. table.concat(names, ", ") .. ", which you don't have yet)"
+	end
+	return t .. "."
+end
+
 -- A slot as the tab shows it: what you wear, the plan's pick, the slot's
 -- best, and whether it's done (you wear the best or the pick).
 local function slotView(plan, key)
@@ -120,6 +139,14 @@ local function slotView(plan, key)
 	-- Hands of the Exalted Herald alone).
 	v.beats = w ~= nil and e ~= nil and e.have and v.pick ~= w or false
 	v.done = w ~= nil and ((v.wornRank and shownRank[v.wornRank] == 1) or v.pick == w or v.beats) or false
+	-- Done but for an upgrade: the pick's base is yours (the Devout Crown, for
+	-- the Virtuous Crown), so no drop is left, only its quest. `baseMissing`:
+	-- the quest's other pieces you don't have (the Robe goes in with the Crown).
+	local M = BP.Moments
+	if not v.done and v.pick and M and M.BaseInHand and not (BP.Sets and BP.Sets.Have(v.pick)) then
+		v.base, v.baseMissing = M.BaseInHand(v.pick)
+	end
+	v.finished = v.done or v.base ~= nil
 	return v
 end
 V._slotView = slotView -- for tests
@@ -188,6 +215,7 @@ local function makeIcon(parent)
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				GameTooltip:AddLine(slotLabel(self.slotKey))
 				GameTooltip:AddLine("Nothing worn.", 0.7, 0.7, 0.7)
+				if self.held then GameTooltip:AddLine(HELD_TIP, DONE_BLUE[1], DONE_BLUE[2], DONE_BLUE[3]) end
 				GameTooltip:Show()
 			end
 			return
@@ -201,11 +229,14 @@ local function makeIcon(parent)
 			GameTooltip:AddLine("BiS Path: your plan's pick for " .. label
 				.. (rank and ("  ·  " .. rank) or "")
 				.. (self.pct and self.shown ~= 1 and string.format("  ·  %d%% of the best", math.floor(self.pct * 100 + 0.5)) or ""), BP.Color("accent"))
+			if self.base then GameTooltip:AddLine(baseText(self.base, self.baseMissing), BP.Color("success")) end
 		elseif self.role == "best" then
 			GameTooltip:AddLine("BiS Path: the best for " .. label .. " by your spec's score", BP.Color("accent"))
+			if self.why then local wr, wg, wb = BP.Color("warning"); GameTooltip:AddLine("Not your pick: " .. self.why, wr, wg, wb, true) end
 		else
 			GameTooltip:AddLine("BiS Path: you wear this" .. (self.done and "  ·  done" or (rank and ("  ·  your " .. rank)) or "  ·  not on the list"), BP.Color("accent"))
 		end
+		if self.held and not self.role then GameTooltip:AddLine(HELD_TIP, DONE_BLUE[1], DONE_BLUE[2], DONE_BLUE[3]) end
 		if self.other then GameTooltip:AddLine("You wear it in your other " .. (self.slotKey:find("finger") and "ring" or "trinket") .. " slot", BP.Color("success"))
 		elseif self.yours and self.role then GameTooltip:AddLine("You have it", BP.Color("success")) end
 		if self.raid then GameTooltip:AddLine("Raid gear", BP.Color("danger")) end
@@ -233,16 +264,16 @@ local function makeIcon(parent)
 	return b
 end
 
--- The gold frame of a slot you have done: 3 px, outside the icon's own
--- 1 px edge so it reads at a glance.
+-- The frame of a finished slot: 3 px, outside the icon's own 1 px edge so
+-- it reads at a glance. Gold when you wear the best; blue when you hold the
+-- piece and only its upgrade quest is left.
 local DONE_W = 3
-local function doneFrame(b, on)
+local function doneFrame(b, on, c)
 	if not b.doneEdge then
 		if not on then return end
 		b.doneEdge = {}
 		for i = 1, 4 do
 			local t = b:CreateTexture(nil, "OVERLAY", nil, 7)
-			t:SetColorTexture(1, 0.82, 0, 1)
 			b.doneEdge[i] = t
 		end
 		local e, w = b.doneEdge, DONE_W
@@ -251,13 +282,16 @@ local function doneFrame(b, on)
 		e[3]:SetPoint("TOPLEFT", -w, 0); e[3]:SetPoint("BOTTOMLEFT", -w, 0); e[3]:SetWidth(w)
 		e[4]:SetPoint("TOPRIGHT", w, 0); e[4]:SetPoint("BOTTOMRIGHT", w, 0); e[4]:SetWidth(w)
 	end
-	for _, t in ipairs(b.doneEdge) do t:SetShown(on) end
+	c = c or DONE_GOLD
+	for _, t in ipairs(b.doneEdge) do t:SetColorTexture(c[1], c[2], c[3], 1); t:SetShown(on) end
 end
 
 local function fill(b, id, role, opts)
 	b.item, b.role = id, role
 	b.pct, b.yours, b.other, b.done = opts.pct, opts.yours, opts.other, opts.done
-	b.shown, b.tied = opts.shown, opts.tied
+	b.shown, b.tied, b.why = opts.shown, opts.tied, opts.why
+	b.base, b.baseMissing = opts.base, opts.baseMissing
+	b.held = opts.held
 	b.empty:SetShown(not id)
 	if id then
 		b.icon:SetTexture(K.itemIcon(id)); b.icon:Show()
@@ -504,17 +538,19 @@ function V.Render()
 	ROW_H = math.max(50, math.min(64, math.floor(((ui.doll:GetHeight() or 400)) / #RIGHT)))
 	-- Rows down each side; the weapons under the middle.
 	local first
-	local doneCount, slotCount = 0, 0
+	local doneCount, slotCount, upgrades = 0, 0, 0
 	local function draw(key, r, x, y, anchor)
 		local v = slotView(plan, key)
 		local otherWorn = PAIR[key] and worn(PAIR[key]) or nil
 		r.slotKey = key
 		r.worn.slotKey = key
-		fill(r.worn, v.worn, nil, { shown = v.wornRank and v.shownRank[v.wornRank], tied = v.wornRank and v.tied[v.wornRank], done = v.done })
-		-- Already wearing the slot's best, or the plan's pick for it: the slot in gold.
-		if v.done then BP.Border(r.worn, 1, 0.82, 0, 1) end
-		doneFrame(r.worn, v.done)
-		r.done = v.done
+		fill(r.worn, v.worn, nil, { shown = v.wornRank and v.shownRank[v.wornRank], tied = v.wornRank and v.tied[v.wornRank], done = v.finished, held = v.base ~= nil and not v.done })
+		-- Already wearing the slot's best, or the plan's pick for it: gold.
+		-- Holding its base, with only the upgrade quest left: blue.
+		local c = v.done and DONE_GOLD or DONE_BLUE
+		if v.finished then BP.Border(r.worn, c[1], c[2], c[3], 1) end
+		doneFrame(r.worn, v.finished, c)
+		r.done = v.finished
 		-- Out from it: the pick, then the best when it's another item. A done
 		-- slot shows neither: there's nothing left to get.
 		local show = {}
@@ -531,7 +567,11 @@ function V.Render()
 				fill(b, id, s[2], { pct = pct, shown = rank and v.shownRank[rank], tied = rank and v.tied[rank] or nil,
 					yours = (BP.Sets and BP.Sets.Have(id)) or false,
 					-- Worn in the pair's other slot: dimmed.
-					dim = id == otherWorn, other = id == otherWorn })
+					dim = id == otherWorn, other = id == otherWorn,
+					-- The best not picked: why (the optimizer's line).
+					why = s[2] == "best" and v.e and v.e.top and v.e.top[1] == id and v.e.bestWhy or nil,
+					-- Its base is yours: only the upgrade quest left.
+					base = s[2] == "pick" and v.base or nil, baseMissing = s[2] == "pick" and v.baseMissing or nil })
 			else
 				fill(b, nil, "pick", {})
 			end
@@ -544,9 +584,10 @@ function V.Render()
 		r:Show()
 		if #v.top > 0 or v.pick then
 			slotCount = slotCount + 1
-			if v.done then doneCount = doneCount + 1 end
+			if v.finished then doneCount = doneCount + 1 end
+			if v.base then upgrades = upgrades + 1 end
 		end
-		if not first and not v.done and #show > 0 then first = key end
+		if not first and not v.finished and #show > 0 then first = key end
 	end
 	-- The middle at most MID_MAX wide, the columns beside it, all centred.
 	local midW = math.min(MID_MAX, W - 2 * (FAN_W + 24))
@@ -562,7 +603,8 @@ function V.Render()
 		draw(key, ui.rows[key], wx + (i - 1) * (rowW + wgap), fullH - ROW_H, "TOPLEFT")
 	end
 	ui.sub:SetText(spec .. "  ·  from your plan (" .. targetText(plan) .. ")  ·  "
-		.. K.colored(doneCount == slotCount and "success" or "text", doneCount .. " of " .. slotCount .. " slots done") .. setNote)
+		.. K.colored(doneCount == slotCount and "success" or "text", doneCount .. " of " .. slotCount .. " slots done")
+		.. (upgrades > 0 and K.colored("textMuted", " (" .. upgrades .. " waiting on an upgrade quest)") or "") .. setNote)
 	ui.legend:SetText("What you wear, then your plan's pick, then the slot's " .. K.colored("accent", "BiS") .. " when it's another item.    "
 		.. K.colored("accent", "Gold frame") .. ": done    " .. BP.InlineIcon("check", 11, "success") .. " you have it    Right-click: pin")
 	-- The middle: the chosen slot, else the first with something to get.
@@ -600,8 +642,10 @@ function V.Render()
 	local wornLine = v.worn and ("You wear " .. K.itemName(v.worn)
 		.. (v.beats and K.colored("success", "  ·  done: nothing on the list beats it, set bonuses counted")
 			or v.done and K.colored("success", "  ·  done")
+			or v.base and K.colored("success", "  ·  done but the upgrade")
 			or (v.wornRank and K.colored("textMuted", "  ·  your " .. rankText(v.wornRank))) or K.colored("textMuted", "  ·  not on the list")))
 		or "Nothing worn"
+	if v.base then wornLine = (v.worn and wornLine or "Nothing worn") .. "\n" .. K.colored("success", baseText(v.base, v.baseMissing)) end
 	d.sub:SetText(wornLine)
 	-- The lines: the pick, then the best when it's another item.
 	local lines = {}

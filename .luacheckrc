@@ -25,7 +25,7 @@ read_globals = {
 	"UISpecialFrames", "UnitClass", "UnitRace", "C_SpecializationInfo", "C_EquipmentSet", "UnitFactionGroup", "UnitGUID", "UnitIsAFK", "UnitIsPlayer", "UnitLevel", "UnitReaction", "strsplit", "UnitPVPRank", "wipe",
 	"C_Container", "GetContainerNumSlots", "GetContainerItemID", "GetContainerItemInfo", "GetInventoryItemID", "GetInventoryItemQuality",
 	"GetInventoryItemLink", "GetLootRollItemLink", "GroupLootContainer", "GroupLootFrame1", "GetNumBuybackItems",
-	"GetBuybackItemLink", "GetBuybackItemInfo", "BuybackItem", "GetMoney", "StaticPopup_Show", "YES", "NO",
-	"UnitName", "GetRealmName", "UnitAffectingCombat", "issecretvalue", "C_CurrencyInfo", "C_MerchantFrame", "GetMerchantItemCostInfo", "GetMerchantItemCostItem", "GetMerchantItemID", "GetMerchantItemInfo", "GetMerchantNumItems", "C_Calendar", "C_DateAndTime", "CalendarFrame", "C_TooltipInfo", "ITEM_CLASSES_ALLOWED", "ITEM_SET_BONUS", "ITEM_SET_BONUS_GRAY", "SAVE", "CANCEL", "IsInInstance", "C_AuctionHouse", "Enum", "ItemRefTooltip", "TooltipDataProcessor", "ChatFrameUtil",
+	"GetBuybackItemLink", "GetBuybackItemInfo", "BuybackItem", "GetMoney", "StaticPopup_Show", "ReloadUI", "YES", "NO",
+	"UnitName", "GetRealmName", "UnitAffectingCombat", "issecretvalue", "C_CurrencyInfo", "C_MerchantFrame", "GetMerchantItemCostInfo", "GetMerchantItemCostItem", "GetMerchantItemID", "GetMerchantItemInfo", "GetMerchantNumItems", "C_Calendar", "C_DateAndTime", "CalendarFrame", "C_TooltipInfo", "ITEM_CLASSES_ALLOWED", "ITEM_SET_BONUS", "ITEM_SET_BONUS_GRAY", "SAVE", "CANCEL", "IsInInstance", "GetSubZoneText", "GetMinimapZoneText", "C_AuctionHouse", "Enum", "ItemRefTooltip", "TooltipDataProcessor", "ChatFrameUtil",
 	_G = { other_fields = true },
 }

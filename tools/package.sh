@@ -10,6 +10,7 @@ mkdir -p dist
 mkdir -p "$OUT/media"
 cp BiSPath.toc Bindings.xml *.lua LICENSE "$OUT/"
 cp media/icon.tga "$OUT/media/"
+cp -R media/ui "$OUT/media/" # the icons and band (tools/gen_media.py)
 sed -i.bak "s/@project-version@/$VERSION/" "$OUT/BiSPath.toc" && rm -f "$OUT/BiSPath.toc.bak"
 ( cd dist && rm -f "BiSPath-$VERSION.zip" && zip -qr "BiSPath-$VERSION.zip" BiSPath )
 echo "dist/BiSPath-$VERSION.zip"

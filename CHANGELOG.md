@@ -6,6 +6,59 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- Settings: a Look, five to choose from, each with its own colours and
+  band: Dusk (the night sky, as before), Arcane, Forge, Verdant and
+  Classic (the game's own dark stone and gold). It shows after a reload,
+  which it offers.
+- Gear: when a slot's best isn't your plan's pick, its tooltip says why:
+  you pinned another item, your wish list goes first, it costs gold and
+  your gold is None, its kind of content is off in Settings, it takes
+  longer than the slot's effort, your other ring or trinket slot has it,
+  or there's no way to get it the plan can use.
+
+- Tracker: the current pick folds to its name and slot line from the
+  chevron at its right, and back; it stays as you left it.
+- Gear: a slot whose base piece you already have (the Devout Crown, for
+  the Virtuous Crown) counts as done but the upgrade: framed in blue (gold
+  is for a slot where you have the best), its tooltip saying a lower-rank
+  item is in your bags or bank, the Tier 0.5 piece still shown, and it says which other pieces its quest
+  takes that you don't have yet (the Robe goes in with the Crown).
+
+### Changed
+- BiS Path draws its own look: its own icons and night-sky band (drawn
+  from scratch by tools/gen_media.py), its own colours, the game's font at
+  fixed sizes, and its own borders and washes. A Polestar update no longer
+  changes how BiS Path looks, and can't leave its icons blank. Polestar is
+  still needed for its data.
+- The tracker's height can be dragged smaller (or taller) from its corner
+  grip: it grows no taller than that, then scrolls. A drag that leaves the
+  height alone only changes the width; right-click the grip for the
+  automatic height again.
+- Dungeons: a place in parts lists each part your picks come from on its
+  own: Blackrock Spire's Lower and Upper, Stratholme's living and undead
+  sides, Dire Maul's East, West and North, Scarlet Monastery's wings. Each
+  shows its own bosses and pick count. A key card only shows on the part it
+  locks (the Seal of Ascension on Upper Blackrock Spire, not Lower). Picks
+  from somewhere in the place (a quest chain's step, trash) keep the whole.
+- In a place in parts, BiS Path works out which part you're in: from the
+  floor where a part's boss died on an earlier visit, else the area you
+  stand in (Blackrock Spire's, Dire Maul's, Stratholme's and Scarlet
+  Monastery's area names), else the last boss down. The tracker's Here tab
+  shows the part you're in first (the tab names it), then the trash, then
+  each other part folded at the bottom with its upgrade count; when it
+  can't tell, every part is open under its own header. The Dungeons tab lists that part as "You're here" and
+  follows you into the other part.
+
+### Fixed
+- A base piece you have no longer costs drop time in your plan (re-run
+  Optimize), and its boss's run no longer lists it as for your plan; its
+  drop row says "yours" instead.
+- Checklist: a buy two picks share through one chain is counted once (one
+  Hallowed Brazier for the Virtuous Crown and Robe, not two).
+- The tracker's tooltips open beside it, on the side of the screen with
+  room, instead of over the list where you couldn't click.
+
 ## [0.2.34-alpha] - 2026-12-11
 
 ### Added

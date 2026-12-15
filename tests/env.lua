@@ -6,6 +6,13 @@
 local root = (arg and arg[0] and arg[0]:match("^(.*)/tests/")) or "."
 
 -- A frame/region that accepts any method.
+-- Every texture path the add-on sets, and every |T inline icon in its text:
+-- the smoke test checks each of BiS Path's own exists, and none is Polestar's.
+TEXTURES_SEEN = {}
+local function seeTextures(s)
+	if type(s) ~= "string" then return end
+	for path in s:gmatch("|T([^:|]+)") do TEXTURES_SEEN[path] = true end
+end
 local function mock(name)
 	local o = { _name = name, _scripts = {}, _shown = true }
 	return setmetatable(o, { __index = function(t, k)
@@ -19,7 +26,9 @@ local function mock(name)
 		if k == "Hide" then return function(self) self._shown = false end end
 		if k == "SetShown" then return function(self, v) self._shown = v and true or false end end
 		if k == "GetText" then return function(self) return self._text or "" end end
-		if k == "SetText" then return function(self, s) self._text = s end end
+		if k == "SetText" then return function(self, s) self._text = s; seeTextures(s) end end
+		if k == "SetTexture" then return function(self, p) if type(p) == "string" then TEXTURES_SEEN[p] = true end end end
+		if k == "AddLine" or k == "AddDoubleLine" then return function(_, a, b) seeTextures(a); seeTextures(b) end end
 		if k == "GetPoint" then return function() return "CENTER", nil, "CENTER", 0, 0 end end
 		if k == "GetLeft" then return function() return 1200 end end
 		if k == "GetTop" then return function() return 700 end end
