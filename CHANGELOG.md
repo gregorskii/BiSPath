@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.35-alpha] - 2026-12-14
+
 ### Added
 - Settings: a Look, five to choose from, each with its own colours and
   band: Dusk (the night sky, as before), Arcane, Forge, Verdant and
