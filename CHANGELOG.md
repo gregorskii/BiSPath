@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.36-alpha] - 2026-12-18
+
 ### Added
 - Plan: a Weapons choice beside Spec: As FLBiS (its Weapons box, as
   before), Two-hand, or a one-hander with an off-hand item (and dual wield
