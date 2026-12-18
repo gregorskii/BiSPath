@@ -126,7 +126,8 @@ end
 
 local MAIN, OFF = { w2h = true, w1h = true, wmh = true }, { woh = true, shield = true, held = true }
 -- An item against the best you own for its slot, by score(id): -> the
--- item's total, the best you own's total (nil: you own nothing for it). A
+-- item's total, the best you own's total (nil: you own nothing for it), and
+-- that item's id (not for weapons: your hands are a pair). A
 -- weapon counts as your hands: a one-hander with your best off-hand, an
 -- off-hand with your best one-hander, against your best two-hander or pair;
 -- a ring or trinket against the weaker of your best two.
@@ -147,11 +148,12 @@ function BP.OwnedCompare(id, score)
 		local list = {}
 		for _, gg in ipairs(groups) do
 			for oid in pairs(own[gg] or {}) do
-				if oid ~= id then local v = sc(oid); if v then list[#list + 1] = v end end
+				if oid ~= id then local v = sc(oid); if v then list[#list + 1] = { v = v, id = oid } end end
 			end
 		end
-		table.sort(list, function(a, b) return a > b end)
-		return list[n]
+		table.sort(list, function(a, b) if a.v ~= b.v then return a.v > b.v end return a.id < b.id end)
+		local e = list[n]
+		if e then return e.v, e.id end
 	end
 	local mine = sc(id)
 	if not mine then return nil end
@@ -164,13 +166,14 @@ function BP.OwnedCompare(id, score)
 		return mine + off, ref
 	end
 	if g == "finger" or g == "trinket" then
-		local best, second = nth({ g }, 1), nth({ g }, 2)
+		local best = nth({ g }, 1)
 		if not best then return nil end
-		return mine, second or 0
+		local second, secondId = nth({ g }, 2)
+		return mine, second or 0, secondId
 	end
-	local best = nth({ g }, 1)
+	local best, bestId = nth({ g }, 1)
 	if not best then return nil end
-	return mine, best
+	return mine, best, bestId
 end
 
 -- How much an item is worth to your spec, as Forever Leveling BiS scores it

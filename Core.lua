@@ -23,15 +23,15 @@ local DEFAULTS = {
 	effort = "medium",              -- low | medium | high
 	target = nil,                   -- nil = the character's level
 	minPct = 80,                    -- flag picks below this share of the slot's best
-	content = { quests = true, dungeons = true, raids = false, farming = true, crafting = true, vendors = true, pvp = false, faire = false },
+	content = { quests = true, dungeons = true, raids = false, farming = true, crafting = true, vendors = true, pvp = false, faire = false, auction = false },
 	minUpgrade = 5,                 -- skip picks under this % better than what you wear (0 = any): Medium's
 	order = "value",                -- value (gain per hour) | fastest | impact (biggest gain)
 	preferIlvl = false,             -- among picks within 2% of the best score, the higher item level
 	goldBudget = nil,               -- gold to spend on the plan, in gold: nil = any, 0 = none (only free sources)
 	useWishLists = true,
 	specMode = "main",              -- main | line:N (one FLBiS spec line) | both (Hybrid: every line)
+	weaponSetup = nil,              -- nil = FLBiS's Weapons box; else twohand | held | dualwield | shield
 	session = nil,                  -- hours to spend this session; nil = no limit
-	hideHave = false,
 }
 
 local function copyDefaults(dst, src)
@@ -53,6 +53,7 @@ function BP.Settings()
 	BiSPathChar.pins = BiSPathChar.pins or {}   -- slotKey -> itemId
 	BiSPathChar.skips = BiSPathChar.skips or {} -- itemId -> true
 	BiSPathChar.slotEffort = BiSPathChar.slotEffort or {} -- slotKey -> low | medium | high (BP.SetSlotEffort)
+	BiSPathChar.chase = BiSPathChar.chase or {} -- slotKey -> true: an upgrade at any effort (BP.SetChase)
 	return BiSPathChar
 end
 
@@ -89,6 +90,7 @@ BP.CONTENT = {
 	{ key = "vendors", label = "Vendors" },
 	{ key = "pvp", label = "PvP" },
 	{ key = "faire", label = "Faire" },
+	{ key = "auction", label = "Auction" },
 }
 
 -- Is the Darkmoon Faire in town this week? From the game's calendar when the
@@ -263,6 +265,47 @@ BP.SETUP_GROUPS = {
 	held = { mainhand = { "w1h", "wmh" }, offhand = { "held" } },
 	onehand = { mainhand = { "w1h", "wmh" } },
 }
+
+-- Your own weapon setup over FLBiS's (the plan's Weapons pills): nil
+-- follows FLBiS's Weapons box. Each spec's setups as FLBiS's API lists them
+-- (its default first); a choice the spec can't use falls back to FLBiS's.
+BP.SETUP_LABEL = { twohand = "Two-hand", held = "1H + off-hand", dualwield = "Dual wield", shield = "1H + shield", onehand = "One-hand" }
+local CASTER = { twohand = true, held = true }
+local SPEC_SETUPS = {
+	WARRIOR = { arms = { twohand = true, dualwield = true }, fury = { dualwield = true, twohand = true }, protection = { shield = true } },
+	PALADIN = { holy = { held = true, twohand = true }, protection = { shield = true }, retribution = { twohand = true } },
+	HUNTER = { ["*"] = { twohand = true, dualwield = true } },
+	ROGUE = { ["*"] = { dualwield = true } },
+	SHAMAN = { elemental = { held = true, twohand = true }, restoration = { held = true, twohand = true }, enhancement = { twohand = true, shield = true } },
+	PRIEST = { ["*"] = CASTER }, MAGE = { ["*"] = CASTER }, WARLOCK = { ["*"] = CASTER }, DRUID = { ["*"] = CASTER },
+}
+-- The order the pills offer them.
+local SETUP_ORDER = { "twohand", "held", "dualwield", "shield" }
+
+local function specSetups(classFile, spec)
+	local c = SPEC_SETUPS[classFile]
+	if not c then return nil end
+	return c[tostring(spec or ""):lower()] or c["*"]
+end
+
+-- The setups any of the class's specs can use, in pill order: the choices.
+function BP.WeaponChoices(classFile)
+	local c, have, out = SPEC_SETUPS[classFile], {}, {}
+	for _, t in pairs(c or {}) do for k in pairs(t) do have[k] = true end end
+	for _, k in ipairs(SETUP_ORDER) do if have[k] then out[#out + 1] = k end end
+	return out
+end
+
+-- The setup a spec's line plans with: your Weapons choice when the spec can
+-- use it, else FLBiS's.
+function BP.WeaponSetup(classFile, spec, flbSetup)
+	local want = BP.Settings().weaponSetup
+	if want then
+		local ok = specSetups(classFile, spec)
+		if ok and ok[want] then return want end
+	end
+	return flbSetup
+end
 
 ---------------------------------------------------------------------------
 -- Proficiency (Classic rules; Forever keeps them)

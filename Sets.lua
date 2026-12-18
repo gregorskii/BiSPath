@@ -97,7 +97,25 @@ local function add(idx, d, sid)
 	end
 	set.places[d.inst.name] = true
 	if d.inst.kind == "raid" then set.kind = "raid" end
+	if d.quest then set.t05 = true end
 end
+
+-- Each class's Tier 0.5 set, by the word every piece's name carries (Codex
+-- names, English): the pieces' tooltips name no class on Forever, so the
+-- Mage's and Warlock's cloth would pass as a priest's.
+local T05_CLASS = { { "Virtuous", "PRIEST" }, { "Sorcerer's", "MAGE" }, { "Deathmist", "WARLOCK" }, { "Feralheart", "DRUID" },
+	{ "Darkmantle", "ROGUE" }, { "Beastmaster", "HUNTER" }, { "Soulforge", "PALADIN" }, { "Five Thunders", "SHAMAN" }, { "Heroism", "WARRIOR" } }
+local function t05Class(set)
+	local C = codex()
+	for _, id in ipairs(set.items) do
+		local ok, name = pcall(function() return C and C.Name and C.Name("item", id) end)
+		if ok and type(name) == "string" then
+			for _, kv in ipairs(T05_CLASS) do if name:find(kv[1], 1, true) then return kv[2] end end
+		end
+	end
+	return nil
+end
+S._t05Class = t05Class
 
 -- Build the index (each drop's set), then call `done`.
 function S.Build(done)
@@ -191,6 +209,10 @@ end
 -- FLBiS's Sets view), and no piece's tooltip naming other classes only.
 local function forYou(set, classFile)
 	if not classFile then classFile = select(2, UnitClass("player")) end
+	if set.t05 then
+		local cls = t05Class(set)
+		if cls then return cls == classFile end
+	end
 	local mine = LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[classFile]
 	local wear = false
 	for _, id in ipairs(set.items) do
@@ -300,7 +322,7 @@ function S.List(which)
 		elseif type(which) == "string" then shown = #set.items >= 2 and forYou(set, which) end
 		if shown then
 			local first = itemDB(set.items[1])
-			local e = { id = sid, kind = set.kind, src = set.src, items = {}, have = 0, pinned = 0, places = {}, mine = mine }
+			local e = { id = sid, kind = set.kind, src = set.src, items = {}, have = 0, pinned = 0, places = {}, mine = mine, t05 = set.t05 }
 			for _, id in ipairs(set.items) do e.items[#e.items + 1] = id end
 			table.sort(e.items, function(a, b)
 				local ga, gb = group(a), group(b)
@@ -323,6 +345,8 @@ function S.List(which)
 		end
 	end
 	table.sort(out, function(a, b)
+		-- Tier 0.5 first: the chain's set, then dungeon sets, then raid sets.
+		if (a.t05 or false) ~= (b.t05 or false) then return a.t05 == true end
 		if a.kind ~= b.kind then return a.kind == "dungeon" end
 		if (a.req or 0) ~= (b.req or 0) then return (a.req or 0) < (b.req or 0) end
 		return a.name < b.name
@@ -816,7 +840,7 @@ local function bonusesOf(id, sid)
 	for i, a in ipairs(active) do a.n = math.max(2, low - (#active - i + 1)) end
 	local out = {}
 	for _, list in ipairs({ active, rows }) do
-		for _, r in ipairs(list) do out[#out + 1] = { n = r.n, stats = bonusStats(r.text) or {} } end
+		for _, r in ipairs(list) do out[#out + 1] = { n = r.n, stats = bonusStats(r.text) or {}, text = r.text } end
 	end
 	table.sort(out, function(a, b) return a.n < b.n end)
 	bonusCache[sid] = out
@@ -882,4 +906,165 @@ function S.BonusCredit(id, weights)
 		end
 	end
 	return best
+end
+
+-- What wearing `id` in place of the worn set piece `worn` costs: { name, from,
+-- to, lost = the bonus text given up (nil when no bonus sits at `from`) }, or
+-- nil when `worn` is in no set or `id` is in the same one.
+function S.LossOf(id, worn)
+	local sid = worn and setOf(worn)
+	if not sid or (id and setOf(id) == sid) then return nil end
+	local from = 0
+	for inv = 1, 19 do
+		local w = GetInventoryItemID and GetInventoryItemID("player", inv)
+		if w and setOf(w) == sid then from = from + 1 end
+	end
+	if from == 0 then return nil end
+	local lost
+	for _, b in ipairs(bonusesOf(worn, sid) or {}) do
+		if b.n == from then lost = b.text or ("the " .. b.n .. "-piece bonus") end
+	end
+	return { name = setName(sid, "its set"), from = from, to = from - 1, lost = lost }
+end
+
+---------------------------------------------------------------------------
+-- Your class's Tier 0.5 chain, step by step, from Polestar's guide for it
+-- (forever/class/<class>/dungeon-set-2: the whole order, Bodley's part
+-- too, which Polestar's quest data leaves without prerequisites). Each step
+-- marked done, next or later from your quest log, completed quests, bags,
+-- reputation and level.
+---------------------------------------------------------------------------
+
+local function questDoneById(q)
+	local K = Polestar and Polestar.Compat
+	local ok, v = pcall(K and K.IsQuestCompleted or function() end, q)
+	return ok and v and true or false
+end
+local function onQuest(q)
+	local K = Polestar and Polestar.Compat
+	local ok, v = pcall(K and K.IsOnQuest or function() end, q)
+	return ok and v and true or false
+end
+
+-- "{npc:16033}" and the like as names: the guide's own names, else the Codex's.
+local function plainText(s, names)
+	if type(s) ~= "string" then return nil end
+	local C = codex()
+	return (s:gsub("{(%a+):(%d+)}", function(kind, id)
+		local n = names and names[kind .. ":" .. id]
+		if not n and C and C.Name then
+			local ok, v = pcall(C.Name, kind, tonumber(id))
+			n = ok and v or nil
+		end
+		return n or ""
+	end))
+end
+
+-- One goal: { text, done, have, need, warn } (nil: not something to do).
+local function goalOf(g, names)
+	local t = g.t
+	local K = Polestar and Polestar.Compat
+	local function itemCount(id)
+		local ok, n = pcall(K and K.GetItemCount or function() return 0 end, id, true)
+		return ok and tonumber(n) or 0
+	end
+	local function itemName(id) return g.itemName or plainText("{item:" .. id .. "}", names) or ("item " .. id) end
+	if t == "accept" and g.quest then
+		return { text = "Take " .. (g.title or "the quest") .. (g.npcName and (" from " .. g.npcName) or ""),
+			done = questDoneById(g.quest) or onQuest(g.quest), quest = g.quest }
+	elseif t == "turnin" and g.quest then
+		return { text = "Hand in " .. (g.title or "the quest") .. (g.npcName and (" to " .. g.npcName) or ""), done = questDoneById(g.quest), quest = g.quest }
+	elseif (t == "collect" or t == "kill") and (g.item or g.quest) then
+		local need = g.count or 1
+		local what = t == "kill" and ("Kill " .. (g.npcName or g.from or "the target")) or itemName(g.item)
+		local e = { text = what, need = need, quest = g.quest, group = g.group and g.group.size or nil, from = g.from }
+		if g.quest and questDoneById(g.quest) then e.done = true; return e end
+		if g.quest and onQuest(g.quest) and g.oi then
+			local ok, objs = pcall(K and K.GetQuestObjectives or function() end, g.quest)
+			local o = ok and type(objs) == "table" and objs[g.oi]
+			if o then e.have = tonumber(o.numFulfilled or o.have or o.cur) or 0; e.done = o.finished and true or false; return e end
+		end
+		if g.item then e.have = itemCount(g.item); e.done = e.have >= need end
+		-- A quest item drops only while its quest is in your log.
+		if g.item and g.quest and not e.done and not onQuest(g.quest) then
+			local okB, bind = pcall(K and K.ItemBinding or function() end, g.item)
+			if okB and bind == 4 then e.warn = "drops only while " .. (g.title or "its quest") .. " is in your log" end
+		end
+		return e
+	elseif t == "buy" and g.item then
+		local have = itemCount(g.item)
+		return { text = "Buy " .. itemName(g.item), have = have, need = g.count or 1, done = have >= (g.count or 1) }
+	elseif t == "rep" and g.faction then
+		local ok, st = pcall(K and K.GetFactionStanding or function() end, g.faction)
+		local now = ok and tonumber(st) or 0
+		local want = BP.STANDING and BP.STANDING[g.standing] or tostring(g.standing)
+		return { text = want .. " with " .. (g.factionName or "the faction"), done = now >= (g.standing or 0) }
+	elseif t == "level" and g.level then
+		return { text = "Level " .. g.level, done = (UnitLevel and UnitLevel("player") or 0) >= g.level }
+	elseif t == "use" and g.quest and not g.optional then
+		return { text = "Use " .. (g.itemName or "it"), done = questDoneById(g.quest), quest = g.quest }
+	end
+	return nil
+end
+
+-- { gid, title, steps = { { title, note, zone, goals, state = "done" | "next"
+-- | "later", group } }, done, total, started, finished } or nil (no guide).
+function S.Chain(classFile)
+	local G, K = Polestar and Polestar.Guides, Polestar and Polestar.Compat
+	if not (G and G.Peek and G.Get) then return nil end
+	classFile = classFile or select(2, UnitClass("player"))
+	if type(classFile) ~= "string" then return nil end
+	local gid = "forever/class/" .. classFile:lower() .. "/dungeon-set-2"
+	local okD, def = pcall(G.Get, gid)
+	if not (okD and def) then return nil end
+	local ok, steps, fresh = pcall(G.Peek, gid)
+	if not (ok and type(steps) == "table") then return nil end
+	local okP, player = pcall(K and K.GetPlayerInfo or function() end)
+	local names = rawget(def, "names") or def.names
+	local out = { gid = gid, title = plainText(def.title, names) or "Tier 0.5", steps = {}, done = 0 }
+	for _, st in ipairs(steps) do
+		local mine = not (okP and player and G.Matches) or G.Matches(st.only, player)
+		if mine then
+			local e = { title = plainText(st.title, names) or "", note = plainText(st.note, names), goals = {} }
+			-- A step for while a quest is in your log: past once that quest is done.
+			local past = false
+			for _, p in ipairs(st.when or {}) do
+				if p.k == "onquest" and not p.neg then
+					for _, q in ipairs(p.q or {}) do if questDoneById(q) then past = true end end
+				end
+			end
+			local all = true
+			for _, g in ipairs(st.goals or {}) do
+				if not (okP and player and G.Matches) or G.Matches(g.only, player) then
+					local ge = goalOf(g, names)
+					if ge then
+						if ge.text then ge.text = plainText(ge.text, names) end
+						e.goals[#e.goals + 1] = ge
+						if not ge.done then all = false end
+						if ge.group then e.group = math.max(e.group or 0, ge.group) end
+						if g.map and not e.zone and C_Map and C_Map.GetMapInfo then
+							local okM, info = pcall(C_Map.GetMapInfo, g.map)
+							e.zone = okM and info and info.name or nil
+						end
+					end
+				end
+			end
+			if #e.goals > 0 then
+				e.finished = past or all
+				out.steps[#out.steps + 1] = e
+			end
+		end
+	end
+	pcall(G.Unpeek, gid, fresh)
+	local nextAt
+	for i, e in ipairs(out.steps) do
+		if e.finished then out.done = out.done + 1; e.state = "done"
+		elseif not nextAt then nextAt = i; e.state = "next"
+		else e.state = "later" end
+	end
+	out.total = #out.steps
+	out.nextAt = nextAt
+	out.started = out.done > 0
+	out.finished = out.total > 0 and out.done == out.total
+	return out
 end

@@ -49,6 +49,10 @@ function Q.Chips(en)
 		add((n.name or "Reputation") .. " " .. tostring(BP.STANDING and BP.STANDING[n.standing] or n.standing or ""), "textDim")
 	end
 	if en.keyNeed then add("Key: " .. tostring(en.keyNeed.name), "warning") end
+	-- An escort or event: its NPC may be out with another group (wait for the respawn).
+	if en.escortStep and not stepDone(en.escortId) then
+		add("Escort: " .. (type(en.escortStep) == "string" and en.escortStep or "on the way") .. ", may be busy", "warning")
+	end
 	-- A step's item comes from nowhere the data knows: the time is a guess.
 	if en.rough then add("Source unknown: " .. (type(en.rough) == "string" and en.rough or "a step's item"), "warning") end
 	if Q.Solo(en) then add("Solo", "success") end

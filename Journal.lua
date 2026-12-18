@@ -1701,12 +1701,13 @@ local function renderSets(keepScroll)
 	local y, lastKind = 4, nil
 	local lbody = ui.lscroll.child
 	for _, set in ipairs(list) do
-		if set.kind ~= lastKind then
+		local kindKey = set.t05 and "t05" or set.kind
+		if kindKey ~= lastKind then
 			local g = ui.groups:Next()
-			g:SetText(set.kind == "raid" and "Raid sets" or "Dungeon sets")
+			g:SetText(set.t05 and "Tier 0.5: quest chain" or set.kind == "raid" and "Raid sets" or "Dungeon sets")
 			g:ClearAllPoints(); g:SetPoint("TOPLEFT", INSET, -y - 6)
 			y = y + 26
-			lastKind = set.kind
+			lastKind = kindKey
 		end
 		local r = ui.places:Next()
 		r.key = set.id

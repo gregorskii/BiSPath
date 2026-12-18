@@ -45,6 +45,7 @@ local state = {
 	missed = nil,     -- the range that went unanswered, in words
 	pending = nil,    -- a send waiting for the throttle
 	loading = 0,      -- listings whose item data isn't in yet
+	rolls = {},       -- item id -> the best real listing of an item with random rolls, once searched (AH.ReadRolls)
 }
 AH.state = state
 
@@ -300,6 +301,35 @@ local function matches(r, q)
 	return tostring(r.slot or ""):lower():find(q, 1, true) ~= nil
 end
 
+-- The listings of an item with random rolls, once its search (a row's
+-- click, or yours in the Auction House) is in: each listing's own link
+-- judged, the best kept for its row. -> true when every listing was judged.
+function AH.ReadRolls(itemKey)
+	local A = api()
+	if not (A and A.GetNumItemSearchResults and A.GetItemSearchResultInfo and type(itemKey) == "table" and itemKey.itemID) then return false end
+	local okN, n = pcall(A.GetNumItemSearchResults, itemKey)
+	if not (okN and type(n) == "number" and n > 0) then return false end
+	local best, all, waiting = nil, 0, false
+	for i = 1, n do
+		local okR, info = pcall(A.GetItemSearchResultInfo, itemKey, i)
+		local link = okR and type(info) == "table" and info.itemLink
+		local price = okR and type(info) == "table" and (info.buyoutAmount or info.bidAmount)
+		if type(link) == "string" and price and price > 0 then
+			all = all + 1
+			local points, pct, loading = judge(link)
+			if loading then waiting = true
+			elseif points and (not best or points > best.points or (points == best.points and price < best.price)) then
+				best = { points = points, pct = pct, price = price, link = link,
+					name = (GetItemInfo and GetItemInfo(link)) or nil }
+			end
+		end
+	end
+	if all == 0 then return false end
+	state.rolls[itemKey.itemID] = { best = best, listings = all, at = GetTime and GetTime() or 0 }
+	AH.Rebuild()
+	return not waiting
+end
+
 -- Listings -> upgrades worth showing (your Upgrade at least, the filters):
 -- one row an item by its name (the same item listed many times, at many
 -- prices, or with a random suffix whose name hasn't loaded yet), at its
@@ -332,6 +362,20 @@ function AH.Rebuild()
 			if not r.price or l.price < r.price then
 				r.price, r.link, r.itemKey, r.points, r.pct, r.src = l.price, l.link, l.itemKey, l.points, l.pct, l
 				r.atLevel = (l.req or 0) > level and l.req or nil
+			end
+		end
+	end
+	-- Rows whose real listings were read: the best one's roll, gain and price
+	-- in place of the best roll's; none an upgrade, the row goes.
+	for key, r in pairs(rows) do
+		local seen = r.rolls and state.rolls[r.id]
+		if seen then
+			local b = seen.best
+			if b and (min <= 0 or b.pct == nil or b.pct >= min) then
+				r.points, r.pct, r.price, r.link = b.points, b.pct, b.price, b.link
+				r.name, r.rolls, r.real = b.name or r.name, nil, seen.listings
+			else
+				rows[key] = nil
 			end
 		end
 	end
@@ -1160,7 +1204,8 @@ function AH.Refresh()
 		r.name:SetTextColor(K.itemColor(l.id))
 		r.sub:SetText(l.slot .. (l.atLevel and ("  ·  wear at " .. l.atLevel) or "")
 			.. (l.listings > 1 and ("  ·  " .. l.listings .. " listed") or "")
-			.. (l.rolls and ("  ·  " .. K.colored("warning", "best roll: hover the listings")) or ""))
+			.. (l.rolls and ("  ·  " .. K.colored("warning", "best roll: click to rate the listings")) or "")
+			.. (l.real and ("  ·  " .. K.colored("success", "best of " .. l.real .. " listings")) or ""))
 		r.gain:SetText(BP.GainText({ gainPct = l.pct, newSlot = l.pct == nil, value = l.points }))
 		r.gain:SetTextColor(BP.Color(l.rolls and "warning" or "success"))
 		r.price:SetText(short(l.price))
@@ -1187,17 +1232,31 @@ function AH.Frame() return frame end
 
 local ev = CreateFrame("Frame")
 for _, e in ipairs({ "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
+	"ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED",
 	"AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_THROTTLED_SYSTEM_READY",
 	"AUCTION_HOUSE_BROWSE_FAILURE" }) do
 	pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnUpdate", function(_, elapsed) if state.scanning then AH.Tick(elapsed) end end)
-ev:SetScript("OnEvent", function(_, event)
+ev:SetScript("OnEvent", function(_, event, ...)
+	if event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED" then
+		-- An item's listings, searched: rate each roll (its names and gains may
+		-- still be loading: once more a second later).
+		local itemKey = ...
+		local id = type(itemKey) == "table" and itemKey.itemID
+		local wanted = false
+		for _, l in pairs(state.found) do if l.id == id and AH.RollsVary(l) then wanted = true; break end end
+		if wanted and not AH.ReadRolls(itemKey) and C_Timer and C_Timer.After then
+			C_Timer.After(1, function() AH.ReadRolls(itemKey) end)
+		end
+		return
+	end
 	if event == "AUCTION_HOUSE_SHOW" then
 		state.open = true
 		if BP.Settings().ahPanel ~= false then AH.Show() end
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		state.open, state.scanning, state.pending, state.rescan = false, false, nil, nil
+		state.rolls = {} -- (listings change: rated again next visit)
 		if frame and frame.menu then frame.menu:Hide() end
 		AH.Hide()
 	elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then

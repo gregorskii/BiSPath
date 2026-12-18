@@ -498,7 +498,8 @@ local function onEnter()
 	for _, r in ipairs(ups) do
 		if r.picked or r.rank == 1 then
 			local where = r.boss and (r.chance and string.format("%s, %.0f%%", r.boss, r.chance) or r.boss)
-			local tag = (r.picked and "your pick" or "") .. (r.rank and ((r.picked and ", " or "") .. RANK[r.rank]) or "")
+			local label = r.rank and (RANK[r.rank] or (r.rank == 3 and "3rd" or (r.rank .. "th")))
+			local tag = (r.picked and "your pick" or "") .. (label and ((r.picked and ", " or "") .. label) or "")
 			lead[#lead + 1] = (hints and r.slot or (r.slot .. " " .. itemLink(r.item))) .. " (" .. tag .. (where and ("; " .. where) or "") .. ")"
 			r._lead = true
 		end

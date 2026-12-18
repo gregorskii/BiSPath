@@ -602,11 +602,13 @@ function V.Render()
 	for i, key in ipairs(BOTTOM) do
 		draw(key, ui.rows[key], wx + (i - 1) * (rowW + wgap), fullH - ROW_H, "TOPLEFT")
 	end
+	local weapons = plan.setup and BP.SETUP_LABEL and BP.SETUP_LABEL[plan.setup]
 	ui.sub:SetText(spec .. "  ·  from your plan (" .. targetText(plan) .. ")  ·  "
+		.. (weapons and (weapons .. "  ·  ") or "")
 		.. K.colored(doneCount == slotCount and "success" or "text", doneCount .. " of " .. slotCount .. " slots done")
 		.. (upgrades > 0 and K.colored("textMuted", " (" .. upgrades .. " waiting on an upgrade quest)") or "") .. setNote)
 	ui.legend:SetText("What you wear, then your plan's pick, then the slot's " .. K.colored("accent", "BiS") .. " when it's another item.    "
-		.. K.colored("accent", "Gold frame") .. ": done    " .. BP.InlineIcon("check", 11, "success") .. " you have it    Right-click: pin")
+		.. "|cffffd100Gold frame|r: done    |cff4099ffBlue|r: lower rank in bags or bank    " .. BP.InlineIcon("check", 11, "success") .. " you have it    Right-click: pin")
 	-- The middle: the chosen slot, else the first with something to get.
 	if not (state.slot and ui.rows[state.slot]) then state.slot = first or "head" end
 	for k, r in pairs(ui.rows) do r.wash:SetShown(k == state.slot) end

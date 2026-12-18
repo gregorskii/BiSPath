@@ -859,6 +859,15 @@ do
 	assert(BP.Tracker.Tab() == "plan", "out again: the Plan tab")
 	assert(M.Killed("Baron Rivendare"), "a death's run back keeps the kills")
 	BP.Tracker.SetTab("here"); BP.Tracker.SetTab("plan")
+	-- A pick ranked 3rd in its slot (a trinket past the top two) still gets a line.
+	local oldUps = M.DungeonUpgrades
+	M.DungeonUpgrades = function() return { { item = 1009, slot = "Trinket", boss = "Baron Rivendare", planned = true, picked = true, rank = 3, points = 23 } } end
+	P.Compat = setmetatable({ GetInstanceMapID = function() return 329 end }, { __index = oldCompat })
+	local said3 = catchChat(M.OnEnter)
+	assert(said3:find("(your pick, 3rd; Baron Rivendare)", 1, true), "a 3rd-ranked pick: " .. said3)
+	M.DungeonUpgrades = oldUps
+	P.Compat = setmetatable({ GetInstanceMapID = function() return nil end }, { __index = oldCompat })
+	M.OnEnter()
 	M.ForgetKills()
 	P.Codex.Instance, P.Codex.Each, P.Compat, BP.LastPlan = oldInst, oldEach, oldCompat, oldPlan
 	M.ClearDungeon()
@@ -1993,6 +2002,38 @@ do
 	assert(AH.RollsVary({ id = 4242, name = "Item4242" }), "a bare roll item: rolls vary")
 	assert(not AH.RollsVary({ id = 4242, name = "Item4242 of Healing" }), "a listing that names its roll: that roll")
 	assert(not AH.RollsVary({ id = 1013, name = "Item1013" }), "an item with its own stats: no rolls")
+	-- Searched (a row's click): each listing's roll rated, the best one shown.
+	AH.state.found["4242"] = { key = "4242", itemKey = { itemID = 4242, itemSuffix = 0 }, id = 4242, link = "item:4242", price = 1000,
+		group = "ranged", slot = "Wand", name = "Item4242" }
+	local gainBefore = FLB.GetGain
+	FLB.GetGain = function(link)
+		local sl = tostring(link)
+		if sl:find("::::::5", 1, true) then return 8 elseif sl:find("::::::6", 1, true) then return -1 end
+		if sl == "item:4242" then return 9 end -- the bare item: its best roll
+		return gainBefore(link)
+	end
+	AH.Rebuild()
+	local function rowOf(id) for _, l in ipairs(AH.state.results) do if l.id == id then return l end end end
+	assert(rowOf(4242) and rowOf(4242).rolls, "before the search: the best roll, said so")
+	local saveNum, saveInfo = C_AuctionHouse.GetNumItemSearchResults, C_AuctionHouse.GetItemSearchResultInfo
+	C_AuctionHouse.GetNumItemSearchResults = function(k) return k.itemID == 4242 and 2 or 0 end
+	C_AuctionHouse.GetItemSearchResultInfo = function(k, i)
+		if k.itemID ~= 4242 then return nil end
+		return ({ { buyoutAmount = 3000, itemLink = "item:4242::::::6" }, { buyoutAmount = 5000, itemLink = "item:4242::::::5" } })[i]
+	end
+	fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4242 })
+	local rated = rowOf(4242)
+	assert(rated and not rated.rolls and rated.real == 2 and rated.price == 5000 and rated.link == "item:4242::::::5",
+		"after: the best real listing, its price and roll")
+	-- No listing an upgrade: the row goes.
+	FLB.GetGain = function(link) if tostring(link):find("4242", 1, true) then return -1 end return gainBefore(link) end
+	AH.state.rolls = {}
+	fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 4242 })
+	assert(not rowOf(4242), "no roll worth having: gone")
+	FLB.GetGain = gainBefore
+	C_AuctionHouse.GetNumItemSearchResults, C_AuctionHouse.GetItemSearchResultInfo = saveNum, saveInfo
+	AH.state.found["4242"], AH.state.rolls = nil, {}
+	AH.Rebuild()
 	IDB.Get = realGet
 	AH.SlotMenu()
 	assert(BiSPathAuction.menu:IsShown() and BiSPathAuction.menu.items[1].label:GetText() == "Any slot", "the slot menu")
@@ -2954,6 +2995,13 @@ do
 	-- other piece held, a quarter of the four-piece bonus.
 	assert(math.abs(S.BonusCredit(8002, w) - (8 + 20) * 1.28 / 4) < 1e-6, "the worn piece's own slot left out")
 	assert(S.BonusCredit(1004, w) == 0, "an item in no set")
+	-- Wearing three pieces, a non-set wrist in place of the Bracers: 3 to 2, the (3) bonus lost.
+	GetInventoryItemID = function(_, inv) return (inv == 9 and 8002) or (inv == 10 and 8001) or (inv == 6 and 8003) or nil end
+	S.ForgetHeld()
+	local loss = S.LossOf(1004, 8002)
+	assert(loss and loss.from == 3 and loss.to == 2 and loss.lost == "Restores 8 mana per 5 sec.", "the bonus given up: " .. tostring(loss and loss.lost))
+	assert(S.LossOf(8001, 8002) == nil, "another piece of the same set: nothing lost")
+	assert(S.LossOf(8001, 1004) == nil, "nothing worn from a set: nothing lost")
 	Polestar.ItemDB.Get, GetItemInfo, C_TooltipInfo, GetInventoryItemID = oldGet, oldInfo, oldTT, oldInv
 	if C_Item then C_Item.GetItemInfo = oldCInfo end
 	S.ForgetHeld()
@@ -3188,6 +3236,10 @@ do
 	local text = {}
 	for _, c in ipairs(Q.Chips({ kind = "quests", seconds = 600, rough = "Superior Armaments of Battle" })) do text[#text + 1] = c.text end
 	assert(table.concat(text, "|"):find("Source unknown", 1, true), "and says so")
+	-- An escort on the way: said, with its NPC maybe busy.
+	text = {}
+	for _, c in ipairs(Q.Chips({ kind = "quests", seconds = 600, escortStep = "In Dreams", escortId = 999999 })) do text[#text + 1] = c.text end
+	assert(table.concat(text, "|"):find("Escort: In Dreams, may be busy", 1, true), "an escort step: " .. table.concat(text, "|"))
 end
 print("forever corrections ok")
 
@@ -3432,6 +3484,239 @@ do
 	assert(BP.Look().key == (saved or "dusk"), "back as it was")
 end
 print("looks ok")
+-- Weapons: your choice over FLBiS's Weapons box, where the spec can use it.
+do
+	local s = BP.Settings()
+	local wc = BP.WeaponChoices("PRIEST")
+	assert(#wc == 2 and wc[1] == "twohand" and wc[2] == "held", "a priest: two-hand or one-hand and off-hand")
+	assert(#BP.WeaponChoices("ROGUE") == 1, "a rogue: only dual wield, so no choice")
+	assert(BP.WeaponSetup("PRIEST", "holy", "twohand") == "twohand", "unset: FLBiS's")
+	s.weaponSetup = "held"
+	assert(BP.WeaponSetup("PRIEST", "holy", "twohand") == "held", "set: yours")
+	assert(BP.WeaponSetup("WARRIOR", "protection", "shield") == "shield", "a spec that can't use it keeps FLBiS's")
+	local got
+	BP.Optimize(function() end, function(p) got = p end)
+	for _ = 1, 400 do
+		for _, f in ipairs(frames) do local u = f._scripts.OnUpdate; if u then u(f, 0.016) end end
+		if got then break end
+	end
+	assert(got and got.setup == "held" and got.weaponPref == "held", "the plan fills the hands with a one-hander and an off-hand: " .. tostring(got and got.setup))
+	local title = BP.SettingsSummary(got)
+	assert(not title:find("settings changed", 1, true), "the plan matches")
+	s.weaponSetup = nil
+	title = BP.SettingsSummary(got)
+	assert(title:find("settings changed", 1, true), "back to FLBiS's: Optimize again")
+	local _, line = BP.SettingsSummary(got)
+	assert(not line:find("1H + off-hand", 1, true), "the summary names a choice only when made")
+end
+print("weapons ok")
+-- A slot back in the plan: you wear its pick, so it's done; looking for an
+-- upgrade leaves what you have out and finds a better one at any effort.
+do
+	local s, FLB = BP.Settings(), ForeverLevelingBiS_API
+	local function run()
+		BP.ClearCache(); BP.ForgetOwned() -- (gear and gains changed: the game's events do this)
+		local got
+		BP.Optimize(function() end, function(p) got = p end)
+		for _ = 1, 400 do
+			for _, f in ipairs(frames) do local u = f._scripts.OnUpdate; if u then u(f, 0.016) end end
+			if got then break end
+		end
+		return got
+	end
+	local p0 = run()
+	local slot
+	for _, e in ipairs(p0.slots) do if e.pick and e.alts and #e.alts > 0 and e.slot.inv then slot = e; break end end
+	assert(slot, "a slot with a pick and another item")
+	local oldInv, oldGain, worn, better = GetInventoryItemID, FLB.GetGain, slot.pick.id, nil
+	GetInventoryItemID = function(_, inv) if inv == slot.slot.inv then return worn end return oldInv and oldInv("player", inv) end
+	-- What you wear: no gain; nothing else beats it, unless `better` (FLBiS's say).
+	FLB.GetGain = function(id) if id == worn then return 0 end return id == better and 2 or -1 end
+	local function entryOf(p) for _, e in ipairs(p.slots) do if e.slot.key == slot.slot.key then return e end end end
+	local had = entryOf(run())
+	assert(had.pick and had.pick.id == worn and had.have and not had.chase, "you wear the pick: the slot is done")
+	-- Every slot stays on the plan, done ones too: there to right-click.
+	BP.Toggle("plan")
+	local before = BP.LastPlan
+	BP.RunOptimize()
+	for _ = 1, 400 do
+		for _, f in ipairs(frames) do local u = f._scripts.OnUpdate; if u then u(f, 0.016) end end
+		if BP.LastPlan ~= before then break end
+	end
+	BP.RefreshPlanView()
+	local shown, doneRow = 0, nil
+	for _, r in ipairs(BP._PlanRows()) do
+		if r:IsShown() then shown = shown + 1; if r.entry and r.entry.slot.key == slot.slot.key then doneRow = r end end
+	end
+	assert(shown == #BP.LastPlan.slots, "a row per slot: " .. shown .. " of " .. #BP.LastPlan.slots)
+	assert(doneRow and doneRow.gain:GetText() == "have", "the done slot, marked have")
+	BP.SetChase(slot.slot.key, true)
+	local chased = entryOf(run())
+	assert(chased.chase and chased.pick == nil, "nothing beats it: no pick, never what you have")
+	-- One that FLBiS scores above what you wear (a better item: the upgrade).
+	local oldScore = FLB.ScoreItem
+	better = slot.alts[1].id
+	FLB.ScoreItem = function(id, ...) if id == better then return slot.pick.score + 1 end return oldScore(id, ...) end
+	chased = entryOf(run())
+	FLB.ScoreItem = oldScore
+	assert(chased.pick and chased.pick.id == better and not chased.have, "the upgrade: " .. tostring(chased.pick and chased.pick.id))
+	BP.SetChase(slot.slot.key, false)
+	assert(s.chase[slot.slot.key] == nil, "stopped")
+	better = nil
+	assert(entryOf(run()).have, "back to done")
+	GetInventoryItemID, FLB.GetGain = oldInv, oldGain
+	-- The pick in your bags (not worn): yours, nothing to get.
+	local oldHave = BP.Have
+	BP.Have = function(id) if id == worn then return 1 end return 0 end
+	local owned = entryOf(run())
+	assert(owned.pick and owned.pick.id == worn and owned.have and owned.inBags, "in your bags: owned, not a pick to get")
+	BP.Have = oldHave
+	assert(not entryOf(run()).inBags, "not in your bags: a pick to get")
+	-- You wear something the plan's best doesn't beat (raid gear with raids
+	-- off, say): the row is yours, never the lesser pick.
+	local mine = slot.alts[1].id
+	GetInventoryItemID = function(_, inv) if inv == slot.slot.inv then return mine end return oldInv and oldInv("player", inv) end
+	FLB.GetGain = function(id) if id == mine then return 0 end return -1 end
+	local kept = entryOf(run())
+	assert(kept.have and kept.keep == mine and kept.pick.id ~= mine, "the row keeps yours: " .. tostring(kept.keep))
+	BP.Toggle("plan")
+	local before2 = BP.LastPlan
+	BP.RunOptimize()
+	for _ = 1, 400 do
+		for _, f in ipairs(frames) do local u = f._scripts.OnUpdate; if u then u(f, 0.016) end end
+		if BP.LastPlan ~= before2 then break end
+	end
+	BP.RefreshPlanView()
+	local keptRow
+	for _, r in ipairs(BP._PlanRows()) do if r:IsShown() and r.entry and r.entry.slot.key == slot.slot.key then keptRow = r end end
+	assert(keptRow and keptRow.name:GetText() == BP.ItemName(mine) and not keptRow.pct:IsShown(), "shown: what you have, no pick figures")
+	GetInventoryItemID, FLB.GetGain = oldInv, oldGain
+end
+print("upgrade a done slot ok")
+-- The Auction House: a BoE seen there is a buy, its price the gold; one
+-- never seen there (no price) is no way. Only with Auction on.
+do
+	local s, P = BP.Settings(), Polestar
+	local oldBind, oldPrice = P.Compat.ItemBinding, P.Materials.Price
+	local function run()
+		BP.ClearCache()
+		local got
+		BP.Optimize(function() end, function(p) got = p end)
+		for _ = 1, 400 do
+			for _, f in ipairs(frames) do local u = f._scripts.OnUpdate; if u then u(f, 0.016) end end
+			if got then break end
+		end
+		return got
+	end
+	local base = run()
+	local slot
+	for _, e in ipairs(base.slots) do if e.pick and e.alts and #e.alts > 0 and not e.have then slot = e; break end end
+	assert(slot, "a slot with a pick and another item")
+	local boe = slot.pick.id
+	P.Compat.ItemBinding = function(id) if id == boe then return 2 end return 1 end
+	P.Materials.Price = function(item, n) if item == boe then return 50000 * (n or 1) end return oldPrice(item, n) end
+	local rows = BP.ItemSources(boe, true)
+	assert(rows[#rows].type == "auction" and rows[#rows].price == 50000, "a BoE seen at the Auction House: a buy")
+	P.Materials.Price = oldPrice
+	local none = BP.ItemSources(boe, true)
+	assert(#none == 0 or none[#none].type ~= "auction", "never seen there: no buy")
+	P.Materials.Price = function(item, n) if item == boe then return 50000 * (n or 1) end return oldPrice(item, n) end
+	-- Everything else off: the Auction House is its only way.
+	local oldContent, oldGold = s.content, s.goldBudget
+	s.content = { auction = false }
+	s.goldBudget = nil
+	local function entryOf(p) for _, e in ipairs(p.slots) do if e.slot.key == slot.slot.key then return e end end end
+	local off = entryOf(run())
+	assert(not (off.pick and off.pick.id == boe and off.src), "Auction off: not a buy")
+	s.content = { auction = true }
+	local on = entryOf(run())
+	assert(on.pick and on.pick.id == boe and on.src and on.src.kind == "auction" and on.src.gold == 50000,
+		"Auction on: bought, its price the gold: " .. tostring(on.src and on.src.kind) .. " " .. tostring(on.src and on.src.gold))
+	s.content, s.goldBudget = oldContent, oldGold
+	P.Compat.ItemBinding, P.Materials.Price = oldBind, oldPrice
+	run()
+end
+print("auction house ok")
+-- Optimize keeps you on the Plan tab (it used to jump to the tab you last used).
+do
+	BP.Toggle("bis"); BP.Toggle("plan")
+	assert(BP.Settings().lastTab == "plan", "on the Plan tab")
+	local before = BP.LastPlan
+	local go = BP._PlanControls().go
+	go._scripts.OnClick(go, "LeftButton")
+	for _ = 1, 400 do
+		for _, f in ipairs(frames) do local u = f._scripts.OnUpdate; if u then u(f, 0.016) end end
+		if BP.LastPlan ~= before then break end
+	end
+	for _ = 1, 5 do for _, f in ipairs(frames) do local u = f._scripts.OnUpdate; if u then u(f, 0.016) end end end
+	assert(BP.LastPlan ~= before, "a new plan")
+	assert(BP.Settings().lastTab == "plan", "still on the Plan tab: " .. tostring(BP.Settings().lastTab))
+end
+print("optimize stays ok")
+-- Tier 0.5 sets belong to their class by name: a Mage's cloth isn't a priest's.
+do
+	local C = Polestar.Codex
+	local oldName = C.Name
+	local NAMES = { [9001] = "Virtuous Robe", [9002] = "Sorcerer's Robes", [9003] = "Legplates of Heroism", [9004] = "Ancient Sash" }
+	C.Name = function(kind, id) if kind == "item" and NAMES[id] then return NAMES[id] end return oldName and oldName(kind, id) end
+	local cls = BP.Sets._t05Class
+	assert(cls({ items = { 9001 } }) == "PRIEST", "Virtuous: priest")
+	assert(cls({ items = { 9002 } }) == "MAGE", "Sorcerer's: mage")
+	assert(cls({ items = { 9003 } }) == "WARRIOR", "Heroism: warrior")
+	assert(cls({ items = { 9004 } }) == nil, "no Tier 0.5 word: unknown")
+	C.Name = oldName
+end
+print("t05 class ok")
+-- The Tier 0.5 chain from Polestar's guide: each step done, next or later;
+-- a quest item flagged when its quest isn't in your log; the other side's
+-- steps left out. The Checklist draws it.
+do
+	local P = Polestar
+	local G, K = P.Guides, P.Compat
+	local saved = { Get = G.Get, Peek = G.Peek, Unpeek = G.Unpeek, Matches = G.Matches, done = K.IsQuestCompleted, on = K.IsOnQuest,
+		bind = K.ItemBinding, count = K.GetItemCount, info = K.GetPlayerInfo, objs = K.GetQuestObjectives }
+	local def = { title = "Vestments of the {npc:1}Virtuous", names = { ["npc:1"] = "" }, steps = {
+		{ title = "Deliana", only = { factions = { "Alliance" } }, goals = { { t = "accept", quest = 501, title = "An Earnest Proposition", npcName = "Deliana" } } },
+		{ title = "Mokvar", only = { factions = { "Horde" } }, goals = { { t = "accept", quest = 502, title = "An Earnest Proposition" } } },
+		{ title = "Final Preparations", goals = { { t = "accept", quest = 503, title = "Final Preparations" },
+			{ t = "collect", quest = 503, title = "Final Preparations", oi = 1, item = 22138, itemName = "Blackrock Bracer", count = 40, from = "Scarshield Grunt", group = { size = 3 } },
+			{ t = "turnin", quest = 503, title = "Final Preparations" } } },
+		{ title = "Mea Culpa", goals = { { t = "turnin", quest = 504, title = "Mea Culpa" } } },
+		{ title = "Only notes", goals = { { t = "note", text = "nothing to do" } } },
+	} }
+	G.Get = function(id) if id == "forever/class/priest/dungeon-set-2" then return def end return saved.Get(id) end
+	G.Peek = function(id) if id == "forever/class/priest/dungeon-set-2" then return def.steps, false end return nil end
+	G.Unpeek = function() end
+	G.Matches = function(only, pl) return not (only and only.factions) or only.factions[1] == pl.faction end
+	K.GetPlayerInfo = function() return { faction = "Alliance", class = "PRIEST" } end
+	K.IsQuestCompleted = function(q) return q == 501 end
+	K.IsOnQuest = function() return false end
+	K.ItemBinding = function(id) return id == 22138 and 4 or 1 end
+	K.GetItemCount = function() return 0 end
+	local oldClass = UnitClass
+	UnitClass = function() return "Priest", "PRIEST" end
+	local c = BP.Sets.Chain()
+	assert(c and c.total == 3, "three steps: the Horde one and the notes-only one left out: " .. tostring(c and c.total))
+	assert(c.title == "Vestments of the Virtuous", "names in, tokens out: " .. tostring(c.title))
+	assert(c.steps[1].state == "done" and c.steps[2].state == "next" and c.steps[3].state == "later", "done, next, later")
+	local bracer = c.steps[2].goals[2]
+	assert(bracer.need == 40 and bracer.warn and bracer.warn:find("Final Preparations", 1, true), "a quest item off the quest: flagged")
+	assert(c.started and not c.finished and c.steps[2].group == 3, "started; a group step")
+	-- On the quest, 12 of 40: counted from the log, no flag.
+	K.IsOnQuest = function(q) return q == 503 end
+	K.GetQuestObjectives = function(q) if q == 503 then return { { numFulfilled = 12, numRequired = 40, finished = false } } end end
+	c = BP.Sets.Chain()
+	bracer = c.steps[2].goals[2]
+	assert(bracer.have == 12 and not bracer.warn and c.steps[2].goals[1].done, "12 of 40, in your log")
+	-- The Checklist draws it.
+	BP.Toggle("guide")
+	assert(pcall(BP.RefreshPlanView))
+	G.Get, G.Peek, G.Unpeek, G.Matches = saved.Get, saved.Peek, saved.Unpeek, saved.Matches
+	K.IsQuestCompleted, K.IsOnQuest, K.ItemBinding, K.GetItemCount, K.GetPlayerInfo, K.GetQuestObjectives = saved.done, saved.on, saved.bind, saved.count, saved.info, saved.objs
+	UnitClass = oldClass
+	BP.Toggle("plan")
+end
+print("t05 chain ok")
 -- The add-on's art is its own: every texture it asked for under BiS Path's
 -- media exists, and none comes from Polestar (whose look changes with it).
 do

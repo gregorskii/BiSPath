@@ -31,6 +31,8 @@ local BUDGET_MS = 8          -- work per frame
 local SECOND_BUDGET_MS = 350
 
 local DUNGEON_RUN, RAID_RUN = 2400, 7200 -- seconds, as Polestar's Lookup
+-- A buy at the Auction House: the trip and the search.
+BP.AUCTION_SECONDS = 600
 
 ---------------------------------------------------------------------------
 -- Rough score: Polestar ItemDB stats x Forever Leveling BiS weights
@@ -110,6 +112,7 @@ local function sourceKind(src)
 	elseif t == "craft" then return "crafting"
 	elseif t == "vendor" or t == "gift" or t == "rep" then return "vendors"
 	elseif t == "pvp" then return "pvp"
+	elseif t == "auction" then return "auction"
 	end
 	return nil -- anything unknown: never offered
 end
@@ -406,6 +409,13 @@ local function chainSeconds(questId)
 				if o.type == "kill" and o.id and not flags.elite then
 					local npc = C.Npc(o.id)
 					if npc and npc.elite and not npc.instance then flags.elite = q.title or true; flags.eliteId = q.id end
+				end
+			end
+			-- An escort or event to see through (In Dreams): its NPC may be busy
+			-- with another group, and there's no rushing it.
+			if not flags.escort and q.id then
+				for _, o in ipairs(q.objectives or {}) do
+					if o.type == "event" then flags.escort = q.title or true; flags.escortId = q.id; break end
 				end
 			end
 			-- Or a quest the game tags Elite, or Forever.lua knows is (Ve'han's Fall).
@@ -772,6 +782,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	local roughStep -- a quest of the chain asks for an item no data places
 	local chainQuests -- quests in the chain, the reward's included
 	local chainSteps -- { [questId] = seconds }: the chain's steps inside this source's time
+	local escortStep, escortId -- the chain's first escort or event step (the quest's title, id)
 	local dungeonStep, eliteStep, eliteId -- the chain's first step in a dungeon ({ key, name, quest, id }), and its first elite (the quest's title, id)
 	local skillNeed -- a craft's skill-ups, shared per profession
 	local viaCrafter -- a craft someone else makes for you
@@ -799,6 +810,8 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		dungeonStep = flags and flags.dungeon and BP.DataCopy(flags.dungeon) or nil
 		eliteStep = flags and flags.elite or nil
 		eliteId = flags and flags.eliteId or nil
+		escortStep = flags and flags.escort or nil
+		escortId = flags and flags.escortId or nil
 		-- Polestar's own four hours a standing for the reward quest's gate: the
 		-- chain counts the real reputation to earn instead.
 		local q = src.quest and codex() and codex().Quest(src.quest)
@@ -909,6 +922,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	if not kind then return nil end
 	return { kind = kind, seconds = base + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds, skillNeed = skillNeed, viaCrafter = viaCrafter, unverified = unverified,
 		rough = roughStep, chainQuests = chainQuests, chainSteps = chainSteps, dungeonStep = dungeonStep, eliteStep = eliteStep, eliteId = eliteId,
+		escortStep = escortStep, escortId = escortId,
 		-- A raid drop: raids lock for the week, so its runs are weeks.
 		weeks = (kind == "raids" and bundle and bundle.p and bundle.p > 0) and math.ceil(1 / bundle.p) or nil,
 		noGuide = (row.guideable == false) or nil }
@@ -1119,6 +1133,14 @@ local function goldCost(row, itemId)
 		if copper == 0 and src.npc and eventNpc(src.npc) == "faire" then
 			extra, note = FAIRE_TICKETS_SECONDS, "Darkmoon Faire tickets (estimate)"
 		end
+	elseif row.type == "auction" then
+		-- Polestar's latest price (it reads the Auction House as you browse).
+		local M = Polestar and Polestar.Materials
+		local ok, price = false, nil
+		if M and M.Price then ok, price = pcall(M.Price, itemId, 1) end
+		price = (ok and type(price) == "number" and price > 0) and price or row.price
+		copper = price or 0
+		if not price then note = "No Auction House price yet: search it once at the Auction House" end
 	elseif row.type == "craft" and FAVOR_PATTERNS[itemId] then
 		-- The pattern, bought with Merchant's Favor first; then the reagents (below).
 		local n = FAVOR_PATTERNS[itemId]
@@ -1273,6 +1295,7 @@ function BP.QuestUpgradesFrom(a)
 									en.title = row.label or (row.src and row.src.name)
 									en.kind, en.seconds, en.gold, en.goldNote, en.group = j.kind, j.seconds, j.gold, j.goldNote, j.group
 									en.chainQuests, en.eliteStep, en.eliteId = j.chainQuests, j.eliteStep, j.eliteId
+									en.escortStep, en.escortId = j.escortStep, j.escortId
 									en.rough = j.rough -- a step asks for an item no data places (the Armaments' insignia)
 									en.dungeonStep, en.repNeeds, en.keyNeed = BP.DataCopy(j.dungeonStep), BP.DataCopy(j.repNeeds), BP.DataCopy(j.keyNeed)
 									en.row = BP.DataCopy(row)
@@ -1443,6 +1466,16 @@ function BP.SetSlotEffort(key, effort)
 	s.pins[key] = nil
 end
 
+-- A slot back in the plan though you have its pick: it looks past what you
+-- own for the best upgrade your content allows, at any effort. A pin on the
+-- slot gives way to it.
+function BP.SetChase(key, on)
+	local s = BP.Settings()
+	s.chase = s.chase or {}
+	s.chase[key] = on or nil
+	if on then s.pins[key] = nil end
+end
+
 function BP.ClearSlotEfforts()
 	local s = BP.Settings()
 	s.slotEffort = {}
@@ -1518,7 +1551,7 @@ BP.On("LOGIN", function()
 	pcall(f.RegisterEvent, f, "AUCTION_HOUSE_CLOSED")
 	f:SetScript("OnEvent", function(_, ev)
 		if ev == "PLAYER_EQUIPMENT_CHANGED" then cache.gains = {}
-		elseif ev == "AUCTION_HOUSE_CLOSED" then cache.judged = {}
+		elseif ev == "AUCTION_HOUSE_CLOSED" then cache.judged = {}; cache.rows = {} -- (prices, and BoEs now seen there)
 		else clearAnswers() end
 	end)
 	-- Your pace is in every judged time: learned anew, judged anew.
@@ -1729,6 +1762,11 @@ local function run(progress, opts)
 	elseif one and specLines[one] then
 		lines = { { index = (one == 1) and nil or one, spec = specLines[one].spec, setup = specLines[one].setup or setup } }
 		setup = lines[1].setup -- that spec's weapons fill the hands
+	end
+	-- Your Weapons choice over FLBiS's, where the line's spec can use it.
+	if not lookup then
+		for _, l in ipairs(lines) do l.setup = BP.WeaponSetup(classFile, l.spec or spec, l.setup) end
+		setup = BP.WeaponSetup(classFile, lines[1].spec or spec, setup)
 	end
 	for _, l in ipairs(lines) do
 		l.weights = FLB.GetWeights(classFile, l.spec, target, l.setup) or {}
@@ -1985,7 +2023,8 @@ local function run(progress, opts)
 			-- class's, is no way for you; a level, standing or skill to earn is.
 			local fits = not (row.available == false and not OK_WHY[row.why]) and rowFitsCharacter(row, me)
 			local k = fits and listKind(row)
-			if k and (k ~= "raids" or s.content.raids) and (k ~= "pvp" or s.content.pvp) and not gateOnly(row, rows) then return true end
+			if k and (k ~= "raids" or s.content.raids) and (k ~= "pvp" or s.content.pvp) and (k ~= "auction" or s.content.auction)
+				and not gateOnly(row, rows) then return true end
 		end
 		return false
 	end
@@ -2087,7 +2126,7 @@ local function run(progress, opts)
 
 	-- 3. Picks per slot.
 	phase("pick per slot")
-	local plan = { target = target, targetMode = BP.TargetMode(), effort = s.effort, spec = lines[1].spec or spec, setup = setup, classFile = classFile, slots = {}, lines = lines, exact = exact, specMode = mode,
+	local plan = { target = target, targetMode = BP.TargetMode(), effort = s.effort, spec = lines[1].spec or spec, setup = setup, weaponPref = s.weaponSetup or false, classFile = classFile, slots = {}, lines = lines, exact = exact, specMode = mode,
 		specPin = (not opts.spec and not lookup and BP.PinnedSpec) and BP.PinnedSpec() or nil }
 	-- The best you own for the slot (Zone.lua's BP.OwnedCompare: worn, bags,
 	-- and the gear set of the spec you plan for; weapons as your hands, rings
@@ -2103,6 +2142,20 @@ local function run(progress, opts)
 			local okS, v = pcall(FLB.ScoreItem, oid, nil, line.index)
 			return okS and v or nil
 		end)
+	end
+	-- An item you own but don't wear: in your bags or bank, or in the gear
+	-- set of the spec you plan for.
+	local function ownsIt(id)
+		if lookup or not BP.OwnedItems then return false end
+		local rec = PS.ItemDB.Get(id)
+		local g = rec and BP.INV_GROUP[rec.inv]
+		local own = g and BP.OwnedItems()[g]
+		local banked = BP.Have and (tonumber(BP.Have(id)) or 0) > 0
+		if not ((own and own[id]) or banked) then return false end
+		for inv = 1, 18 do -- worn (a ring in your other ring slot too): not in your bags
+			if GetInventoryItemID and GetInventoryItemID("player", inv) == id then return false end
+		end
+		return true
 	end
 	-- FLBiS's gain over what is worn, per line; "have" only when no line gains.
 	-- When something you hold beats what you wear (Redemption in your bags),
@@ -2159,6 +2212,10 @@ local function run(progress, opts)
 		end
 		en.gain = en.gains[1]
 		en.have = known and not up
+		-- Yours already, in your bags or your spec's gear set (Holy gear while
+		-- you wear Shadow): nothing to go and get. Equip it.
+		local inBags = not en.have and ownsIt(id)
+		if inBags then en.have, en.inBags = true, true end
 		if not known then en.value = 0.5 end -- unknown gain: a small default, never zero
 		-- How much better than what you wear, in percent (as Polestar shows it:
 		-- the gain's share of the worn piece's score). An empty slot has none.
@@ -2183,7 +2240,7 @@ local function run(progress, opts)
 		-- Under your threshold: not worth the trip (a starred or pinned item still is).
 		local min = s.minUpgrade
 		en.small = (min and min > 0 and en.gainPct and en.gainPct < min and not en.have
-			and en.why ~= "wish" and en.why ~= "pinned") or nil
+			and en.why ~= "wish" and en.why ~= "pinned" and not en.chase) or nil
 	end
 	BP._gains = gains
 	-- A candidate as a slot with cap `cap` sees it: src, its quickest source
@@ -2198,8 +2255,8 @@ local function run(progress, opts)
 		return v
 	end
 	-- What a pick gains (FLBiS), without touching a slot's entry.
-	local function gainOf(id)
-		local t = {}
+	local function gainOf(id, slot)
+		local t = { slot = slot }
 		gains(t, id)
 		return t
 	end
@@ -2209,7 +2266,8 @@ local function run(progress, opts)
 	plan.slotEffort = {}
 	for _, slot in ipairs(BP.SLOTS) do
 		local effort = slotEffort(slot.key)
-		local cap = capOf(effort)
+		local chase = (s.chase and s.chase[slot.key]) and true or nil
+		local cap = chase and math.huge or capOf(effort)
 		local pool, ref = {}, 0
 		for _, g in ipairs(slotGroups[slot.key]) do
 			for _, c in ipairs(scored[g] or {}) do
@@ -2240,32 +2298,39 @@ local function run(progress, opts)
 		end
 		local function free(c) return not (taken[c.id] and (c.unique or c.group == "finger" or c.group == "trinket" or c.group == "w1h")) end
 		local pick, why
+		-- Looking for an upgrade: what you have (or no better) is out.
+		local owned = {}
+		local function upgrade(c)
+			if not chase then return true end
+			if owned[c.id] == nil then owned[c.id] = gainOf(c.id, slot).have or false end
+			return not owned[c.id]
+		end
 		local pinId = s.pins[slot.key]
 		for _, c in ipairs(pool) do
 			if pinId and c.id == pinId and free(c) then pick, why = c, "pinned"; break end
 		end
 		if not pick then
 			for _, c in ipairs(pool) do
-				if c.wish and free(c) then pick, why = c, "wish"; break end
+				if c.wish and free(c) and upgrade(c) then pick, why = c, "wish"; break end
 			end
 		end
 		if not pick then
 			for _, c in ipairs(pool) do
-				if c.src and free(c) then pick, why = c, "best"; break end
+				if c.src and free(c) and upgrade(c) then pick, why = c, "best"; break end
 			end
 			-- Prefer higher item level (an option): among picks within 2% of the
 			-- best score, the one with the highest item level.
 			if pick and s.preferIlvl then
 				local floor = pick.score * 0.98
 				for _, c in ipairs(pool) do
-					if c ~= pick and c.src and free(c) and c.score >= floor and (c.ilvl or 0) > (pick.ilvl or 0) then
+					if c ~= pick and c.src and free(c) and upgrade(c) and c.score >= floor and (c.ilvl or 0) > (pick.ilvl or 0) then
 						pick, why = c, "ilvl"
 					end
 				end
 			end
 		end
 		local entry = { slot = slot, ref = ref, top = top, topScore = topScore, empty = (#slotGroups[slot.key] == 0), effort = effort,
-			custom = (s.slotEffort and s.slotEffort[slot.key]) and true or nil, cap = cap }
+			custom = (s.slotEffort and s.slotEffort[slot.key]) and true or nil, cap = cap, chase = chase }
 		if entry.custom then plan.slotEffort[slot.key] = effort end
 		-- The slot's best at each effort, to compare before choosing (BP.TierTotals):
 		-- the best-scoring item whose quickest source fits that effort.
@@ -2290,6 +2355,22 @@ local function run(progress, opts)
 			entry.pct = ref > 0 and pick.score / ref or 1
 			entry.src = pick.src or pick.anySrc
 			gains(entry, pick.id)
+			-- A set piece worn here, given up for the pick: the bonus it costs.
+			if not lookup and slot.inv and BP.Sets and BP.Sets.LossOf then
+				local wornId = GetInventoryItemID and GetInventoryItemID("player", slot.inv)
+				local okL, loss = pcall(BP.Sets.LossOf, pick.id, wornId)
+				if okL and loss and wornId ~= pick.id then entry.setLoss = loss end
+			end
+			-- Nothing here beats what you have: the row shows yours (worn, or the
+			-- better one you own), never the plan's lesser pick.
+			if entry.have and not entry.inBags then
+				local inv = slot.inv
+				local worn = inv and GetInventoryItemID and GetInventoryItemID("player", inv)
+				local _, best, bestId = ownedRef(pick.id, lines[1])
+				local wornSc = worn and ownedRef(worn, lines[1])
+				local keep = (bestId and best and (not wornSc or best > wornSc)) and bestId or worn
+				if keep and keep ~= pick.id then entry.keep = keep end
+			end
 			entry.alts = {}
 			for _, c in ipairs(pool) do
 				if c ~= pick and c.src and free(c) then entry.alts[#entry.alts + 1] = c end
@@ -2466,7 +2547,7 @@ local function run(progress, opts)
 	-- plan saw it (none it can use, content off, gold with None, over the
 	-- slot's effort), else the other ring or trinket slot has it.
 	local CONTENT = { quests = "Quests", dungeons = "Dungeons", raids = "Raids", farming = "Farming", crafting = "Crafted gear",
-		vendors = "Vendors", pvp = "PvP", faire = "the Darkmoon Faire" }
+		vendors = "Vendors", pvp = "PvP", faire = "the Darkmoon Faire", auction = "the Auction House" }
 	local function hours(sec)
 		if sec < 3600 then return math.max(1, math.floor(sec / 60 + 0.5)) .. " min" end
 		local h = sec / 3600
@@ -2621,11 +2702,11 @@ local function planData(plan)
 		for _, a in ipairs(e.alts or {}) do alts[#alts + 1] = candData(a) end
 		out.slots[#out.slots + 1] = {
 			slot = e.slot.key, ref = e.ref, top = BP.DataCopy(e.top), topScore = BP.DataCopy(e.topScore), empty = e.empty, why = e.why, pct = e.pct, gain = e.gain, gains = BP.DataCopy(e.gains),
-			value = e.value, have = e.have, order = e.order, marginal = e.marginal, perHour = e.perHour, inSession = e.inSession,
+			value = e.value, have = e.have, inBags = e.inBags, keep = e.keep, setLoss = BP.DataCopy(e.setLoss), order = e.order, marginal = e.marginal, perHour = e.perHour, inSession = e.inSession,
 			overGold = e.overGold, added = e.added, conflict = e.conflict, trip = e.trip,
 			gainPct = e.gainPct, newSlot = e.newSlot, small = e.small, passedBy = e.passedBy, bestWhy = e.bestWhy, pick = candData(e.pick), src = srcData(e.src), alts = alts,
 			bundle = e.bundle and e.bundle.key or nil,
-			effort = e.effort, custom = e.custom, tiers = tierData(e.tiers),
+			effort = e.effort, custom = e.custom, chase = e.chase, tiers = tierData(e.tiers),
 		}
 	end
 	out.slotEffort = BP.DataCopy(plan.slotEffort)
@@ -2924,6 +3005,7 @@ function BP.LastsTo(id)
 	-- The specs the plan is for (Spec: main, one line, or Hybrid: all of
 	-- them, where the item must stay good for every one).
 	local mainSpec, mainSetup = FLB.GetSpec()
+	mainSetup = BP.WeaponSetup(classFile, mainSpec, mainSetup)
 	local specs = { { spec = mainSpec, setup = mainSetup } }
 	local mode = BP.EffectiveSpecMode()
 	local wspec = mode:match("^spec:(.+)$")
@@ -2945,6 +3027,7 @@ function BP.LastsTo(id)
 		end
 	end
 	local keyParts = { id, level }
+	for _, sp in ipairs(specs) do sp.setup = BP.WeaponSetup(classFile, sp.spec, sp.setup) end
 	for _, sp in ipairs(specs) do keyParts[#keyParts + 1] = tostring(sp.spec) .. "/" .. tostring(sp.setup) end
 	local key = table.concat(keyParts, "|")
 	if lastsCache[key] ~= nil then return lastsCache[key] end

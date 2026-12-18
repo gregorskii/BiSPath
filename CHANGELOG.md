@@ -6,6 +6,62 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- Plan: a Weapons choice beside Spec: As FLBiS (its Weapons box, as
+  before), Two-hand, or a one-hander with an off-hand item (and dual wield
+  or a shield for the classes that use them). Optimize plans the hands
+  that way; a spec that can't use the choice keeps FLBiS's. The Gear tab
+  names the setup in use, and its legend explains the blue frame.
+- Plan: right-click a slot you have the pick for (or one under your
+  Upgrade at least setting) and choose Look for an upgrade: the slot
+  leaves what you own out and plans the best upgrade your content allows,
+  at any effort. The slot says Upgrade under its name; right-click again
+  to stop looking.
+- Plan: an Auction content switch. With it on, bind-on-equip gear seen at
+  the Auction House (Polestar's searches or Auctionator's scans) is a way to
+  get a pick, at its last seen price: raid and world-drop BoEs too, not
+  only crafts. The route sends you to the auctioneer.
+- Checklist: your class's Tier 0.5 chain, step by step, while you're in it
+  (or the plan picks a piece of it), from Polestar's guide for it: a dot a
+  step, the next one in full (what to take, kill, collect or hand in, with
+  counts from your quest log, the zone and group size), the next few by
+  name, every step on demand, and a button to open Polestar's guide. A
+  quest item off its quest says it drops only while the quest is in your
+  log.
+- Plan: a pick that replaces a set piece you wear says what it leaves
+  (the set, pieces before and after, and the bonus given up).
+- Auction House upgrades: an item with random rolls is rated by its real
+  listings once searched (a click on its row): the best roll for sale, its
+  price and name. If none is an upgrade, the row goes.
+- Quests: a chain with an escort or event step says so ("Escort: In
+  Dreams, may be busy"): its NPC may be out with another group.
+
+### Changed
+- Plan: a pinned slot says "Pinned: right-click to unpin" in place of
+  "nothing in your settings beats it".
+- Plan: a slot you wear the pick for shows it as yours, without a source,
+  share or effort (those were for getting it).
+- Plan: every slot is always on the list. Slots you have the pick for are
+  dimmed, not hidden, and picks under Upgrade at least stay in place
+  (dimmed) instead of folding into a "left out" line, so any slot can be
+  right-clicked. The Only show upgrades option is gone.
+- Plan: an item you already own (bags, bank, or your spec's gear set,
+  say Holy gear while you wear Shadow) is no longer planned as something
+  to get. Its row says owned: equip it.
+- Plan: a slot where nothing your settings allow beats what you have (raid
+  gear with raids off, say) shows your item, not the plan's lesser pick.
+  Right-click still lets you look for an upgrade or pick another item.
+
+### Fixed
+- Sets: only your class's Tier 0.5 set is yours (the Mage's and Warlock's
+  cloth showed for a priest: Forever's pieces name no class). Tier 0.5
+  sets come first, under their own heading.
+- Optimize keeps you on the Plan tab. It used to jump to whichever tab
+  you used last (Checklist, Quests, Dungeons or Gear) when the plan was
+  done.
+- Entering a dungeon where one of your picks ranks 3rd or lower in its
+  slot (a trinket, say) no longer throws a Lua error.
+
 ## [0.2.35-alpha] - 2026-12-14
 
 ### Added

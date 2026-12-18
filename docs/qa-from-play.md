@@ -124,6 +124,34 @@ Each entry lists what the player asked, what the answer was and where it came fr
 
 - **Seen:** in BiS Path's Auction House upgrades, a Holy priest's list showed Dragon Finger at +13% and Jasper Link at +31% (sorted by Upgrade). Hovering the listings showed a Dragon Finger "of the Hierophant", worth the same as the Lunar Wand's +7%, and a Jasper Link with only +5 healing, no upgrade over a 12.2-point ring.
 - **Cause:** Forever's random suffixes are bonus lists in the link. The Auction House lists every roll under one bare name, and Forever Leveling BiS scores an item asked about without its roll as its best roll (its Scoring.lua). So the row's gain was the best roll's.
-- **Fixed (unreleased):** such rows say "best roll: hover the listings" in amber. Next step: search each roll (the item search results carry each listing's link) and rate the real listings.
+- **Fixed (unreleased):** such rows say "best roll: click to rate the listings" in amber; a click searches the item and each listing's roll is rated, the best real one shown with its price. Next step: search each roll (the item search results carry each listing's link) and rate the real listings.
 - **Also:** the rows show only the percent, so a 1-point wand gain reads as "+13%".
 - **Idea:** name each row with its suffix ("Jasper Link of Healing"), show points first ("+1.0 · 13%"), and check that the gain is judged from the listing the click opens.
+
+## 11. Quest-only drops: "15 kills and no sword"
+
+- **Asked:** whether the Scarlet Praetorians at Tyr's Hand drop the Brilliant Sword of Zealotry; Polestar showed 100% and 15 kills gave nothing. Later the same for the 40 Blackrock Bracers (Final Preparations): Polestar lists 80% for every Blackrock orc.
+- **Answer:** both are quest items. They drop only while their quest is in your log (More Components of Importance, 8987; Final Preparations, 8994). The 100% and 80% are database placeholders. Polestar's own guide calls the sword rare, up to about 50 kills.
+- **What went wrong:** the first answer assumed the player wasn't on the quest yet; they were.
+- **Shipped (unreleased):** the Checklist's Tier 0.5 chain flags a quest item off its quest ("drops only while ... is in your log").
+- **Idea:** a quest item's source row should say "only while on <quest>" and that the listed rate is not a real rate (Polestar marks them `quest_item`). The Dungeons tab and zone alerts should flag "you're not on the quest: it won't drop" when the quest isn't in the log.
+
+## 12. Forever changed a chain step that the guides still list
+
+- **Asked:** how to kill Executor Asharell for Three Kings of Flame.
+- **Answer:** on Forever, Executor Asharell (summoned with the Forgotten Brazier in a Burning Steppes cave, level 62 elite, group of 5) replaces the Duke of Cynders; his Ash of Asharell replaces the Cinder of Cynders. Polestar's priest T0.5 guide still lists the Duke; its data has the NPC and item but links them to nothing (Wowhead, Forever Wiki, December 2026).
+- **Idea:** when a chain step's objective item isn't in Polestar's quest data but a Forever item with a similar role is, say so. At least, BiS Path shouldn't repeat a step's text as fact when Forever data disagrees.
+
+## 13. "Is it better than Virtuous?" (a set piece against a stronger single item)
+
+- **Asked:** whether Desert Bloom Gloves (Armaments of War) and Robes of the Exalted (owned) beat the Virtuous Mitts and Robe.
+- **Answer:** on stats, yes: +51 and +68 healing against +11 and +14. What decides it is the Virtuous set bonus lost by wearing 7 or 6 of 8. The plan couldn't show this: the Chest slot was pinned to the Virtuous Robe, so it said "nothing beats it".
+- **Shipped (unreleased):** a pick that replaces a worn set piece says what it leaves; a pinned slot says "Pinned: right-click to unpin".
+- **Idea:** where a non-set item beats a set piece on its own, show both sides in one line: "+54 healing, loses Virtuous (8)". A pinned slot should say "pinned" in place of "nothing beats it", with Unpin on the row.
+
+## 14. "Pre-raid is done: what next?"
+
+- **Asked:** with T0.5 and pre-raid BiS complete, what the tool should plan next.
+- **Answer (shipped, unreleased):** an Auction content switch (BoEs seen at the AH, raid and world drops too). With Raids on, the Gear tab's target is the raid BiS.
+- **Found:** Forever has no Molten Core, Blackwing Lair, Zul'Gurub, Ahn'Qiraj or Naxxramas (Forever.lua's GONE_INSTANCES): its raids are Onyxia's Lair, Hyjal Summit and Barrow Deeps, so a tier picker would offer raids that aren't there. Not built.
+- **Idea (for when Forever adds them):** raids by tier (MC, Onyxia, ZG, AQ20 first; then BWL, AQ40, Naxxramas) so the first raid step isn't Naxxramas gear; attunements (Onyxia, MC, BWL) as grind-first lines like reputation.

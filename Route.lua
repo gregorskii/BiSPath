@@ -340,6 +340,12 @@ local function buildSteps(list)
 		if curated then
 			for _, st in ipairs(curated) do seg[#seg + 1] = st end
 			p.curated = title
+		elseif row and row.type == "auction" then
+			-- A buy: one step, to the auctioneer.
+			local name = (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(p.id))
+				or (PS.Codex and PS.Codex.Name and PS.Codex.Name("item", p.id)) or ("item " .. p.id)
+			def = { steps = { { title = "Buy " .. name .. " at the Auction House", bpFallback = true,
+				goals = { { t = "buy", item = p.id, itemName = name, count = 1 } } } } }
 		elseif row then
 			def, why = BP.GuideDef(p.id, row)
 			if not (def and def.steps and #def.steps > 0) and row.type == "quest" and row.src and row.src.quest then

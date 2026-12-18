@@ -201,7 +201,7 @@ end
 ---------------------------------------------------------------------------
 
 local MEDIA = "Interface\\AddOns\\BiSPath\\media\\ui\\" -- our own art (tools/gen_media.py), not Polestar's
-local KIND_ICON = { quests = "icon-accept", dungeons = "icon-dungeon", raids = "icon-elite", farming = "icon-kill", crafting = "icon-craft", vendors = "icon-vendor", pvp = "flag", faire = "icon-buy" }
+local KIND_ICON = { quests = "icon-accept", dungeons = "icon-dungeon", raids = "icon-elite", farming = "icon-kill", crafting = "icon-craft", vendors = "icon-vendor", pvp = "flag", faire = "icon-buy", auction = "icon-buy" }
 BP.ShowMenu = function(anchor, items) showMenu(anchor, items) end
 
 local function inlineIcon(name, size, colorName)
@@ -210,8 +210,8 @@ local function inlineIcon(name, size, colorName)
 end
 BP.InlineIcon = inlineIcon
 
-local KIND_LABEL = { quests = "Quest", dungeons = "Dungeon", raids = "Raid", farming = "Farm", crafting = "Craft", vendors = "Vendor", pvp = "PvP", faire = "Faire" }
-local KIND_COLOR = { quests = "quest", dungeons = "npc", raids = "danger", farming = "place", crafting = "item", vendors = "textDim", pvp = "danger", faire = "item" }
+local KIND_LABEL = { quests = "Quest", dungeons = "Dungeon", raids = "Raid", farming = "Farm", crafting = "Craft", vendors = "Vendor", pvp = "PvP", faire = "Faire", auction = "Auction House" }
+local KIND_COLOR = { quests = "quest", dungeons = "npc", raids = "danger", farming = "place", crafting = "item", vendors = "textDim", pvp = "danger", faire = "item", auction = "warning" }
 
 local function itemName(id)
 	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
@@ -567,7 +567,16 @@ BP._tierItems = tierItems
 
 local function rowMenu(entry)
 	local s = BP.Settings()
-	local items = { { text = itemName(entry.pick.id), header = true } }
+	local key = entry.slot.key
+	local items = { { text = (entry.keep and itemName(entry.keep)) or (entry.pick and itemName(entry.pick.id)) or entry.slot.label, header = true } }
+	-- A slot you have the pick for (or one under your threshold) back in the
+	-- plan: the best upgrade your content allows, at any effort.
+	if entry.chase then
+		items[#items + 1] = { text = "Stop looking for a " .. entry.slot.label .. " upgrade", func = function() BP.SetChase(key, false); BP.RunOptimize() end }
+	elseif entry.have or entry.small or not entry.pick then
+		items[#items + 1] = { text = "Look for a " .. entry.slot.label .. " upgrade (any effort)", color = "accent", func = function() BP.SetChase(key, true); BP.RunOptimize() end }
+	end
+	if not entry.pick then showMenu(nil, items) return end
 	if s.pins[entry.slot.key] == entry.pick.id then
 		items[#items + 1] = { text = "Unpin from " .. entry.slot.label, func = function() s.pins[entry.slot.key] = nil; BP.RunOptimize() end }
 	else
@@ -700,6 +709,20 @@ local function makeRow(parent, i)
 		local e = self.entry
 		if not (e and e.pick) then return end
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		if e.keep then
+			GameTooltip:SetItemByID(e.keep)
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("|c" .. BP.Hex("accent") .. "BiS Path|r")
+			if e.why == "pinned" then
+				GameTooltip:AddLine("Pinned to this slot: the plan doesn't look past it. Right-click to unpin.", BP.Color("accent"), true)
+			else
+				GameTooltip:AddLine("You have this, and nothing your content and effort allow beats it.", 0.4, 1, 0.4, true)
+			end
+			GameTooltip:AddLine("The plan's best otherwise: " .. itemName(e.pick.id) .. ".", 0.7, 0.7, 0.7, true)
+			GameTooltip:AddLine("Right-click: look for an upgrade at any effort, or pick another item", 0.6, 0.6, 0.6, true)
+			GameTooltip:Show(); BP.Compare(GameTooltip)
+			return
+		end
 		GameTooltip:SetItemByID(e.pick.id)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine("|c" .. BP.Hex("accent") .. "BiS Path|r")
@@ -802,6 +825,13 @@ local function makeRow(parent, i)
 				#b.members - 1, b.name or "the same place", BP.EffortText(b.seconds), BP.EffortText(b.alone)), BP.Color("npc"))
 		end
 		if not e.pick.src and e.why ~= "bundled" then GameTooltip:AddLine("No source fits your content and effort: shown for reference.", BP.Color("warning")) end
+		if e.chase then GameTooltip:AddLine("Looking for an upgrade in this slot, at any effort: what you have is left out.", BP.Color("accent"), true) end
+		if e.setLoss and not e.have then
+			local l = e.setLoss
+			GameTooltip:AddLine("Leaves " .. l.name .. ": " .. l.from .. " pieces worn, " .. l.to .. " after"
+				.. (l.lost and (", losing (" .. l.from .. ") " .. l.lost) or "") .. ". The gain above already counts it.", BP.Color("warning"), true)
+		end
+		if e.inBags then GameTooltip:AddLine("You own it (bags, bank or your spec's gear set): equip it, nothing to get.", BP.Color("success"), true) end
 		if e.src then
 			GameTooltip:AddLine(" ")
 			GameTooltip:AddLine("Click for the details: " .. (stop and "the quest chain, what it asks and Polestar's guide" or "where to go and Polestar's guide"), BP.Color("accent"), true)
@@ -809,12 +839,14 @@ local function makeRow(parent, i)
 				GameTooltip:AddLine(BP.InlineIcon("icon-goto", 12, "place") .. " Show the way: Polestar's arrow to " .. (stop and stop.name or "it"), BP.Color("accent"))
 			end
 		end
-		GameTooltip:AddLine("Right-click: pin, skip, pick another or set this slot's effort", 0.6, 0.6, 0.6, true)
+		GameTooltip:AddLine(e.have and not e.chase and "Right-click: look for an upgrade, pin, skip or set this slot's effort"
+			or "Right-click: pin, skip, pick another or set this slot's effort", 0.6, 0.6, 0.6, true)
 		GameTooltip:Show(); BP.Compare(GameTooltip)
 	end)
 	r:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	r:SetScript("OnClick", function(self, button)
 		local e = self.entry
+		if button == "RightButton" and e and not e.empty then rowMenu(e) return end
 		if not (e and e.pick) then return end
 		if button == "RightButton" then rowMenu(e)
 		elseif IsModifiedClick("CHATLINK") then
@@ -832,7 +864,8 @@ local function fillRow(r, e)
 	r.entry = e
 	r:SetAlpha(1)
 	-- A slot whose effort was set by hand says so under its name.
-	r.slot:SetText(e.custom and (e.slot.label .. "\n" .. colored("accent", BP.EFFORT_LABEL[e.effort] or "")) or e.slot.label)
+	r.slot:SetText(e.chase and (e.slot.label .. "\n" .. colored("accent", "Upgrade"))
+		or e.custom and (e.slot.label .. "\n" .. colored("accent", BP.EFFORT_LABEL[e.effort] or "")) or e.slot.label)
 	r.effort:Hide(); r.pct:Hide(); r.flag:SetText(""); r.gain:SetText("")
 	r.go:SetShown(e.pick ~= nil and e.src ~= nil and not e.have and BP.NextPlaceText ~= nil and BP.NextPlaceText(e) ~= nil)
 	r.bar:Set(nil)
@@ -844,14 +877,16 @@ local function fillRow(r, e)
 	if not e.pick then
 		r.icon:SetTexture(136813) -- empty slot art
 		r.icon:SetDesaturated(true)
-		r.name:SetText(e.empty and "Not used with your weapon setup" or "Nothing fits these choices")
+		r.name:SetText(e.empty and "Not used with your weapon setup"
+			or e.chase and "No upgrade in your content (raids, PvP...): right-click to stop looking" or "Nothing fits these choices")
 		r.name:SetTextColor(BP.Color("textMuted"))
 		r.src:SetText("")
 		return
 	end
-	local id = e.pick.id
+	local id = e.keep or e.pick.id
+	local yours = e.keep or (e.have and not e.inBags and not e.chase) -- nothing to get: the row is what you have
 	r.icon:SetTexture(itemIcon(id))
-	r.icon:SetDesaturated(e.pick.src == nil and e.why ~= "bundled")
+	r.icon:SetDesaturated(not yours and e.pick.src == nil and e.why ~= "bundled")
 	r.name:SetText(itemName(id))
 	r.name:SetTextColor(itemColor(id))
 	local extra = ""
@@ -864,7 +899,13 @@ local function fillRow(r, e)
 	if e.bundle then
 		extra = extra .. "  ·  " .. BP.InlineIcon("layers", 12, "npc") .. " |c" .. BP.Hex("npc") .. "with " .. (#e.bundle.members - 1) .. " more|r"
 	end
-	r.src:SetText(sourceText(e.src) .. extra)
+	if e.setLoss and not e.have then
+		extra = extra .. "  ·  |c" .. BP.Hex("warning") .. "leaves " .. e.setLoss.name .. ": " .. e.setLoss.from .. " to " .. e.setLoss.to .. " pieces|r"
+	end
+	if yours then extra = "" end
+	local pinnedHere = e.why == "pinned"
+	r.src:SetText(yours and (pinnedHere and colored("accent", "Pinned: right-click to unpin and let the plan compare")
+		or colored("success", "You have it: nothing in your settings beats it")) or (sourceText(e.src) .. extra))
 	local pct = math.floor((e.pct or 1) * 100 + 0.5)
 	local pctText = pct .. "%"
 	if e.pick.linePct and #e.pick.linePct > 1 then
@@ -890,8 +931,9 @@ local function fillRow(r, e)
 			r.effort:Set(label, tier == "low" and "success" or tier == "medium" and "warning" or "danger", 0.08)
 		end
 	end
+	if yours then r.pct:Hide(); r.effort:Hide(); r.go:Hide() end -- (figures for getting it: nothing to get)
 	if e.have then
-		r.gain:SetText("have"); r.gain:SetTextColor(BP.Color("textMuted"))
+		r.gain:SetText(e.inBags and "owned" or "have"); r.gain:SetTextColor(BP.Color(e.inBags and "success" or "textMuted"))
 	elseif (e.value or 0) > 0 and e.gains and e.gain ~= nil then
 		r.gain:SetText(BP.GainText(e, true)); r.gain:SetTextColor(BP.Color(e.small and "textMuted" or "success"))
 	end
@@ -899,7 +941,7 @@ local function fillRow(r, e)
 	elseif e.why == "pinned" then r.flag:SetText(inlineIcon("lock", 13, "accent"))
 	end
 	local later = plan and plan.limited and e.order == nil and not e.have
-	r:SetAlpha((later or e.small) and 0.45 or 1)
+	r:SetAlpha((later or e.small) and 0.45 or (e.have and not e.chase) and 0.6 or 1)
 	if later then r.effort:Set(e.overGold and "Over budget" or "Another day", "textMuted") end
 	if e.small then r.effort:Set(e.passedBy and "Outdone" or ("Under " .. (plan and plan.minUpgrade or BP.Settings().minUpgrade or 0) .. "%"), "textMuted") end
 	-- Names arrive late for uncached items.
@@ -1144,6 +1186,67 @@ local function renderGuide(page)
 		end
 		r:Show()
 		y = y - G_ROW
+	end
+
+	-------------------------------------------------------------------
+	-- Your class's Tier 0.5 chain, while you're in it (or the plan picks a
+	-- piece of it): every step, the next one in full, from Polestar's guide.
+	local chain = BP.Sets and BP.Sets.Chain and BP.Sets.Chain()
+	local planT05 = false
+	for _, e in ipairs(plan and plan.slots or {}) do
+		if e.pick and not e.have and BP.Forever and BP.Forever.T05 and BP.Forever.T05[e.pick.id] then planT05 = true end
+	end
+	if chain and chain.total > 0 and ((chain.started and not chain.finished) or planT05) then
+		local st = BP.Settings()
+		head("qol-upgrade", "Tier 0.5: " .. chain.title, string.format("%d of %d steps done", chain.done, chain.total),
+			chain.finished and "success" or "accent")
+		-- A dot a step: done, next, later.
+		local dots = {}
+		for _, e in ipairs(chain.steps) do
+			dots[#dots + 1] = inlineIcon("disc-16", 8, e.state == "done" and "success" or e.state == "next" and "accent" or "textMuted")
+		end
+		add("small", "textMuted", table.concat(dots, ""), 0, 2)
+		local nx = chain.nextAt and chain.steps[chain.nextAt]
+		if nx then
+			add("body", "accent", "Next: " .. nx.title .. (nx.zone and colored("textMuted", "  ·  " .. nx.zone) or "")
+				.. (nx.group and colored("warning", "  ·  group of " .. nx.group) or ""), 0, 6)
+			if nx.note and nx.note ~= "" then add("small", "textDim", nx.note, 14, 2) end
+			for _, g in ipairs(nx.goals) do
+				local mark = g.done and inlineIcon("check", 10, "success") or inlineIcon("ring", 10, "textMuted")
+				local counts = (g.need and g.need > 1) and string.format("  %d/%d", math.min(g.have or 0, g.need), g.need) or ""
+				local line = mark .. "  " .. g.text .. counts
+					.. (g.from and not g.done and colored("textMuted", "  ·  from " .. g.from) or "")
+					.. (g.warn and colored("warning", "  ·  " .. g.warn) or "")
+				add("small", g.done and "textMuted" or "text", line, 14, 2)
+			end
+			-- What comes after, by name.
+			local after = {}
+			for i = chain.nextAt + 1, math.min(#chain.steps, chain.nextAt + 4) do after[#after + 1] = chain.steps[i].title end
+			if #after > 0 then add("small", "textMuted", "Then: " .. table.concat(after, "  ·  "), 14, 6) end
+		end
+		-- Every step, on demand.
+		local r = guideRow(page)
+		rowGlyph(r, st.chainAll and "chevron-down" or "chevron-right", "accent")
+		r.name:SetText(st.chainAll and "Hide the steps" or ("All " .. chain.total .. " steps"))
+		r.name:SetTextColor(BP.Color("accent"))
+		r.onClick = function() st.chainAll = not st.chainAll or nil; renderGuide(page) end
+		place(r)
+		local g = guideRow(page)
+		rowGlyph(g, "icon-goto", "accent")
+		g.name:SetText("Open Polestar's guide for the chain")
+		g.name:SetTextColor(BP.Color("accent"))
+		g.onClick = function() if BP.OpenPolestarGuide then BP.OpenPolestarGuide(chain.gid) end end
+		place(g)
+		if st.chainAll then
+			for i, e in ipairs(chain.steps) do
+				local mark = e.state == "done" and inlineIcon("check", 10, "success") or e.state == "next" and inlineIcon("chevron-right", 10, "accent")
+					or inlineIcon("ring", 10, "textMuted")
+				add("small", e.state == "done" and "textMuted" or e.state == "next" and "accent" or "text",
+					mark .. "  " .. i .. ". " .. e.title .. (e.zone and colored("textMuted", "  ·  " .. e.zone) or "")
+					.. (e.group and e.state ~= "done" and colored("warning", "  ·  group") or ""), 14, 1)
+			end
+		end
+		y = y - 8
 	end
 
 	-------------------------------------------------------------------
@@ -1481,7 +1584,7 @@ local function renderGuide(page)
 		end
 
 		head("star", "Items", #data.items .. (#data.items == 1 and " pick" or " picks"))
-		local KIND = { quests = "Quest", dungeons = "Dungeon", raids = "Raid", farming = "Farm", crafting = "Craft", vendors = "Vendor", pvp = "PvP", faire = "Faire" }
+		local KIND = { quests = "Quest", dungeons = "Dungeon", raids = "Raid", farming = "Farm", crafting = "Craft", vendors = "Vendor", pvp = "PvP", faire = "Faire", auction = "Auction House" }
 		for _, it in ipairs(data.items) do
 			local bits = { it.slot }
 			if KIND[it.kind] then bits[#bits + 1] = KIND[it.kind] end
@@ -2087,8 +2190,8 @@ local function optionBits(s)
 	bits[#bits + 1] = s.session and (s.session .. " h") or "any time"
 	bits[#bits + 1] = (s.goldBudget == 0 and "no gold") or (s.goldBudget and (s.goldBudget .. "g")) or "any gold"
 	if s.useWishLists then bits[#bits + 1] = "wishes" end
-	if s.hideHave then bits[#bits + 1] = "upgrades only" end
 	if s.preferIlvl then bits[#bits + 1] = "higher ilvl" end
+	if s.weaponSetup then bits[#bits + 1] = BP.SETUP_LABEL[s.weaponSetup] or s.weaponSetup end
 	if (s.minUpgrade or 0) > 0 then bits[#bits + 1] = "+" .. s.minUpgrade .. "% or more" end
 	if s.order == "fastest" then bits[#bits + 1] = "fastest first" elseif s.order == "impact" then bits[#bits + 1] = "biggest first" end
 	return bits
@@ -2112,6 +2215,7 @@ function BP.SettingsSummary(p)
 	for _, c in ipairs(BP.CONTENT) do if s.content[c.key] then where[#where + 1] = c.label end end
 	local line = (#where > 0 and table.concat(where, ", ") or "nothing chosen") .. "  ·  " .. table.concat(optionBits(s), " · ")
 	local changed = (p.target and p.target ~= BP.TargetLevel()) or (p.effort and p.effort ~= s.effort)
+		or (p.weaponPref ~= nil and p.weaponPref ~= (s.weaponSetup or false))
 		or (p.specMode and BP.EffectiveSpecMode and p.specMode ~= BP.EffectiveSpecMode()
 			-- a pinned spec whose line moved with a talent swap is the same plan
 			and not (p.specPin and p.specPin == (BP.PinnedSpec and BP.PinnedSpec())))
@@ -2160,12 +2264,16 @@ function layoutCard()
 		{ caps.effort, row(keyed(controls.effort, BP.EFFORTS), 0, 6), controls.effortHint },
 		{ caps.content, row((function() local o = {} for _, c in ipairs(BP.CONTENT) do o[#o + 1] = controls.content[c.key] end return o end)(), 0, 6) },
 	}
+	-- Weapons after Spec, when the class has more than one setup to choose.
+	if #controls.weaponKeys > 2 then
+		table.insert(groups, 3, { caps.weapons, row(keyed(controls.weapons, controls.weaponKeys), 0, 6) })
+	end
 	if s.showMore then
 		groups[#groups + 1] = { caps.session, row(keyed(controls.session, { 0, 1, 2, 4 }), 0, 6) }
 		groups[#groups + 1] = { caps.gold, row(keyed(controls.gold, { 0, 100, 300, -1 }), 0, 6) }
 		groups[#groups + 1] = { caps.order, row(keyed(controls.order, { "value", "fastest", "impact" }), 0, 6) }
 		groups[#groups + 1] = { caps.minUp, row(keyed(controls.minUp, { 0, 5, 10, 20 }), 0, 6) }
-		groups[#groups + 1] = { caps.prefs, row({ controls.wish, controls.hide, controls.ilvl }, 0, 6) }
+		groups[#groups + 1] = { caps.prefs, row({ controls.wish, controls.ilvl }, 0, 6) }
 	end
 	local LEFT, x, y = 16, 16, 14
 	for _, g in ipairs(groups) do
@@ -2222,10 +2330,10 @@ local function syncControls()
 	controls.effortHint:SetText(hours == math.huge and "·  anything, however long" or ("·  up to ~" .. hours .. " h per item"))
 	for _, c in ipairs(BP.CONTENT) do controls.content[c.key]:SetOn(s.content[c.key]) end
 	controls.wish:SetOn(s.useWishLists)
-	controls.hide:SetOn(s.hideHave)
 	for h, b in pairs(controls.session) do b:SetOn((s.session or 0) == h) end
 	for g, b in pairs(controls.gold) do b:SetOn((s.goldBudget == nil and g < 0) or s.goldBudget == g) end
 	controls.ilvl:SetOn(s.preferIlvl and true or false)
+	for k, b in pairs(controls.weapons) do b:SetOn((s.weaponSetup or "flbis") == k) end
 	-- More options: shown or folded, with what is set while folded.
 	local open = s.showMore and true or false
 	for _, w in ipairs(controls.advanced) do w:SetShown(open) end
@@ -3356,7 +3464,6 @@ function Refresh()
 		if controls.repHead then controls.repHead:Hide() end
 		for _, l in ipairs(repLines) do l:Hide() end
 		y = fillCompare(list, y)
-		if controls.leftOut then controls.leftOut:Hide() end
 		list:SetHeight(math.max(1, y))
 		pages.plan.scroll:UpdateThumb()
 		return
@@ -3370,47 +3477,20 @@ function Refresh()
 	controls.listHead:SetPoint("TOPLEFT", 0, -y); controls.listHead:SetPoint("TOPRIGHT", 0, -y)
 	controls.listHead:Show()
 	y = y + 26
-	-- Picks left out (under Upgrade at least, or outdone by gear you equipped)
-	-- fold into one line at the foot of the list.
-	local leftOut = 0
-	for _, e in ipairs(ordered) do if e.small and e.pick and not e.have then leftOut = leftOut + 1 end end
+	-- Every slot, always: one you have or one under Upgrade at least is
+	-- dimmed, there to right-click back into the plan.
 	for _, e in ipairs(ordered) do
-		local have = e.have
-		local hidden = e.small and e.pick and not have and not s.showLeftOut
-		if not (s.hideHave and have) and not hidden then
-			n = n + 1
-			local r = rows[n] or makeRow(list, n)
-			rows[n] = r
-			r:ClearAllPoints()
-			r:SetPoint("TOPLEFT", 0, -y)
-			r:SetPoint("TOPRIGHT", 0, -y)
-			r.stripe:SetShown(n % 2 == 0)
-			fillRow(r, e)
-			r:Show()
-			y = y + ROW_H
-		end
-		if e.pick and e.src and not have then count = count + 1 end
-	end
-	if not controls.leftOut then
-		controls.leftOut = CreateFrame("Button", nil, list)
-		controls.leftOut:SetHeight(26)
-		controls.leftOut.label = text(controls.leftOut, "small", "textMuted")
-		controls.leftOut.label:SetPoint("LEFT", 10, 0)
-		controls.leftOut:SetScript("OnClick", function() local st = BP.Settings(); st.showLeftOut = not st.showLeftOut or nil; Refresh() end)
-		controls.leftOut:SetScript("OnEnter", function(self) self.label:SetTextColor(BP.Color("text")) end)
-		controls.leftOut:SetScript("OnLeave", function(self) self.label:SetTextColor(BP.Color("textMuted")) end)
-	end
-	if leftOut > 0 then
-		local min = plan.minUpgrade or s.minUpgrade or 0
-		controls.leftOut.label:SetText(inlineIcon(s.showLeftOut and "chevron-down" or "chevron-right", 9, "textMuted") .. "  "
-			.. (s.showLeftOut and ("Hide the " .. leftOut .. " left out") or (leftOut .. " left out"))
-			.. "  ·  under +" .. min .. "%, or outdone by gear you equipped")
-		controls.leftOut:ClearAllPoints()
-		controls.leftOut:SetPoint("TOPLEFT", 0, -y); controls.leftOut:SetPoint("TOPRIGHT", 0, -y)
-		controls.leftOut:Show()
-		y = y + 26
-	else
-		controls.leftOut:Hide()
+		n = n + 1
+		local r = rows[n] or makeRow(list, n)
+		rows[n] = r
+		r:ClearAllPoints()
+		r:SetPoint("TOPLEFT", 0, -y)
+		r:SetPoint("TOPRIGHT", 0, -y)
+		r.stripe:SetShown(n % 2 == 0)
+		fillRow(r, e)
+		r:Show()
+		y = y + ROW_H
+		if e.pick and e.src and not e.have then count = count + 1 end
 	end
 	list:SetHeight(math.max(1, y))
 	pages.plan.scroll:UpdateThumb()
@@ -3442,7 +3522,6 @@ function BP.RaidWeeksText(p)
 end
 
 local rerun = false
-local goPressed = false -- Optimize pressed in ① Set up (on to ② when it ends)
 function BP.RunOptimize()
 	-- Asked while one runs (a quick swap back): run again once it ends, with the newest settings.
 	if BP.IsOptimizing() then rerun = true return end
@@ -3496,11 +3575,8 @@ function BP.RunOptimize()
 		local done = l and string.format("Done in %.1f s  ·  /bpath log for details", (l.totalMs or 0) / 1000) or ""
 		controls.status:SetText(err and ("|c" .. BP.Hex("danger") .. err .. "|r") or done)
 		if p then plan = p end
-		-- Optimize pressed in ① Set up: on to ② Gear up with the new plan.
-		if goPressed and not rerun then
-			goPressed = false
-			if p and not err and pages.plan and pages.plan:IsShown() then selectTab(BP.Settings().lastGear or "guide") end
-		end
+		-- Optimize keeps you on the Plan tab, the new plan in front of you
+		-- (Work through it moves on, when you choose).
 		-- A route already built follows the new plan (Polestar would show the old one),
 		-- once the last of quick swaps has run (each rebuild is a whole guide).
 		if p and BP.Settings().route and not rerun then
@@ -3984,6 +4060,38 @@ local function build()
 	end)
 	controls.specSets:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
+	-- Weapons: FLBiS's Weapons box, or one of the class's setups.
+	local cW = caption(body, "Weapons")
+	controls.weapons = {}
+	do
+		local _, classFile = UnitClass("player")
+		local keys = { "flbis" }
+		for _, k in ipairs(BP.WeaponChoices(classFile)) do keys[#keys + 1] = k end
+		controls.weaponKeys = keys
+		for _, k in ipairs(#keys > 2 and keys or {}) do
+			local label = k == "flbis" and "As FLBiS" or (BP.SETUP_LABEL[k] or k)
+			local b = pill(body, label, function() s.weaponSetup = (k ~= "flbis") and k or nil; syncControls() end)
+			b.tooltip = function(tt)
+				if k == "flbis" then
+					local FLB = BP.FLB()
+					local cur
+					if FLB and FLB.GetSpec then cur = select(2, FLB.GetSpec()) end
+					tt:AddLine("Weapons as Forever Leveling BiS has them")
+					tt:AddLine("The setup in FLBiS's Weapons box" .. (cur and (": " .. (BP.SETUP_LABEL[cur] or cur)) or "") .. ".", 0.7, 0.7, 0.7, true)
+				else
+					tt:AddLine("Plan for: " .. label)
+					tt:AddLine(k == "twohand" and "A two-handed weapon in your main hand, nothing in the off hand."
+						or k == "held" and "A one-handed weapon and an off-hand item (held in off-hand)."
+						or k == "shield" and "A one-handed weapon and a shield."
+						or "A one-handed weapon in each hand.", 0.7, 0.7, 0.7, true)
+					tt:AddLine("A spec that can't use it keeps FLBiS's setup. Optimize to use it.", 0.5, 0.5, 0.5, true)
+				end
+			end
+			controls.weapons[k] = b
+		end
+		if #keys <= 2 then cW:Hide() end
+	end
+
 	local c2 = caption(body, "Effort")
 	c2:SetPoint("TOPLEFT", LABEL_X, -94)
 	controls.effort = {}
@@ -4024,6 +4132,11 @@ local function build()
 		elseif here == false then tt:AddLine("The Faire is not in town this week (the game's calendar).", 0.98, 0.75, 0.3, true)
 		else tt:AddLine("Turn it on when the Faire is in town: its vendors are only there that week.", 1, 1, 1, true) end
 		tt:AddLine("Prizes bought with tickets count about 2 hours of turn-ins each.", 0.7, 0.7, 0.7, true)
+	end
+	controls.content.auction.tooltip = function(tt)
+		tt:AddLine("Auction House")
+		tt:AddLine("Bind-on-equip gear you can buy: a raid's or a world drop's BoE as well as crafted gear, at the price Polestar or Auctionator last saw.", 1, 1, 1, true)
+		tt:AddLine("Only items seen there count: browse or scan the Auction House, then Optimize again. Costs gold, so set a gold budget other than None.", 0.7, 0.7, 0.7, true)
 	end
 	controls.content.pvp.tooltip = function(tt)
 		local rank, name, progress = BP.PvPRank()
@@ -4084,9 +4197,7 @@ local function build()
 	c4:SetPoint("TOPLEFT", LABEL_X, -322)
 	controls.wish = pill(body, "Use FLBiS wish lists", function() s.useWishLists = not s.useWishLists; syncControls() end)
 	controls.wish:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -326)
-	controls.hide = pill(body, "Only show upgrades", function() s.hideHave = not s.hideHave; syncControls(); Refresh() end)
-	controls.hide:SetPoint("LEFT", controls.wish, "RIGHT", 6, 0)
-	for _, w in ipairs({ c4, controls.wish, controls.hide }) do controls.advanced[#controls.advanced + 1] = w end
+	for _, w in ipairs({ c4, controls.wish }) do controls.advanced[#controls.advanced + 1] = w end
 
 	local c5 = caption(body, "Time tonight")
 	c5:SetPoint("TOPLEFT", LABEL_X, -208)
@@ -4121,9 +4232,9 @@ local function build()
 	end
 
 	controls.ilvl = pill(body, "Prefer higher item level", function() s.preferIlvl = not s.preferIlvl; syncControls() end)
-	controls.ilvl:SetPoint("LEFT", controls.hide, "RIGHT", 6, 0)
+	controls.ilvl:SetPoint("LEFT", controls.wish, "RIGHT", 6, 0)
 	controls.advanced[#controls.advanced + 1] = controls.ilvl
-	controls.caps = { target = c1, spec = c6, effort = c2, content = c3, order = c9, minUp = c10, prefs = c4, session = c5, gold = c7 }
+	controls.caps = { target = c1, spec = c6, weapons = cW, effort = c2, content = c3, order = c9, minUp = c10, prefs = c4, session = c5, gold = c7 }
 	controls.ilvl.tooltip = function(tt)
 		tt:AddLine("Prefer higher item level")
 		tt:AddLine("Picks go by Forever Leveling BiS's score for your spec. With this on, when two items are within 2% of each other, the one with the higher item level wins (a little more armour, longer useful).", 0.7, 0.7, 0.7, true)
@@ -4139,7 +4250,7 @@ local function build()
 	end
 
 	-- Optimize + progress, under the card.
-	controls.go = primary(card, "Optimize", function() goPressed = true; BP.RunOptimize() end, 128)
+	controls.go = primary(card, "Optimize", function() BP.RunOptimize() end, 128)
 	controls.go:SetHeight(28)
 	controls.go:SetPoint("RIGHT", card, "TOPRIGHT", -14, -174)
 	controls.card = card
@@ -4314,6 +4425,8 @@ function BP.ResetUI()
 end
 
 -- The plan changed in place (a pick dropped by Moments' drift): redraw it.
+BP._PlanRows = function() return rows end -- (tests)
+BP._PlanControls = function() return controls end -- (tests)
 function BP.RefreshPlanView()
 	if frame and frame:IsShown() then Refresh() end
 end

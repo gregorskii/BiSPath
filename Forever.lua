@@ -546,7 +546,20 @@ function BP.ItemSources(id, direct)
 	if not (L and L.Sources) then return {} end
 	F.Patch(id)
 	local ok, rows = pcall(L.Sources, "item", id, direct)
-	return ok and rows or {}
+	rows = ok and rows or {}
+	-- Bind on equip and seen at the Auction House (Polestar's searches or
+	-- Auctionator's scans): a buy, a raid's or world drop's BoE too.
+	local K, M = Polestar and Polestar.Compat, Polestar and Polestar.Materials
+	local okB, bind = pcall(K and K.ItemBinding or function() end, id)
+	local okP, price = false, nil
+	if okB and bind == 2 then okP, price = pcall(M and M.Price or function() end, id, 1) end
+	if okP and type(price) == "number" and price > 0 then
+		local out = {}
+		for i, r in ipairs(rows) do out[i] = r end
+		out[#out + 1] = { type = "auction", label = "Auction House", effort = BP.AUCTION_SECONDS or 600, price = price, src = {}, guideable = false }
+		rows = out
+	end
+	return rows
 end
 
 -- Codex has been reloaded (a record decoded anew): patch again on next ask.
