@@ -266,6 +266,9 @@ BiS's own command.)
 | `/bpath reset all` | Both: settings back to defaults and the plan cleared |
 | `/bpath zone` | What the zone's upgrade list found, step by step |
 | `/bpath progress` | How much your gear improved since the last level, and since the first |
+| `/bpath recap` | What this session brought: slots done, Tier 0.5 steps, picks got, gear gained |
+| `/bpath export` | Your plan as text (Wowhead links optional) or a BiS Path string, to copy (Ctrl+C) into a file, Discord or a note |
+| `/bpath import` | Paste a BiS Path string: its items become your pins, and the plan is kept under Saved plans |
 | `/bpath alts` | Upgrades your other characters hold for this one |
 | `/bpath ah` | The Auction House upgrades window (it opens with the Auction House) |
 | `/bpath reset pace` | Forget your timed picks (estimates go back to Polestar's) |

@@ -842,7 +842,7 @@ end
 M.Progress = progress
 
 -- A pick arrived (the tracker's "Got it"): counted toward this level.
-function M.NoteGot() local p = progress(); p.got = (p.got or 0) + 1 end
+function M.NoteGot() local p = progress(); p.got = (p.got or 0) + 1; if BP.Journey then BP.Journey.NoteGot() end end
 
 -- The level's mark, and the line comparing it with the level before.
 function M.MarkLevel(lv)

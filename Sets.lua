@@ -1009,6 +1009,27 @@ end
 
 -- { gid, title, steps = { { title, note, zone, goals, state = "done" | "next"
 -- | "later", group } }, done, total, started, finished } or nil (no guide).
+-- What a summoned boss (Forever.lua's F.SUMMONED) still takes: seconds (0:
+-- you're at its step or past it), and the chain's steps done before it and
+-- that step's number. The steps before it at about SUMMON_STEP each.
+local SUMMON_STEP = 40 * 60
+function S.SummonLeft(sm)
+	if not sm then return 0 end
+	for _, id in ipairs(sm.have or {}) do if S.Have(id) then return 0 end end
+	local c = S.Chain and S.Chain()
+	local at
+	for i, st in ipairs(c and c.steps or {}) do
+		local t = (st.title or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		if t == sm.step then at = i; break end
+	end
+	if not at then return sm.guess or 0, nil, nil end
+	local left, done = 0, 0
+	for i = 1, at - 1 do
+		if c.steps[i].finished then done = done + 1 else left = left + 1 end
+	end
+	return left * SUMMON_STEP, done, at
+end
+
 function S.Chain(classFile)
 	local G, K = Polestar and Polestar.Guides, Polestar and Polestar.Compat
 	if not (G and G.Peek and G.Get) then return nil end

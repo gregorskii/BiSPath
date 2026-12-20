@@ -26,6 +26,9 @@ Events.lua
 Journal.lua
 Quests.lua
 Sets.lua
+Enchants.lua
+Journey.lua
+Export.lua
 Bis.lua
 Alts.lua
 AuctionUpgrades.lua

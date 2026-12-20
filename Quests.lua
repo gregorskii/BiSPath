@@ -54,7 +54,8 @@ function Q.Chips(en)
 		add("Escort: " .. (type(en.escortStep) == "string" and en.escortStep or "on the way") .. ", may be busy", "warning")
 	end
 	-- A step's item comes from nowhere the data knows: the time is a guess.
-	if en.rough then add("Source unknown: " .. (type(en.rough) == "string" and en.rough or "a step's item"), "warning") end
+	-- (Muted: a caveat on the time, not a warning; it was on most cards.)
+	if en.rough then add((type(en.rough) == "string" and en.rough or "a step's item") .. ": source unknown, time a guess", "textMuted") end
 	if Q.Solo(en) then add("Solo", "success") end
 	return chips
 end

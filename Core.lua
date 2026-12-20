@@ -23,7 +23,7 @@ local DEFAULTS = {
 	effort = "medium",              -- low | medium | high
 	target = nil,                   -- nil = the character's level
 	minPct = 80,                    -- flag picks below this share of the slot's best
-	content = { quests = true, dungeons = true, raids = false, farming = true, crafting = true, vendors = true, pvp = false, faire = false, auction = false },
+	content = { quests = true, dungeons = true, raids = false, farming = true, crafting = true, vendors = true, pvp = false, faire = false, auction = false, grinds = false },
 	minUpgrade = 5,                 -- skip picks under this % better than what you wear (0 = any): Medium's
 	order = "value",                -- value (gain per hour) | fastest | impact (biggest gain)
 	preferIlvl = false,             -- among picks within 2% of the best score, the higher item level
@@ -91,6 +91,9 @@ BP.CONTENT = {
 	{ key = "pvp", label = "PvP" },
 	{ key = "faire", label = "Faire" },
 	{ key = "auction", label = "Auction" },
+	-- Not a source: gear behind a long reputation grind (Revered and up, or
+	-- over 10 hours to earn), left out at any effort while off.
+	{ key = "grinds", label = "Rep grinds", tip = "Gear behind Revered or Exalted, or more than 10 hours of reputation to earn. Off: left out at any effort (rep is slower than a drop)." },
 }
 
 -- Is the Darkmoon Faire in town this week? From the game's calendar when the

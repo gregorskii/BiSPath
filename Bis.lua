@@ -189,6 +189,24 @@ V.OpenFLBiS = openFLBiS
 
 -- An item button: its icon in a quality frame, a rank badge in the corner,
 -- a tick when it's yours. role: "pick", "best", or nil for what you wear.
+-- An enchant's words for the tooltip and the middle: { { text, r, g, b } }.
+local VIOLET = { 0.72, 0.5, 1 }
+V.VIOLET = VIOLET
+function V.EnchantLines(v)
+	local out = {}
+	if not v then return out end
+	local G = { BP.Color("success") }
+	local M = { 0.7, 0.7, 0.7 }
+	if v.enchanted then
+		out[#out + 1] = { "Enchanted" .. (v.text and (": " .. v.text) or ""), G[1], G[2], G[3] }
+		if v.best then out[#out + 1] = { "Best for you: " .. v.best.what .. (v.best.price and ("  ·  " .. BP.Money(v.best.price) .. " at the AH") or ""), M[1], M[2], M[3] } end
+	elseif v.best then
+		out[#out + 1] = { "No enchant. Best for you: " .. v.best.what, VIOLET[1], VIOLET[2], VIOLET[3] }
+		out[#out + 1] = { (v.best.price and ("The scroll: " .. BP.Money(v.best.price) .. " at the Auction House, or ") or "The scroll from the Auction House, or ") .. "an enchanter", M[1], M[2], M[3] }
+	end
+	return out
+end
+
 local function makeIcon(parent)
 	local b = CreateFrame("Button", nil, parent)
 	b:SetSize(ICON, ICON)
@@ -208,6 +226,11 @@ local function makeIcon(parent)
 	b.raidMark:SetTexture(K.MEDIA .. "icon-elite"); b.raidMark:SetSize(12, 12)
 	b.raidMark:SetPoint("TOPLEFT", -3, 3)
 	b.raidMark:SetVertexColor(BP.Color("danger"))
+	-- The enchant, on what you wear: violet, an enchant to get; green, enchanted.
+	b.ench = b:CreateTexture(nil, "OVERLAY")
+	b.ench:SetTexture(K.MEDIA .. "sparkle"); b.ench:SetSize(13, 13)
+	b.ench:SetPoint("BOTTOMLEFT", -3, -3)
+	b.ench:Hide()
 	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	b:SetScript("OnEnter", function(self)
 		if not self.item then
@@ -237,13 +260,16 @@ local function makeIcon(parent)
 			GameTooltip:AddLine("BiS Path: you wear this" .. (self.done and "  ·  done" or (rank and ("  ·  your " .. rank)) or "  ·  not on the list"), BP.Color("accent"))
 		end
 		if self.held and not self.role then GameTooltip:AddLine(HELD_TIP, DONE_BLUE[1], DONE_BLUE[2], DONE_BLUE[3]) end
+		if not self.role and self.enchant then
+			for _, l in ipairs(V.EnchantLines(self.enchant)) do GameTooltip:AddLine(l[1], l[2], l[3], l[4], true) end
+		end
 		if self.other then GameTooltip:AddLine("You wear it in your other " .. (self.slotKey:find("finger") and "ring" or "trinket") .. " slot", BP.Color("success"))
 		elseif self.yours and self.role then GameTooltip:AddLine("You have it", BP.Color("success")) end
 		if self.raid then GameTooltip:AddLine("Raid gear", BP.Color("danger")) end
 		local note = self.role and BP.UnscoredNote and BP.UnscoredNote(self.item)
 		if note then local wr, wg, wb = BP.Color("warning"); GameTooltip:AddLine(note, wr, wg, wb, true) end
 		for _, w in ipairs(whereText(self.item, 2)) do GameTooltip:AddLine(w, 0.8, 0.8, 0.8, true) end
-		GameTooltip:AddLine(self.role and "Click: show the slot.  Right-click: pin it to the slot." or "Click: show the slot.", 0.5, 0.5, 0.5, true)
+		GameTooltip:AddLine(self.role and "Click: show the slot.  Right-click: pin it to the slot." or "Click: show the slot.  Right-click: swap to another item.", 0.5, 0.5, 0.5, true)
 		GameTooltip:Show()
 	end)
 	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -252,8 +278,14 @@ local function makeIcon(parent)
 			BP.LinkInChat(self.item)
 			return
 		end
+		-- Right-click what you wear (or an empty slot): every item for the slot.
+		if button == "RightButton" and not self.role and self.slotKey then
+			V.ShowSwap(self.slotKey)
+			return
+		end
 		if button == "RightButton" and self.role and self.item and self.slotKey then
 			BP.Settings().pins[self.slotKey] = self.item
+			BP.Settings().skips[self.item] = nil
 			BP.Print("Pinned " .. K.itemName(self.item) .. " to " .. (slotLabel(self.slotKey)) .. ". Optimizing your plan around it.")
 			if BP.RunOptimize then BP.RunOptimize() end
 			return
@@ -344,6 +376,152 @@ local function layoutRow(r, dir)
 	end
 end
 
+-- "Swap to": every item the plan's list has for a slot, the best few of
+-- each source side by side (as FLBiS lists them), and a click pins one.
+local SWAP_KINDS = { "owned", "quests", "dungeons", "crafting", "vendors", "auction", "farming", "faire", "raids", "pvp" }
+local SWAP_NAME = { skipped = "Skipped", owned = "Yours", quests = "Quests", dungeons = "Dungeons", crafting = "Crafted", vendors = "Vendors",
+	auction = "Auction House", farming = "Farming", faire = "Darkmoon Faire", raids = "Raids", pvp = "PvP" }
+local SWAP_COL_W, SWAP_ROW_H = 220, 24
+local swap
+local function hideSwap() if swap then swap:Hide(); swap.catcher:Hide() end end
+V.HideSwap = hideSwap
+
+-- The slot's choices by source, in SWAP_KINDS order: { { kind, items } }.
+function V.SwapColumns(e)
+	local byKind = {}
+	for _, c in ipairs(e and e.choices or {}) do
+		byKind[c.kind] = byKind[c.kind] or {}
+		table.insert(byKind[c.kind], c)
+	end
+	local cols = {}
+	for _, k in ipairs(SWAP_KINDS) do
+		if byKind[k] then cols[#cols + 1] = { kind = k, items = byKind[k] }; byKind[k] = nil end
+	end
+	for k, items in pairs(byKind) do cols[#cols + 1] = { kind = k, items = items } end
+	-- Items you skipped that go in this slot: last, to bring back.
+	local key = e and e.slot and (e.slot.key or e.slot)
+	local skips = key and BP.Settings().skips
+	if skips and BP.Sets and BP.Sets.SlotKey then
+		local base = tostring(key):gsub("%d", "")
+		local out = {}
+		for id in pairs(skips) do
+			local k = BP.Sets.SlotKey(id)
+			if k and k:gsub("%d", "") == base then out[#out + 1] = { id = id, kind = "skipped" } end
+		end
+		table.sort(out, function(a, b) return a.id < b.id end)
+		if #out > 0 then cols[#cols + 1] = { kind = "skipped", items = out } end
+	end
+	return cols
+end
+
+function V.ShowSwap(key)
+	local plan = BP.LastPlan
+	local e = entryFor(plan, key)
+	local cols = V.SwapColumns(e)
+	if #cols == 0 then
+		BP.Print("Nothing else on the list for " .. slotLabel(key) .. ". Optimize again to fill it.")
+		return
+	end
+	if not swap then
+		swap = CreateFrame("Frame", nil, UIParent)
+		swap:SetFrameStrata("FULLSCREEN_DIALOG")
+		swap.bg = K.tex(swap, "BACKGROUND", "bg"); swap.bg:SetAllPoints()
+		BP.Border(swap, 1, 1, 1, 0.14)
+		swap.title = K.text(swap, "label", "text"); swap.title:SetPoint("TOPLEFT", 12, -10)
+		swap.hint = K.text(swap, "small", "textMuted"); swap.hint:SetPoint("TOPLEFT", swap.title, "BOTTOMLEFT", 0, -3)
+		swap.catcher = CreateFrame("Button", nil, UIParent)
+		swap.catcher:SetAllPoints(UIParent)
+		swap.catcher:SetFrameStrata("FULLSCREEN")
+		swap.catcher:SetScript("OnClick", hideSwap)
+		swap:EnableKeyboard(true)
+		swap:SetScript("OnKeyDown", function(self, k)
+			if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(k ~= "ESCAPE") end
+			if k == "ESCAPE" then hideSwap() end
+		end)
+		swap.heads, swap.rows = {}, {}
+	end
+	for _, h in ipairs(swap.heads) do h:Hide() end
+	for _, r in ipairs(swap.rows) do r:Hide() end
+	local s = BP.Settings()
+	local pinned = s.pins and s.pins[key]
+	local pick = e and e.pick and e.pick.id
+	local ref = (e and e.ref and e.ref > 0) and e.ref or nil
+	local wornId = worn(key)
+	swap.title:SetText("Swap " .. slotLabel(key) .. " to")
+	swap.hint:SetText("Click one to pin it: your plan is made around it." .. (pinned and "  Right-click a pinned one to unpin." or ""))
+	local maxRows, ri = 0, 0
+	for ci, col in ipairs(cols) do
+		local h = swap.heads[ci]
+		if not h then h = K.text(swap, "small", "accent"); swap.heads[ci] = h end
+		h:ClearAllPoints(); h:SetPoint("TOPLEFT", 12 + (ci - 1) * SWAP_COL_W, -52)
+		h:SetText(string.upper(SWAP_NAME[col.kind] or tostring(col.kind)))
+		h:Show()
+		maxRows = math.max(maxRows, #col.items)
+		for i, c in ipairs(col.items) do
+			ri = ri + 1
+			local r = swap.rows[ri]
+			if not r then
+				r = CreateFrame("Button", nil, swap)
+				r:SetSize(SWAP_COL_W - 8, SWAP_ROW_H - 2)
+				r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+				r.hl = r:CreateTexture(nil, "HIGHLIGHT"); r.hl:SetAllPoints(); r.hl:SetColorTexture(1, 1, 1, 0.08)
+				r.icon = r:CreateTexture(nil, "ARTWORK"); r.icon:SetSize(18, 18); r.icon:SetPoint("LEFT", 2, 0)
+				r.name = K.text(r, "small", "text"); r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0); r.name:SetPoint("RIGHT", -40, 0)
+				r.name:SetWordWrap(false)
+				r.pct = K.text(r, "small", "textDim", "RIGHT"); r.pct:SetPoint("RIGHT", -4, 0)
+				r:SetScript("OnEnter", function(self)
+					GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+					if GameTooltip.SetItemByID then GameTooltip:SetItemByID(self.item) else GameTooltip:SetHyperlink("item:" .. self.item) end
+					GameTooltip:AddLine(self.skipped and "Skipped. Click: pin it.  Right-click: bring it back."
+						or self.isPin and "Pinned. Right-click: unpin." or "Click: pin to this slot.", 0.5, 0.5, 0.5, true)
+					GameTooltip:Show()
+				end)
+				r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+				swap.rows[ri] = r
+			end
+			r.item, r.isPin, r.skipped = c.id, c.id == pinned, c.kind == "skipped"
+			r:ClearAllPoints(); r:SetPoint("TOPLEFT", 8 + (ci - 1) * SWAP_COL_W, -68 - (i - 1) * SWAP_ROW_H)
+			r.icon:SetTexture(K.itemIcon(c.id))
+			local mine = c.id == wornId or (BP.Sets and BP.Sets.Have(c.id))
+			local cr, cg, cb = K.itemColor(c.id)
+			r.name:SetText(K.itemName(c.id) .. (mine and (" " .. BP.InlineIcon("check", 11, "success")) or "")
+				.. (c.id == pinned and (" " .. K.colored("accent", "pinned")) or (c.id == pick and (" " .. K.colored("textMuted", "pick")) or "")))
+			r.name:SetTextColor(cr, cg, cb)
+			r.pct:SetText((ref and c.score) and string.format("%d%%", math.floor(c.score / ref * 100 + 0.5)) or "")
+			r:SetScript("OnClick", function(self, button)
+				hideSwap()
+				if button == "RightButton" and self.skipped then
+					s.skips[self.item] = nil
+					BP.Print("Brought back " .. K.itemName(self.item) .. ". Optimizing your plan.")
+					if BP.RunOptimize then BP.RunOptimize() end
+					return
+				end
+				if button == "RightButton" then
+					if s.pins[key] == self.item then
+						s.pins[key] = nil
+						BP.Print("Unpinned " .. K.itemName(self.item) .. ". Optimizing your plan.")
+						if BP.RunOptimize then BP.RunOptimize() end
+					end
+					return
+				end
+				s.pins[key] = self.item
+				s.skips[self.item] = nil
+				BP.Print("Pinned " .. K.itemName(self.item) .. " to " .. slotLabel(key) .. ". Optimizing your plan around it.")
+				if BP.RunOptimize then BP.RunOptimize() end
+			end)
+			r:Show()
+		end
+	end
+	swap:SetSize(math.max(300, #cols * SWAP_COL_W + 8), 76 + maxRows * SWAP_ROW_H)
+	swap:ClearAllPoints()
+	local x, cy = GetCursorPosition()
+	local sc = UIParent:GetEffectiveScale()
+	swap:SetPoint("TOP", UIParent, "BOTTOMLEFT", x / sc, cy / sc)
+	swap:SetClampedToScreen(true)
+	swap.catcher:Show()
+	swap:Show()
+end
+
 local function specName(spec)
 	spec = tostring(spec or "")
 	return (BP.SPEC_NAMES and BP.SPEC_NAMES[spec:lower()]) or (spec:gsub("^%l", string.upper))
@@ -364,6 +542,8 @@ function V.Build(p)
 	ui.note:SetPoint("RIGHT", p, "RIGHT", -180, 0) -- (clear of the FLBiS button)
 	ui.legend = K.text(p, "small", "textMuted")
 	ui.legend:SetPoint("BOTTOMLEFT", INSET, 6)
+	ui.legend:SetPoint("RIGHT", p, "RIGHT", -INSET, 0) -- kept inside the window
+	ui.legend:SetWordWrap(false)
 	ui.flbis = K.pill(p, "Open FLBiS", openFLBiS)
 	ui.flbis:SetHeight(22); ui.flbis:SetWidth(ui.flbis.label:GetStringWidth() + 26)
 	ui.flbis:SetPoint("TOPRIGHT", -INSET, -INSET)
@@ -456,6 +636,14 @@ function V.Build(p)
 	end)
 	d.model:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	d.title = K.text(d.text, "label", "text"); d.title:SetPoint("TOPLEFT", 12, -10)
+	d.swap = K.pill(d.text, "Swap to", function() if state.slot then V.ShowSwap(state.slot) end end)
+	d.swap:SetHeight(20); d.swap:SetWidth(d.swap.label:GetStringWidth() + 24)
+	d.swap:SetPoint("TOPRIGHT", -8, -8)
+	d.swap.tooltip = function(tt)
+		tt:AddLine("Swap to")
+		tt:AddLine("Every item on the list for this slot, the best of each source. Click one to pin it.", 0.7, 0.7, 0.7, true)
+	end
+	d.title:SetPoint("RIGHT", d.swap, "LEFT", -8, 0); d.title:SetWordWrap(false); d.title:SetJustifyH("LEFT")
 	d.sub = K.text(d.text, "small", "textMuted"); d.sub:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -3)
 	d.sub:SetPoint("RIGHT", -8, 0); d.sub:SetJustifyH("LEFT")
 	d.lines = {}
@@ -539,12 +727,23 @@ function V.Render()
 	-- Rows down each side; the weapons under the middle.
 	local first
 	local doneCount, slotCount, upgrades = 0, 0, 0
+	local ench = (BP.Enchants and BP.Enchants.All(plan)) or {}
+	V.lastEnchants = ench
 	local function draw(key, r, x, y, anchor)
 		local v = slotView(plan, key)
 		local otherWorn = PAIR[key] and worn(PAIR[key]) or nil
 		r.slotKey = key
 		r.worn.slotKey = key
 		fill(r.worn, v.worn, nil, { shown = v.wornRank and v.shownRank[v.wornRank], tied = v.wornRank and v.tied[v.wornRank], done = v.finished, held = v.base ~= nil and not v.done })
+		-- The enchant on what you wear (the slots that take one).
+		local en = ench[key]
+		r.worn.enchant = (v.worn and en) or nil
+		local mark = r.worn.enchant and (en.enchanted or en.best)
+		r.worn.ench:SetShown(mark and true or false)
+		if mark then
+			if en.enchanted then r.worn.ench:SetVertexColor(BP.Color("success"))
+			else r.worn.ench:SetVertexColor(VIOLET[1], VIOLET[2], VIOLET[3]) end
+		end
 		-- Already wearing the slot's best, or the plan's pick for it: gold.
 		-- Holding its base, with only the upgrade quest left: blue.
 		local c = v.done and DONE_GOLD or DONE_BLUE
@@ -607,8 +806,9 @@ function V.Render()
 		.. (weapons and (weapons .. "  ·  ") or "")
 		.. K.colored(doneCount == slotCount and "success" or "text", doneCount .. " of " .. slotCount .. " slots done")
 		.. (upgrades > 0 and K.colored("textMuted", " (" .. upgrades .. " waiting on an upgrade quest)") or "") .. setNote)
-	ui.legend:SetText("What you wear, then your plan's pick, then the slot's " .. K.colored("accent", "BiS") .. " when it's another item.    "
-		.. "|cffffd100Gold frame|r: done    |cff4099ffBlue|r: lower rank in bags or bank    " .. BP.InlineIcon("check", 11, "success") .. " you have it    Right-click: pin")
+	ui.legend:SetText("Worn, pick, " .. K.colored("accent", "BiS") .. "    "
+		.. "|cffffd100Gold|r done    |cff4099ffBlue|r lower rank owned    " .. BP.InlineIcon("check", 11, "success") .. " have it    "
+		.. "|cffb880ff" .. "Enchant|r to get    Right-click: pin, or swap on what you wear")
 	-- The middle: the chosen slot, else the first with something to get.
 	if not (state.slot and ui.rows[state.slot]) then state.slot = first or "head" end
 	for k, r in pairs(ui.rows) do r.wash:SetShown(k == state.slot) end
@@ -648,12 +848,21 @@ function V.Render()
 			or (v.wornRank and K.colored("textMuted", "  ·  your " .. rankText(v.wornRank))) or K.colored("textMuted", "  ·  not on the list")))
 		or "Nothing worn"
 	if v.base then wornLine = (v.worn and wornLine or "Nothing worn") .. "\n" .. K.colored("success", baseText(v.base, v.baseMissing)) end
+	-- The enchant: what's on it, else the best to put on.
+	local en = v.worn and V.lastEnchants and V.lastEnchants[key]
+	local enLine = en and V.EnchantLines(en)[1]
+	if enLine then
+		wornLine = wornLine .. "\n" .. BP.InlineIcon("sparkle", 11) .. " " .. string.format("|cff%02x%02x%02x%s|r",
+			math.floor(enLine[2] * 255), math.floor(enLine[3] * 255), math.floor(enLine[4] * 255), enLine[1])
+			.. ((not en.enchanted and en.best and en.best.price) and K.colored("textMuted", "  ·  " .. BP.Money(en.best.price)) or "")
+	end
 	d.sub:SetText(wornLine)
+	d.swap:SetShown(v.e ~= nil and v.e.choices ~= nil and #v.e.choices > 0)
 	-- The lines: the pick, then the best when it's another item.
 	local lines = {}
 	if v.pick then lines[#lines + 1] = { id = v.pick, label = (v.pick == v.best) and "BiS" or "Pick", pick = true, rank = v.pickRank } end
 	if v.best and v.best ~= v.pick then lines[#lines + 1] = { id = v.best, label = "BiS", rank = 1 } end
-	local y = 46
+	local y = 46 + (enLine and 14 or 0)
 	for i, l in ipairs(d.lines) do
 		local it = lines[i]
 		if it then

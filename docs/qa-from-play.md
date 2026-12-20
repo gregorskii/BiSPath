@@ -155,3 +155,25 @@ Each entry lists what the player asked, what the answer was and where it came fr
 - **Answer (shipped, unreleased):** an Auction content switch (BoEs seen at the AH, raid and world drops too). With Raids on, the Gear tab's target is the raid BiS.
 - **Found:** Forever has no Molten Core, Blackwing Lair, Zul'Gurub, Ahn'Qiraj or Naxxramas (Forever.lua's GONE_INSTANCES): its raids are Onyxia's Lair, Hyjal Summit and Barrow Deeps, so a tier picker would offer raids that aren't there. Not built.
 - **Idea (for when Forever adds them):** raids by tier (MC, Onyxia, ZG, AQ20 first; then BWL, AQ40, Naxxramas) so the first raid step isn't Naxxramas gear; attunements (Onyxia, MC, BWL) as grind-first lines like reputation.
+
+## 15. "Eye of the Beast is BiS and I have it, so why Briarwood Reed?"
+
+- **Asked:** for Shadow, FLBiS rates Eye of the Beast as BiS. The player owns it, but the plan's trinket was Briarwood Reed.
+- **Found:** the plan picked only items whose quickest source fit the slot's effort, even ones you already own. Eye's source (the Drakkisath chain) was over Medium, so a quicker Briarwood Reed won. In the saved Shadow plan, Eye scored 23.02 and the Reed 15.
+- **Shipped (unreleased):** gear you own (worn, bags, bank, gear set) counts as a source that takes no time. It's picked at any effort and marked have.
+- **Asked too:** to be able to swap to any item FLBiS lists for a slot, not just the two the Gear tab shows.
+- **Shipped (unreleased):** Gear's "Swap to" (right-click what you wear, or the pill in the middle). It shows the best five of each source side by side, as FLBiS lists them. A click pins one.
+
+## 16. "Rockfury is raid gear, preraid is selected"
+
+- **Asked:** why a pre-raid plan picked Rockfury Bracers for Shadow wrist, and Belt of the Archmage for waist.
+- **Found:** Polestar has Rockfury from a Silithus quest ("Stalwart's Battlegear"), not a raid. It needs Revered with Cenarion Circle, Cenarion badges and a Mark of Remulos. The slots were on High effort, which has no time cap, so a ~55 h reputation grind was allowed. The player's experience: weeks of Western Plaguelands dungeons got them only to Revered with Argent Dawn. Reputation is much slower than a dungeon drop.
+- **Shipped (unreleased):** a Rep grinds content switch, off by default. Off, anything behind Revered or higher, or more than 10 h of reputation, is left out at any effort.
+- **Idea:** the reputation-time estimates look low next to "weeks for Revered with AD". Calibrate them from the player's real rep gains (the way Pace calibrates quest times).
+
+## 17. "Is it possible to solo It's Dangerous to Go Alone?"
+
+- **Asked:** whether the end of the Spirit of Aquementas chain needs a group. BiS Path tagged it Group because Polestar marks Blazerunner elite.
+- **Answer from play:** a level 60 Shadow priest killed Blazerunner (Silver Totem of Aquementas first), with a passer-by doing about 25%.
+- **Shipped (unreleased):** Forever.lua's F.SOLO_QUESTS. A quest there needs no group at or above its level (3962 at 58).
+- **Idea:** let the player mark a quest "I soloed it" from the quest row, and learn from it like pace does.

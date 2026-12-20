@@ -6,6 +6,77 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- Enchants. The Gear tab marks what you wear in each slot that takes an
+  enchant: a violet sparkle when it has none, green when it's enchanted. The
+  middle and the tooltip say what's on it, else the best one for your spec
+  and what its scroll costs. The best comes from Forever's enchant scrolls
+  (Polestar's catalogue), each scored by Forever Leveling BiS. The Checklist
+  gets an Enchants section: the slots you'll keep (you have the plan's pick)
+  with no enchant, the scroll for each, its Auction House price and a
+  Search button while the Auction House is open.
+- A path meter in the window's header: your plan's slots done, as a bar
+  ("Path 9/16"). Its tooltip has this session's progress; a click opens the
+  Gear tab.
+- A cheer (a chat line and a sound) when a slot gets done, when the whole
+  path does, and when a Tier 0.5 step is handed in (with the next step).
+- /bpath recap: what this session brought (slots done, Tier 0.5 steps,
+  picks got, gear gained).
+- Plan: Tonight pills beside Optimize (Any, 1 h, 2 h, 4 h): one click plans
+  the most gain into the time you have, as Edit's Session did.
+
+- Gear: Swap to. Right-click what you wear in a slot (or click Swap to in
+  the middle) for every item on the slot's list: the best five of each
+  source side by side (Quests, Dungeons, Crafted, Vendors...), as FLBiS
+  lists them, with a tick on the ones you have. A click pins one.
+
+- Export and Import (Plan tab's Export button, `/bpath export`, `/bpath import`).
+  Export copies your plan as text (slot, item, where from, time, gain; with
+  Wowhead links, the slot's BiS and done slots if you like), or as a BiS
+  Path string (!BP1!...) to keep in a file or send a friend. Import reads a
+  string back: its items become your pins (every slot, or only the ones it
+  had pinned), its spec and level are set, and the plan is optimized and
+  kept under Saved plans with its name. Add-ons can't touch files, so both
+  go through the clipboard (Ctrl+C out, Ctrl+V in).
+- Settings: a Rep grinds switch with the content switches, off by default.
+  Off, gear behind Revered or Exalted (or more than 10 hours of reputation
+  to earn) is left out at any effort, from picks, the BiS list and Swap to:
+  Rockfury Bracers (Revered with Cenarion Circle) no longer tops a pre-raid
+  wrist list, and the other items' percentages aren't measured against it.
+  Gear you own or pin stays in.
+
+- Summoned bosses: Lord Valthalak's drops (Leggings of Torment) wait on his
+  summon. The Tier 0.5 steps still before it are a grind chip ("Lord
+  Valthalak's summon", earned once like a key), and the pick says
+  "summoned: a hard fight, full group". Holding the Brazier of Beckoning or
+  his Amulet counts as having the summon.
+
+### Fixed
+- It's Dangerous to Go Alone (Spirit of Aquementas, Linken's Sword of
+  Mastery) no longer counts group time at level 58 and up: Blazerunner,
+  with the Silver Totem of Aquementas, is a solo kill at 60.
+- Gear you own (worn, bags, bank, your spec's gear set) is always a pick
+  when it's the best, whatever its source takes: Eye of the Beast in your
+  bags lost to a quicker Briarwood Reed because the Drakkisath chain was
+  over the slot's effort. It's marked have, with nothing to get. A ring in
+  your bags no longer shows as one to go and get.
+- A pin beats a skip: an item skipped once and pinned later is planned
+  (Don Mauricio's Band stayed out). Pinning clears its skip, and Swap to
+  lists skipped items for the slot so you can bring them back.
+
+### Changed
+- Plan: your slots come first. The effort cards (Low, Medium, High) move
+  under the slot rows, the grinds (reputation, skill, keys) are chips three
+  to a row instead of a line each, and "Done in" loses the log hint.
+- Plan: effort times are calmer: quick ones green, most plain, long ones
+  amber (red read as an error).
+- Checklist: the Tier 0.5 chain sits under the totals, a progress bar in
+  place of a dot a step, and the guide's note cut to its first sentences.
+- Quests: "Source unknown" is a quiet note on the time, not a warning.
+- Gear: the legend fits the window.
+- Tracker: a solid background (the quest tracker under it showed through),
+  and Guide me, Details and Link fit its width (Link was cut off).
+
 ## [0.2.36-alpha] - 2026-12-18
 
 ### Added

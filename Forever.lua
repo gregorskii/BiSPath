@@ -110,6 +110,18 @@ F.KEYS = {
 		note = "A rogue with 275 Lockpicking or an Arcanite Skeleton Key opens them too." },
 }
 
+-- Bosses you summon, not just reach: their drops wait on what the summon
+-- takes. Lord Valthalak (Upper Blackrock Spire): the Brazier of Beckoning,
+-- late in the Tier 0.5 chain, after Bodley's amulet pieces (Isalien, Mor
+-- Grayhoof, Kormok, Jarien and Sothos); then a hard fight for a full group.
+-- step: the chain step that summons him (its title); guess: the time when
+-- the chain can't be read.
+F.SUMMONED = {
+	["Lord Valthalak"] = { key = "summon-valthalak", name = "Lord Valthalak's summon", step = "Lord Valthalak", guess = 10 * 3600,
+		have = { 22048, 22049, 22050, 22056 }, -- Lord Valthalak's Amulet, the Brazier of Beckoning: the summon is yours
+		why = "Summoned in Upper Blackrock Spire with the Brazier of Beckoning, late in the Tier 0.5 chain (Bodley's amulet pieces first). A hard fight: bring a full, geared group." },
+}
+
 -- Reputation gates: item -> { faction, standing, npc }. Darkspear Raiders by
 -- slot as the rest of its stock (Friendly trinkets, Honored neck/ring/cloak,
 -- Revered weapons and off-hands, Exalted shoulders and gloves); Barkskin
@@ -128,6 +140,11 @@ F.GATES = {
 -- Dreams: the game's Elite tag (forever-db quest type 1; the quest log shows
 -- ELITE on Heroes of Darrowshire, seen in play 2026-12-10).
 F.ELITE_QUESTS = { [92169] = true, [92833] = true, [5168] = true, [5944] = true }
+
+-- Quests with an elite the data calls a group's that a character of this
+-- level solos: no group time. It's Dangerous to Go Alone (Blazerunner, with
+-- the Silver Totem of Aquementas): soloed at 60, seen in play 2026-12-20.
+F.SOLO_QUESTS = { [3962] = 58 }
 
 -- Standings quests name in their title but the data leaves out: the Argent
 -- Dawn's Armaments of Battle (Friend of the Dawn, Honored, Revered and

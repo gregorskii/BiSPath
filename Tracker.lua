@@ -262,7 +262,7 @@ local function build()
 
 	local bg = K.tex(frame, "BACKGROUND", "bg")
 	bg:SetAllPoints()
-	bg:SetAlpha(0.92)
+	bg:SetAlpha(1) -- solid: the quest tracker under it showed through
 	BP.Border(frame, 1, 1, 1, 0.12)
 
 	-- The bar: star, the current pick, progress, collapse, close.
@@ -1675,6 +1675,13 @@ function T.Refresh()
 		frame.open.label:SetText(save().open == current.pick.id and "Less" or "Details")
 		frame.open:SetWidth(frame.open.label:GetStringWidth() + 32)
 		frame.link:ClearAllPoints(); frame.link:SetPoint("LEFT", frame.open, "RIGHT", 8, 0)
+		-- The three fit the width: Guide me gives first, then Link goes (it's
+		-- on the item's shift-click too).
+		local room = (frame.body:GetWidth() or 0) - TEXT_X - INSET
+		local rest = frame.open:GetWidth() + 8 + frame.link:GetWidth() + 8
+		local goW = math.max(72, math.min(100, room - rest))
+		frame.go:SetWidth(goW)
+		frame.link:SetShown(room <= 0 or goW + rest <= room)
 		y = y + 28 + 10
 		clearDetails()
 		y = detailsSection(current, y, 0, false)

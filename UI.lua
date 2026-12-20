@@ -56,6 +56,16 @@ local function progressBar(parent, height)
 	return bar
 end
 
+-- A guide's note cut to its first sentences (about two lines); the whole
+-- of it is in Polestar's guide.
+function BP.ShortNote(note, max)
+	max = max or 200
+	note = tostring(note or "")
+	if #note <= max then return note end
+	local cut = note:sub(1, max):match("^(.*[%.!?])%s") or note:sub(1, max):match("^(.*)%s")
+	return (cut or note:sub(1, max)) .. " ..."
+end
+
 local function text(parent, role, colorName, justify)
 	local fs = parent:CreateFontString(nil, "OVERLAY")
 	BP.Font(fs, role or "body")
@@ -210,8 +220,8 @@ local function inlineIcon(name, size, colorName)
 end
 BP.InlineIcon = inlineIcon
 
-local KIND_LABEL = { quests = "Quest", dungeons = "Dungeon", raids = "Raid", farming = "Farm", crafting = "Craft", vendors = "Vendor", pvp = "PvP", faire = "Faire", auction = "Auction House" }
-local KIND_COLOR = { quests = "quest", dungeons = "npc", raids = "danger", farming = "place", crafting = "item", vendors = "textDim", pvp = "danger", faire = "item", auction = "warning" }
+local KIND_LABEL = { quests = "Quest", dungeons = "Dungeon", raids = "Raid", farming = "Farm", crafting = "Craft", vendors = "Vendor", pvp = "PvP", faire = "Faire", auction = "Auction House", owned = "Yours" }
+local KIND_COLOR = { quests = "quest", dungeons = "npc", raids = "danger", farming = "place", crafting = "item", vendors = "textDim", pvp = "danger", faire = "item", auction = "warning", owned = "success" }
 
 local function itemName(id)
 	local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
@@ -433,6 +443,12 @@ local function sourceText(src)
 	if lock and not BP.Sets.HasKey(lock) then
 		parts[#parts + 1] = inlineIcon("lock", 11, "warning") .. " " .. colored("warning", "needs " .. lock.name)
 	end
+	-- A summoned boss: the chain to the summon, and a hard fight.
+	local sn = src.summonNeed
+	if sn then
+		parts[#parts + 1] = inlineIcon("lock", 11, "warning") .. " " .. colored("warning", (sn.seconds or 0) > 0
+			and ("summoned: Tier 0.5 chain" .. (sn.at and (" step " .. sn.at) or "") .. " first") or "summoned: a hard fight, full group")
+	end
 	if src.kind == "pvp" then
 		local need, mine = src.rank or 0, BP.PvPRank()
 		if need > 0 then
@@ -580,7 +596,7 @@ local function rowMenu(entry)
 	if s.pins[entry.slot.key] == entry.pick.id then
 		items[#items + 1] = { text = "Unpin from " .. entry.slot.label, func = function() s.pins[entry.slot.key] = nil; BP.RunOptimize() end }
 	else
-		items[#items + 1] = { text = "Pin to " .. entry.slot.label, func = function() s.pins[entry.slot.key] = entry.pick.id; BP.RunOptimize() end }
+		items[#items + 1] = { text = "Pin to " .. entry.slot.label, func = function() s.pins[entry.slot.key] = entry.pick.id; s.skips[entry.pick.id] = nil; BP.RunOptimize() end }
 	end
 	items[#items + 1] = { text = "Skip this item", color = "danger", func = function() s.skips[entry.pick.id] = true; s.pins[entry.slot.key] = nil; BP.RunOptimize() end }
 	if entry.alts and #entry.alts > 0 then
@@ -589,7 +605,7 @@ local function rowMenu(entry)
 			local pct = entry.ref > 0 and math.floor(alt.score / entry.ref * 100 + 0.5) or 100
 			items[#items + 1] = {
 				text = string.format("%s  (%d%%, %s)", itemName(alt.id), pct, BP.EffortText(alt.src and alt.src.seconds)),
-				func = function() s.pins[entry.slot.key] = alt.id; BP.RunOptimize() end,
+				func = function() s.pins[entry.slot.key] = alt.id; s.skips[alt.id] = nil; BP.RunOptimize() end,
 			}
 		end
 	end
@@ -928,7 +944,8 @@ local function fillRow(r, e)
 		if e.src.weeks and e.src.weeks > 1 then
 			r.effort:Set("~" .. e.src.weeks .. " weeks est.", e.src.weeks <= 4 and "warning" or "danger", 0.08)
 		else
-			r.effort:Set(label, tier == "low" and "success" or tier == "medium" and "warning" or "danger", 0.08)
+			-- Calm: quick in green, the rest plain, long in amber (red read as an error).
+			r.effort:Set(label, tier == "low" and "success" or tier == "medium" and "textDim" or "warning", 0.06)
 		end
 	end
 	if yours then r.pct:Hide(); r.effort:Hide(); r.go:Hide() end -- (figures for getting it: nothing to get)
@@ -1147,6 +1164,7 @@ local function renderGuide(page)
 	for _, h in ipairs(page.heads or {}) do h:Hide() end
 	for _, t in ipairs(page.tiles or {}) do t:Hide() end
 	if page.auctionator then page.auctionator:Hide() end
+	if page.chainBar then page.chainBar:Set(nil) end
 	page.regions, page.rowN, page.headN = {}, 0, 0
 	local width = page.scroll:GetWidth() - 16
 	local y = -G_INSET
@@ -1189,64 +1207,69 @@ local function renderGuide(page)
 	end
 
 	-------------------------------------------------------------------
-	-- Your class's Tier 0.5 chain, while you're in it (or the plan picks a
-	-- piece of it): every step, the next one in full, from Polestar's guide.
-	local chain = BP.Sets and BP.Sets.Chain and BP.Sets.Chain()
-	local planT05 = false
-	for _, e in ipairs(plan and plan.slots or {}) do
-		if e.pick and not e.have and BP.Forever and BP.Forever.T05 and BP.Forever.T05[e.pick.id] then planT05 = true end
-	end
-	if chain and chain.total > 0 and ((chain.started and not chain.finished) or planT05) then
-		local st = BP.Settings()
-		head("qol-upgrade", "Tier 0.5: " .. chain.title, string.format("%d of %d steps done", chain.done, chain.total),
-			chain.finished and "success" or "accent")
-		-- A dot a step: done, next, later.
-		local dots = {}
-		for _, e in ipairs(chain.steps) do
-			dots[#dots + 1] = inlineIcon("disc-16", 8, e.state == "done" and "success" or e.state == "next" and "accent" or "textMuted")
+	-- Your class's Tier 0.5 chain (drawn under the totals, or alone).
+	local function chainSection()
+		-- Your class's Tier 0.5 chain, while you're in it (or the plan picks a
+		-- piece of it): every step, the next one in full, from Polestar's guide.
+		local chain = BP.Sets and BP.Sets.Chain and BP.Sets.Chain()
+		local planT05 = false
+		for _, e in ipairs(plan and plan.slots or {}) do
+			if e.pick and not e.have and BP.Forever and BP.Forever.T05 and BP.Forever.T05[e.pick.id] then planT05 = true end
 		end
-		add("small", "textMuted", table.concat(dots, ""), 0, 2)
-		local nx = chain.nextAt and chain.steps[chain.nextAt]
-		if nx then
-			add("body", "accent", "Next: " .. nx.title .. (nx.zone and colored("textMuted", "  ·  " .. nx.zone) or "")
-				.. (nx.group and colored("warning", "  ·  group of " .. nx.group) or ""), 0, 6)
-			if nx.note and nx.note ~= "" then add("small", "textDim", nx.note, 14, 2) end
-			for _, g in ipairs(nx.goals) do
-				local mark = g.done and inlineIcon("check", 10, "success") or inlineIcon("ring", 10, "textMuted")
-				local counts = (g.need and g.need > 1) and string.format("  %d/%d", math.min(g.have or 0, g.need), g.need) or ""
-				local line = mark .. "  " .. g.text .. counts
-					.. (g.from and not g.done and colored("textMuted", "  ·  from " .. g.from) or "")
-					.. (g.warn and colored("warning", "  ·  " .. g.warn) or "")
-				add("small", g.done and "textMuted" or "text", line, 14, 2)
+		if chain and chain.total > 0 and ((chain.started and not chain.finished) or planT05) then
+			local st = BP.Settings()
+			head("qol-upgrade", "Tier 0.5: " .. chain.title, string.format("%d of %d steps done", chain.done, chain.total),
+				chain.finished and "success" or "accent")
+			-- How far along: a bar (60 dots were a wall).
+			page.chainBar = page.chainBar or progressBar(child, 6)
+			local bar = page.chainBar
+			bar.track:ClearAllPoints()
+			bar.track:SetPoint("TOPLEFT", G_INSET, y - 4)
+			bar.track:SetWidth(math.max(40, width - 2 * G_INSET))
+			bar:Set(chain.total > 0 and chain.done / chain.total or 0, chain.finished and "success" or "accent")
+			y = y - 14
+			local nx = chain.nextAt and chain.steps[chain.nextAt]
+			if nx then
+				add("body", "accent", "Next: " .. nx.title .. (nx.zone and colored("textMuted", "  ·  " .. nx.zone) or "")
+					.. (nx.group and colored("warning", "  ·  group of " .. nx.group) or ""), 0, 6)
+				if nx.note and nx.note ~= "" then add("small", "textDim", BP.ShortNote(nx.note), 14, 2) end
+				for _, g in ipairs(nx.goals) do
+					local mark = g.done and inlineIcon("check", 10, "success") or inlineIcon("ring", 10, "textMuted")
+					local counts = (g.need and g.need > 1) and string.format("  %d/%d", math.min(g.have or 0, g.need), g.need) or ""
+					local line = mark .. "  " .. g.text .. counts
+						.. (g.from and not g.done and colored("textMuted", "  ·  from " .. g.from) or "")
+						.. (g.warn and colored("warning", "  ·  " .. g.warn) or "")
+					add("small", g.done and "textMuted" or "text", line, 14, 2)
+				end
+				-- What comes after, by name.
+				local after = {}
+				for i = chain.nextAt + 1, math.min(#chain.steps, chain.nextAt + 4) do after[#after + 1] = chain.steps[i].title end
+				if #after > 0 then add("small", "textMuted", "Then: " .. table.concat(after, "  ·  "), 14, 6) end
 			end
-			-- What comes after, by name.
-			local after = {}
-			for i = chain.nextAt + 1, math.min(#chain.steps, chain.nextAt + 4) do after[#after + 1] = chain.steps[i].title end
-			if #after > 0 then add("small", "textMuted", "Then: " .. table.concat(after, "  ·  "), 14, 6) end
-		end
-		-- Every step, on demand.
-		local r = guideRow(page)
-		rowGlyph(r, st.chainAll and "chevron-down" or "chevron-right", "accent")
-		r.name:SetText(st.chainAll and "Hide the steps" or ("All " .. chain.total .. " steps"))
-		r.name:SetTextColor(BP.Color("accent"))
-		r.onClick = function() st.chainAll = not st.chainAll or nil; renderGuide(page) end
-		place(r)
-		local g = guideRow(page)
-		rowGlyph(g, "icon-goto", "accent")
-		g.name:SetText("Open Polestar's guide for the chain")
-		g.name:SetTextColor(BP.Color("accent"))
-		g.onClick = function() if BP.OpenPolestarGuide then BP.OpenPolestarGuide(chain.gid) end end
-		place(g)
-		if st.chainAll then
-			for i, e in ipairs(chain.steps) do
-				local mark = e.state == "done" and inlineIcon("check", 10, "success") or e.state == "next" and inlineIcon("chevron-right", 10, "accent")
-					or inlineIcon("ring", 10, "textMuted")
-				add("small", e.state == "done" and "textMuted" or e.state == "next" and "accent" or "text",
-					mark .. "  " .. i .. ". " .. e.title .. (e.zone and colored("textMuted", "  ·  " .. e.zone) or "")
-					.. (e.group and e.state ~= "done" and colored("warning", "  ·  group") or ""), 14, 1)
+			-- Every step, on demand.
+			local r = guideRow(page)
+			rowGlyph(r, st.chainAll and "chevron-down" or "chevron-right", "accent")
+			r.name:SetText(st.chainAll and "Hide the steps" or ("All " .. chain.total .. " steps"))
+			r.name:SetTextColor(BP.Color("accent"))
+			r.onClick = function() st.chainAll = not st.chainAll or nil; renderGuide(page) end
+			place(r)
+			local g = guideRow(page)
+			rowGlyph(g, "icon-goto", "accent")
+			g.name:SetText("Open Polestar's guide for the chain")
+			g.name:SetTextColor(BP.Color("accent"))
+			g.onClick = function() if BP.OpenPolestarGuide then BP.OpenPolestarGuide(chain.gid) end end
+			place(g)
+			if st.chainAll then
+				for i, e in ipairs(chain.steps) do
+					local mark = e.state == "done" and inlineIcon("check", 10, "success") or e.state == "next" and inlineIcon("chevron-right", 10, "accent")
+						or inlineIcon("ring", 10, "textMuted")
+					add("small", e.state == "done" and "textMuted" or e.state == "next" and "accent" or "text",
+						mark .. "  " .. i .. ". " .. e.title .. (e.zone and colored("textMuted", "  ·  " .. e.zone) or "")
+						.. (e.group and e.state ~= "done" and colored("warning", "  ·  group") or ""), 14, 1)
+				end
 			end
+			y = y - 8
 		end
-		y = y - 8
 	end
 
 	-------------------------------------------------------------------
@@ -1255,9 +1278,13 @@ local function renderGuide(page)
 	if not data then
 		add("display", "text", "Nothing to check yet", 0, 16)
 		add("note", "textDim", "Press Optimize on the Plan tab: this page then lists the money, materials, reputations, professions and dungeons your picks take.", 0, 4)
+		y = y - 10
+		chainSection()
 	elseif #data.items == 0 then
 		add("display", "text", "Nothing left to chase", 0, 16)
 		add("note", "textDim", "Every slot is already as good as these choices allow. Try a higher target level, more effort or more kinds of content.", 0, 4)
+		y = y - 10
+		chainSection()
 	else
 		local cash = data.money
 		local total = cash.vendor + cash.ah
@@ -1280,6 +1307,7 @@ local function renderGuide(page)
 			{ total > 0 and money(total) or "none", cash.unpriced > 0 and (cash.unpriced .. " not priced yet") or "gold, known so far", total > 0 and "text" or "success" },
 			{ tostring(#reps), #reps == 1 and "reputation to earn" or "reputations to earn" },
 		})
+		chainSection()
 
 		-- Quests to have before your runs: each dungeon's, what's in your log,
 		-- what to pick up first (and from whom), what opens later.
@@ -1492,6 +1520,39 @@ local function renderGuide(page)
 		if not any then
 			head("icon-buy", "Shopping list", "nothing to buy", "success")
 			add("small", "textMuted", "Nothing to buy or gather: the quests and drops cover it.", G_TEXT - G_INSET - 18, 4)
+		end
+
+		-- Enchants: on what you'll keep (a slot you have the pick for) with
+		-- none on it, the best scroll for your spec (FLBiS's score).
+		local enchList, enchGold = {}, 0
+		if BP.Enchants then enchList, enchGold = BP.Enchants.ToGet(plan) end
+		if #enchList > 0 then
+			head("sparkle", "Enchants", #enchList .. (#enchList == 1 and " slot" or " slots") .. (enchGold > 0 and ("  ·  " .. money(enchGold)) or ""), "warning")
+			add("small", "textMuted", "On gear you'll keep. Scrolls sell at the Auction House, or an enchanter puts them on.", G_TEXT - G_INSET - 18, 2)
+			y = y - 4
+			for _, it in ipairs(enchList) do
+				local b = it.slot.best
+				local r = guideRow(page)
+				rowItem(r, b.id)
+				local label = it.key
+				for _, sd in ipairs(BP.SLOTS or {}) do if sd.key == it.key then label = sd.label end end
+				r.name:SetText(label .. ":  " .. b.what)
+				r.sub:SetText(colored("textMuted", b.name))
+				r.right:SetText(b.price and money(b.price) or colored("textMuted", "price unknown"))
+				r.search:SetShown(ahOpen and true or false)
+				r.mat = { item = b.id, left = 1 } -- (the search button's)
+				r.onClick = function()
+					if IsModifiedClick("CHATLINK") then BP.LinkInChat(b.id) return end
+					if ahOpen and M and M.Search then M.Search(b.id, 1) end
+				end
+				r.tip = function(tt)
+					tt:SetItemByID(b.id)
+					tt:AddLine(" ")
+					tt:AddLine("BiS Path: the best enchant for your " .. label:lower() .. " by your spec's score (Forever Leveling BiS)", BP.Color("accent"))
+					if ahOpen then tt:AddLine("Click: search the Auction House", 0.6, 0.6, 0.6) end
+				end
+				place(r)
+			end
 		end
 
 		if #reps > 0 then
@@ -2152,6 +2213,20 @@ local function selectTab(key)
 	if key == "quests" and BP.QuestsView then BP.QuestsView.Render() end
 end
 
+-- The header's path meter.
+function BP.RefreshHeader()
+	local m = frame and frame.meter
+	if not m then return end
+	local J = BP.Journey
+	local done, total = 0, 0
+	if J and plan then done, total = J.PathDone(plan) end
+	m:SetShown(total > 0)
+	if total == 0 then return end
+	local all = done >= total
+	m.label:SetText((all and colored("success", "Path done") or ("Path  " .. colored("text", done .. "/" .. total))))
+	m.bar:Set(done / total, all and "success" or "accent")
+end
+
 local function subtitle()
 	local FLB = BP.FLB()
 	local spec = FLB and FLB.GetSpec() or nil
@@ -2212,7 +2287,7 @@ function BP.SettingsSummary(p)
 	local title = "Level " .. tostring(p.target or BP.TargetLevel())
 		.. (spec and ("  ·  " .. spec) or "") .. "  ·  " .. (BP.PlanEffortText and BP.PlanEffortText(p) or BP.EFFORT_LABEL[p.effort or s.effort] or "")
 	local where = {}
-	for _, c in ipairs(BP.CONTENT) do if s.content[c.key] then where[#where + 1] = c.label end end
+	for _, c in ipairs(BP.CONTENT) do if s.content[c.key] and c.key ~= "grinds" then where[#where + 1] = c.label end end
 	local line = (#where > 0 and table.concat(where, ", ") or "nothing chosen") .. "  ·  " .. table.concat(optionBits(s), " · ")
 	local changed = (p.target and p.target ~= BP.TargetLevel()) or (p.effort and p.effort ~= s.effort)
 		or (p.weaponPref ~= nil and p.weaponPref ~= (s.weaponSetup or false))
@@ -2331,6 +2406,7 @@ local function syncControls()
 	for _, c in ipairs(BP.CONTENT) do controls.content[c.key]:SetOn(s.content[c.key]) end
 	controls.wish:SetOn(s.useWishLists)
 	for h, b in pairs(controls.session) do b:SetOn((s.session or 0) == h) end
+	for h, b in pairs(controls.tonight or {}) do b:SetOn((s.session or 0) == h) end
 	for g, b in pairs(controls.gold) do b:SetOn((s.goldBudget == nil and g < 0) or s.goldBudget == g) end
 	controls.ilvl:SetOn(s.preferIlvl and true or false)
 	for k, b in pairs(controls.weapons) do b:SetOn((s.weaponSetup or "flbis") == k) end
@@ -2456,6 +2532,7 @@ local function syncControls()
 	end
 	layoutCard()
 	frame.subtitle:SetText(subtitle())
+	BP.RefreshHeader()
 	tabCounts()
 	local n = 0
 	for _ in pairs(s.skips) do n = n + 1 end
@@ -2556,8 +2633,32 @@ function BP.RepSummary(p)
 			f.picks[#f.picks + 1] = e
 		end
 	end
+	-- A summoned boss (Lord Valthalak): the chain to its summon, a line too.
+	for _, e in ipairs(p.slots) do
+		local sn = e.pick and e.src and not e.have and not e.small and e.src.summonNeed
+		if sn and sn.inst then
+			local f = keys[sn.inst]
+			if not f then
+				f = { keyLock = true, summon = true, inst = sn.inst, name = sn.name, why = sn.why, sure = true, seconds = sn.seconds or 0, picks = {} }
+				keys[sn.inst] = f
+				out[#out + 1] = f
+			end
+			f.picks[#f.picks + 1] = e
+		end
+	end
 	for _, f in pairs(keys) do
-		local lock = BP.Sets and BP.Sets.Lock(f.inst)
+		if f.summon and BP.Forever and BP.Forever.SUMMONED and BP.Sets.SummonLeft then
+			for _, sm in pairs(BP.Forever.SUMMONED) do
+				if sm.key == f.inst then
+					local secs, done, at = BP.Sets.SummonLeft(sm)
+					f.seconds = secs
+					if at then f.have, f.standing = done, at - 1 end
+				end
+			end
+		end
+	end
+	for _, f in pairs(keys) do
+		local lock = not f.summon and BP.Sets and BP.Sets.Lock(f.inst)
 		if lock and BP.Sets.HasKey(lock) then f.seconds = 0 end
 		local ks = lock and BP.Sets.KeySteps(lock)
 		if ks then f.have, f.standing = ks.done, ks.total end
@@ -2931,7 +3032,7 @@ local function wrongGearLine(list, y)
 	return y + 30
 end
 
-local REP_LINE_H = 30
+local REP_CHIP_H, REP_CHIP_GAP = 52, 8
 local repLines = {}
 function BP.UI_RepLines() return repLines end
 
@@ -2962,25 +3063,31 @@ local function repStrip(list, y)
 	local kinds = {}
 	for _, k in ipairs({ "REPUTATION", "PVP RANK", "SKILL", "KEYS" }) do if has[k] then kinds[#kinds + 1] = k end end
 	local title = #kinds > 1 and (table.concat(kinds, ", ", 1, #kinds - 1) .. " AND " .. kinds[#kinds]) or kinds[1]
-	controls.repHead:SetText("Grind first: " .. title:lower() .. "  " .. colored("textMuted", "earned once, shared by every pick it unlocks"))
+	controls.repHead:SetText("Grind first: " .. title:lower() .. "  " .. colored("textMuted", "once, for every pick it unlocks"))
 	controls.repHead:Show()
 	y = y + 32
+	-- Chips, three to a row (two in a narrow window).
+	local listW = list:GetWidth() or 0
+	if listW <= 0 then listW = 600 end
+	local cols = listW < 460 and 2 or 3
+	local chipW = (listW - 20 - (cols - 1) * REP_CHIP_GAP) / cols
 	local STAND = BP.RepGates and BP.RepGates.STANDING_NAME or {}
 	for i, f in ipairs(reps) do
 		local l = repLines[i]
 		if not l then
 			l = CreateFrame("Button", nil, list)
-			l:SetHeight(REP_LINE_H)
+			l:SetHeight(REP_CHIP_H)
 			l.hl = l:CreateTexture(nil, "HIGHLIGHT"); l.hl:SetAllPoints(); l.hl:SetColorTexture(1, 1, 1, 0.05)
+			-- A chip: the name, its time and picks, a bar along the bottom.
+			l.bg = tex(l, "BACKGROUND", "panelAlt"); l.bg:SetAllPoints()
 			l.name = text(l, "body", "text")
-			l.name:SetPoint("LEFT", 10, 1)
-			l.name:SetWidth(250)
-			-- Name, a short bar, then the numbers: read as one line, left to right.
-			l.bar = progressBar(l, 6)
-			l.bar.track:SetPoint("LEFT", 270, 0)
-			l.bar.track:SetWidth(180)
+			l.name:SetPoint("TOPLEFT", 10, -7); l.name:SetPoint("RIGHT", -8, 0)
+			l.name:SetWordWrap(false)
 			l.info = text(l, "small", "textDim")
-			l.info:SetPoint("LEFT", l.bar.track, "RIGHT", 14, 1)
+			l.info:SetPoint("TOPLEFT", l.name, "BOTTOMLEFT", 0, -3); l.info:SetPoint("RIGHT", -8, 0)
+			l.info:SetWordWrap(false)
+			l.bar = progressBar(l, 4)
+			l.bar.track:SetPoint("BOTTOMLEFT", 10, 7); l.bar.track:SetPoint("RIGHT", -10, 0)
 			l:SetScript("OnClick", function(self)
 				local g = self.rep
 				if g and g.pvp then
@@ -2991,6 +3098,7 @@ local function repStrip(list, y)
 					BP.Print((g.name or "The profession") .. " " .. g.standing .. ": Polestar's profession guides level it, trainer to trainer.")
 					return
 				end
+				if g and g.summon then selectTab("guide") return end -- the Tier 0.5 chain is on the Checklist
 				if g and g.keyLock then
 					BP.OpenJournal(g.inst == "onyxias-lair" and "raid" or "dungeon", g.inst)
 					return
@@ -3004,7 +3112,7 @@ local function repStrip(list, y)
 				if not g then return end
 				GameTooltip:SetOwner(self, "ANCHOR_TOP")
 				GameTooltip:AddLine(g.name or "?")
-				GameTooltip:AddLine((g.keyLock and "The key" or g.pvp and ("Rank " .. g.standing) or g.prof and ("Skill " .. g.standing) or (STAND[g.standing] or "?")) .. " unlocks " .. #g.picks .. (#g.picks == 1 and " pick" or " picks") .. ":", 0.8, 0.8, 0.8)
+				GameTooltip:AddLine((g.summon and "The summon" or g.keyLock and "The key" or g.pvp and ("Rank " .. g.standing) or g.prof and ("Skill " .. g.standing) or (STAND[g.standing] or "?")) .. " unlocks " .. #g.picks .. (#g.picks == 1 and " pick" or " picks") .. ":", 0.8, 0.8, 0.8)
 				for _, e in ipairs(g.picks) do
 					GameTooltip:AddDoubleLine("   " .. itemName(e.pick.id), e.slot and e.slot.label or "", itemColor(e.pick.id))
 				end
@@ -3019,8 +3127,12 @@ local function repStrip(list, y)
 				if g.seconds and g.seconds > 0 and BP.RepGates and BP.RepGates.RateText and g.faction then
 					GameTooltip:AddLine("~" .. BP.EffortText(g.seconds):gsub("^~", "") .. " at " .. BP.RepGates.RateText(g.faction, g.have) .. " (estimated)", 0.6, 0.6, 0.6, true)
 				end
-				GameTooltip:AddLine("Earned once: each pick's time counts it, but you only grind it one time.", 0.6, 0.6, 0.6, true)
-				if g.keyLock then
+				if self.numbers then GameTooltip:AddLine(self.numbers, 0.8, 0.8, 0.8) end
+				GameTooltip:AddLine("Earned once: each pick's time counts it, but you only grind it one time. Times are estimates.", 0.6, 0.6, 0.6, true)
+				if g.summon then
+					if g.why then GameTooltip:AddLine(g.why, 1, 0.6, 0.2, true) end
+					GameTooltip:AddLine("Click: the Tier 0.5 chain, on the Checklist", BP.Color("accent"))
+				elseif g.keyLock then
 					if g.sure == false then GameTooltip:AddLine("Classic needs this key; Forever hasn't confirmed it yet.", 1, 0.6, 0.2, true) end
 					GameTooltip:AddLine("Click: the key's steps, in the Dungeons tab", BP.Color("accent"))
 				elseif not (g.pvp or g.prof) then GameTooltip:AddLine("Click: Polestar's reputation guide", BP.Color("accent")) end
@@ -3031,7 +3143,9 @@ local function repStrip(list, y)
 		end
 		l.rep = f
 		l:ClearAllPoints()
-		l:SetPoint("TOPLEFT", 0, -y); l:SetPoint("TOPRIGHT", 0, -y)
+		local col, rowN = (i - 1) % cols, math.floor((i - 1) / cols)
+		l:SetPoint("TOPLEFT", 10 + col * (chipW + REP_CHIP_GAP), -(y + rowN * (REP_CHIP_H + REP_CHIP_GAP)))
+		l:SetWidth(chipW)
 		local frac, value, target
 		if f.pvp then
 			value, target = BP.PvPPoints(), BP.PVP_RANK_POINTS[f.standing] or 1
@@ -3057,21 +3171,16 @@ local function repStrip(list, y)
 			l.name:SetText(colored("text", f.name or "?") .. colored("textMuted", "  " .. (STAND[f.have] or "?") .. " to ")
 				.. colored(done and "success" or "warning", STAND[f.standing] or "?"))
 		end
-		l.info:SetText((value and target and colored("textMuted", commas(value) .. " / " .. commas(target) .. "  ·  ") or "")
-			.. (done and colored("success", "done") or (BP.EffortText(f.seconds) .. colored("textMuted", " (estimated)")))
+		l.info:SetText((done and colored("success", "done") or BP.EffortText(f.seconds))
 			.. ((f.pvp and not done and f.need) and colored("textMuted", "  ·  week " .. f.need.week .. "+") or "")
-			.. colored("textMuted", "  ·  unlocks ") .. #f.picks .. colored("textMuted", #f.picks == 1 and " pick" or " picks")
-			.. ((f.keyLock and f.sure == false) and colored("warning", "  ·  may not be needed on Forever") or ""))
-		-- The bar gives way to the numbers in a narrow window.
-		local lw = l:GetWidth()
-		if lw and lw > 0 then
-			l.bar.track:SetWidth(math.max(40, math.min(180, lw - 270 - 14 - l.info:GetStringWidth() - 16)))
-		end
+			.. colored("textMuted", "  ·  " .. #f.picks .. (#f.picks == 1 and " pick" or " picks"))
+			.. ((f.keyLock and f.sure == false) and colored("warning", "  ·  maybe") or ""))
+		l.numbers = value and target and (commas(value) .. " / " .. commas(target)) or nil
 		l.bar:Set(frac or 0, done and "success" or "warning")
 		l:Show()
-		y = y + REP_LINE_H
 	end
-	return y + 6
+	local rowsN = math.ceil(#reps / cols)
+	return y + rowsN * (REP_CHIP_H + REP_CHIP_GAP) + 4
 end
 
 -- The road to 60: gearing's five stages in a row, how many of your worn
@@ -3453,9 +3562,11 @@ function Refresh()
 		end)
 	end
 	y = ladderStrip(list, y)
-	y = compareStrip(list, y)
-	-- Every slot at each effort, instead of the plan's rows.
-	local grid = s.compareView and controls.compare and controls.compare:IsShown()
+	-- Every slot at each effort, instead of the plan's rows (the effort
+	-- cards on top then; under the rows otherwise, the plan first).
+	local grid = s.compareView and BP.TierTotals(plan) ~= nil
+	if grid then y = compareStrip(list, y) end
+	grid = grid and controls.compare and controls.compare:IsShown()
 	controls.listHead:Hide()
 	if grid then
 		if setsBar then setsBar:Hide() end
@@ -3492,6 +3603,7 @@ function Refresh()
 		y = y + ROW_H
 		if e.pick and e.src and not e.have then count = count + 1 end
 	end
+	y = compareStrip(list, y + 14) -- the effort cards, under the plan
 	list:SetHeight(math.max(1, y))
 	pages.plan.scroll:UpdateThumb()
 	local together, alone = plan.seconds or 0, plan.alone or 0
@@ -3572,7 +3684,7 @@ function BP.RunOptimize()
 		controls.go:SetBusy(false)
 		controls.bar:Hide()
 		local l = BP.LastLog
-		local done = l and string.format("Done in %.1f s  ·  /bpath log for details", (l.totalMs or 0) / 1000) or ""
+		local done = l and string.format("Done in %.1f s", (l.totalMs or 0) / 1000) or ""
 		controls.status:SetText(err and ("|c" .. BP.Hex("danger") .. err .. "|r") or done)
 		if p then plan = p end
 		-- Optimize keeps you on the Plan tab, the new plan in front of you
@@ -3892,6 +4004,36 @@ local function build()
 	title:SetText("BiS Path")
 	frame.subtitle = text(header, "small", "textMuted")
 	frame.subtitle:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -4)
+	frame.subtitle:SetWordWrap(false)
+	-- The path meter: your plan's slots done, a bar; its tooltip, this session.
+	local meter = CreateFrame("Button", nil, header)
+	meter:SetSize(150, 16)
+	meter:SetPoint("TOPRIGHT", header, "TOPRIGHT", -16, -40)
+	meter.label = text(meter, "small", "textMuted", "RIGHT")
+	meter.label:SetPoint("RIGHT", 0, 0)
+	meter.bar = progressBar(meter, 5)
+	meter.bar.track:SetPoint("RIGHT", meter.label, "LEFT", -8, 0)
+	meter.bar.track:SetWidth(70)
+	meter:SetScript("OnClick", function() selectTab("bis") end)
+	meter:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+		local J = BP.Journey
+		local done, total = 0, 0
+		if J then done, total = J.PathDone() end
+		GameTooltip:AddLine("Your path: " .. done .. " of " .. total .. " slots done")
+		GameTooltip:AddLine("A slot is done when you wear your plan's pick, or nothing your settings allow beats what you have.", 0.7, 0.7, 0.7, true)
+		local lines, mins = {}, 0
+		if J then lines, mins = J.Recap() end
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine("This session" .. (mins > 0 and (" (" .. mins .. " min)") or ""), BP.Color("accent"))
+		if #lines == 0 then GameTooltip:AddLine("Nothing new yet.", 0.6, 0.6, 0.6) end
+		for _, l in ipairs(lines) do GameTooltip:AddLine(l, 0.9, 0.9, 0.9) end
+		GameTooltip:AddLine("Click: the Gear tab.  /bpath recap: this in chat.", 0.5, 0.5, 0.5, true)
+		GameTooltip:Show()
+	end)
+	meter:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	frame.meter = meter
+	frame.subtitle:SetPoint("RIGHT", meter, "LEFT", -12, 0)
 	local close = CreateFrame("Button", nil, header)
 	close:SetSize(24, 24)
 	close:SetPoint("TOPRIGHT", -10, -10)
@@ -4123,6 +4265,7 @@ local function build()
 		local b = pill(body, c.label, function() s.content[c.key] = not s.content[c.key]; syncControls() end)
 		if prev then b:SetPoint("LEFT", prev, "RIGHT", 6, 0) else b:SetPoint("LEFT", card, "TOPLEFT", CTRL_X, -136) end
 		controls.content[c.key] = b
+		if c.tip then b.tooltip = function(tt) tt:AddLine(c.label); tt:AddLine(c.tip, 0.7, 0.7, 0.7, true) end end
 		prev = b
 	end
 	controls.content.faire.tooltip = function(tt)
@@ -4306,8 +4449,33 @@ local function build()
 	controls.barFill:SetPoint("TOPLEFT"); controls.barFill:SetPoint("BOTTOMLEFT")
 	controls.barFill:SetWidth(1)
 	controls.bar:Hide()
+	-- Tonight: how long you have to play, one click (the same as Edit's
+	-- Session); the plan then orders the most gain into that time.
+	controls.tonight = {}
+	local SESSION_HOURS = { 0, 1, 2, 4 }
+	local prevTonight
+	for i = #SESSION_HOURS, 1, -1 do
+		local h = SESSION_HOURS[i]
+		local b = pill(p, h == 0 and "Any" or (h .. " h"), function()
+			s.session = (h > 0) and h or nil
+			syncControls()
+			BP.RunOptimize()
+		end, h == 0 and 40 or 34)
+		b:SetHeight(18)
+		if prevTonight then b:SetPoint("RIGHT", prevTonight, "LEFT", -4, 0) else b:SetPoint("TOPRIGHT", card, "BOTTOMRIGHT", -2, -4) end
+		b.tooltip = function(tt)
+			tt:AddLine(h == 0 and "Any time" or ("Tonight: " .. h .. (h == 1 and " hour" or " hours")))
+			tt:AddLine(h == 0 and "Plan every slot, however long it takes." or "Your plan puts the most gain it can into this time first, runs and quests bundled. The rest waits for another day.", 0.7, 0.7, 0.7, true)
+		end
+		controls.tonight[h] = b
+		prevTonight = b
+	end
+	controls.tonightLabel = text(p, "small", "textMuted", "RIGHT")
+	controls.tonightLabel:SetPoint("RIGHT", prevTonight, "LEFT", -8, 0)
+	controls.tonightLabel:SetText("Tonight")
+	controls.status:SetPoint("RIGHT", card, "BOTTOMRIGHT", -250, 0)
 	controls.resetSkips = text(p, "small", "npc", "RIGHT")
-	controls.resetSkips:SetPoint("TOPRIGHT", card, "BOTTOMRIGHT", -2, -7)
+	controls.resetSkips:SetPoint("RIGHT", controls.tonightLabel, "LEFT", -12, 0)
 	local rs = CreateFrame("Button", nil, p)
 	rs:SetAllPoints(controls.resetSkips)
 	rs:SetScript("OnClick", function() wipe(s.skips); BP.RunOptimize() end)
@@ -4366,6 +4534,13 @@ local function build()
 	end)
 	nextBtn:SetHeight(routeBtn:GetHeight())
 	nextBtn:SetPoint("RIGHT", routeBtn, "LEFT", -8, 0)
+	local exportBtn = pill(routeBtn:GetParent(), "Export", function() if BP.Export then BP.Export.Toggle() end end)
+	exportBtn:SetHeight(routeBtn:GetHeight())
+	exportBtn:SetPoint("RIGHT", nextBtn, "LEFT", -8, 0)
+	exportBtn.tooltip = function(tt)
+		tt:AddLine("Export")
+		tt:AddLine("Your plan as text to copy into a file, Discord or a note (Wowhead links if you like), or as a BiS Path string to import later. Import is in there too.", 0.7, 0.7, 0.7, true)
+	end
 	nextBtn.tooltip = function(tt)
 		tt:AddLine("Work through it")
 		tt:AddLine("On to the Checklist, Quests, Dungeons or Gear: the one you last used.", 0.7, 0.7, 0.7, true)
@@ -4494,12 +4669,15 @@ SlashCmdList.BISPATH = function(msg)
 	elseif msg == "reset pace" then BP.ForgetPace()
 	elseif msg == "zone" then if BP.Zone then BP.Zone.Explain() end
 	elseif msg == "progress" then if BP.Moments then BP.Moments.PrintProgress() end
+	elseif msg == "recap" or msg == "session" then if BP.Journey then BP.Journey.PrintRecap() end
+	elseif msg == "export" or msg == "share" then if BP.Export then BP.Export.Show() end
+	elseif msg == "import" then if BP.Export then BP.Export.Show("import") end
 	elseif msg == "ah" then if BP.AH then BP.AH.Show() end
 	elseif msg == "ahlog" then if BP.AH then BP.AH.PrintLog() end
 	elseif msg == "alts" then if BP.Alts then BP.Alts.Record(false); BP.Alts.Clear(); BP.Alts.Announce() end
 	elseif msg == "tracker" then if BP.Tracker then BP.Tracker.Toggle() end
 	elseif msg == "help" then
-		BP.Print("/bpath  ·  go  ·  list  ·  tracker  ·  log  ·  reset ui  ·  reset plan  ·  reset settings  ·  zone  ·  progress  ·  alts  ·  ah  ·  reset all  ·  reset pace  ·  reset cache")
+		BP.Print("/bpath  ·  go  ·  list  ·  tracker  ·  log  ·  reset ui  ·  reset plan  ·  reset settings  ·  zone  ·  progress  ·  recap  ·  export  ·  import  ·  alts  ·  ah  ·  reset all  ·  reset pace  ·  reset cache")
 	elseif msg == "go" or msg == "optimize" then BP.Toggle("plan"); BP.RunOptimize()
 	else BP.Toggle() end
 end

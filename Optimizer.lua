@@ -22,6 +22,12 @@ local BP = ns.BP
 
 local PER_GROUP_CATEGORY = 6 -- rough-ranked items kept per group and content kind
 local LIST_N = 5 -- a slot's BiS list as the BiS view fans it out: 1st to 5th
+local CHOICE_N = 5 -- the Gear tab's swap list: the best 5 of each source, as FLBiS shows them
+local CHOICE_SCAN = 30 -- items past the picks looked up for it, at most, per group
+-- Rep grinds off (Settings' content): a reputation this long to earn, or
+-- Revered and up (Rockfury Bracers' Cenarion Circle), left out at any effort.
+local GRIND_HOURS = 10
+local GRIND_STANDING = 7 -- Revered
 local EXACT_PER_GROUP = 10   -- items per group scored exactly and sourced
 local BUDGET_MS = 8          -- work per frame
 -- ...and per second, whatever the frame rate: Forever's client has a script
@@ -191,6 +197,7 @@ function questKind(questId)
 		end
 	end
 	if kind == "dungeons" then extra = DUNGEON_RUN elseif kind == "raids" then extra = RAID_RUN end
+	if group and kind == "quests" and BP.QuestSolo(questId) then group = false end
 	return kind, extra, group, where
 end
 
@@ -247,6 +254,13 @@ BP.StepDungeon = stepDungeon
 -- A quest done with a group: the game's own tag (Elite or Group, tag 1),
 -- else Forever.lua's ELITE_QUESTS. The game answers for quests it has seen
 -- (in your log, or cached), so the table covers the rest.
+-- Soloed at your level (Forever.lua's F.SOLO_QUESTS): its elite needs no group.
+function BP.QuestSolo(questId)
+	local F = BP.Forever
+	local at = F and F.SOLO_QUESTS and questId and F.SOLO_QUESTS[questId]
+	return at ~= nil and (UnitLevel and UnitLevel("player") or 0) >= at
+end
+
 function BP.QuestElite(questId)
 	local F = BP.Forever
 	if F and F.ELITE_QUESTS and F.ELITE_QUESTS[questId] then return true end
@@ -406,7 +420,7 @@ local function chainSeconds(questId)
 				if F and ((o.type == "kill" and F.NpcGone(o.id)) or (o.type == "item" and F.ItemGone(o.id))) then flags.gone = true end
 				if (o.type == "kill" and npcInstance(o.id) == "raids") or (o.type == "item" and raidOnly(o.id)) then flags.raid = true end
 				-- An elite to kill on the way: a group may be needed.
-				if o.type == "kill" and o.id and not flags.elite then
+				if o.type == "kill" and o.id and not flags.elite and not BP.QuestSolo(q.id) then
 					local npc = C.Npc(o.id)
 					if npc and npc.elite and not npc.instance then flags.elite = q.title or true; flags.eliteId = q.id end
 				end
@@ -419,7 +433,7 @@ local function chainSeconds(questId)
 				end
 			end
 			-- Or a quest the game tags Elite, or Forever.lua knows is (Ve'han's Fall).
-			if not flags.elite and q.id and BP.QuestElite(q.id) then flags.elite = q.title or true; flags.eliteId = q.id end
+			if not flags.elite and q.id and BP.QuestElite(q.id) and not BP.QuestSolo(q.id) then flags.elite = q.title or true; flags.eliteId = q.id end
 			-- A step done inside a dungeon (Nekrum's Medallion, from Zul'Farrak, on
 			-- the way to Saving Sharpbeak): the whole chain needs that run.
 			if q.id and not flags.dungeon then
@@ -1236,6 +1250,19 @@ local function judgeRow(row, target, bl, itemId, p)
 			if j.bundle then j.bundle.base = (j.bundle.base or 0) + secs end
 		end
 	end
+	-- A boss you summon (Lord Valthalak): the chain to the summon first,
+	-- earned once like a key, and a fight for a full group.
+	local sm = row.type == "drop" and BP.Forever and BP.Forever.SUMMONED and BP.Forever.SUMMONED[row.label or ""]
+	if sm then
+		j.group = true
+		local secs, done, at = 0, nil, nil
+		if BP.Sets and BP.Sets.SummonLeft then secs, done, at = BP.Sets.SummonLeft(sm) end
+		j.summonNeed = { key = "key:" .. sm.key, inst = sm.key, name = sm.name, seconds = secs, done = done, at = at, why = sm.why }
+		if secs > 0 then
+			j.seconds = j.seconds + secs
+			if j.bundle then j.bundle.base = (j.bundle.base or 0) + secs end
+		end
+	end
 	-- Your pace for this kind of content, learned from picks you finished.
 	local f, n = 1, 0
 	if BP.Pace then f, n = BP.Pace(BP.PaceKey(j)) end
@@ -1371,6 +1398,7 @@ local function grindsOf(j)
 	if j.rankNeed and (j.rankNeed.seconds or 0) > 0 then out[#out + 1] = { key = "pvp", seconds = j.rankNeed.seconds * f } end
 	if j.skillNeed and (j.skillNeed.seconds or 0) > 0 then out[#out + 1] = { key = j.skillNeed.key, seconds = j.skillNeed.seconds * f } end
 	if j.keyNeed and (j.keyNeed.seconds or 0) > 0 then out[#out + 1] = { key = j.keyNeed.key, seconds = j.keyNeed.seconds * f } end
+	if j.summonNeed and (j.summonNeed.seconds or 0) > 0 then out[#out + 1] = { key = j.summonNeed.key, seconds = j.summonNeed.seconds * f } end
 	return out
 end
 BP.GrindsOf = grindsOf
@@ -1868,7 +1896,8 @@ local function run(progress, opts)
 	for g in pairs(need) do
 		local seen, pool = {}, {}
 		local function add(e)
-			if e and not seen[e.id] and not bl.item[e.id] and not s.skips[e.id] then
+			-- (A pin beats a skip: pinning it again is asking for it.)
+			if e and not seen[e.id] and not bl.item[e.id] and (pinned[e.id] or not s.skips[e.id]) then
 				seen[e.id] = true; pool[#pool + 1] = e; all[#all + 1] = { e = e, off = (g == "woh") }
 			end
 		end
@@ -2005,6 +2034,19 @@ local function run(progress, opts)
 		end
 		return k
 	end
+	-- The kinds of source a list counts for an item: rows that fit you (the
+	-- other faction's, a race's or class's don't; a level, standing or skill
+	-- to earn does), with raids, PvP and the Auction House only when on.
+	local function rowKinds(rows)
+		local out = {}
+		for _, row in ipairs(rows or {}) do
+			local fits = not (row.available == false and not OK_WHY[row.why]) and rowFitsCharacter(row, me)
+			local k = fits and listKind(row)
+			if k and (k ~= "raids" or s.content.raids) and (k ~= "pvp" or s.content.pvp) and (k ~= "auction" or s.content.auction)
+				and not gateOnly(row, rows) then out[k] = true end
+		end
+		return out
+	end
 	local function listable(rows, itemId)
 		if classLocked(rows) then return false end
 		-- Forever's Tier 1 (crafted too): raid content.
@@ -2017,16 +2059,46 @@ local function run(progress, opts)
 		-- Yours already (worn, bags, bank): on the list however you got it,
 		-- a quest you have done or a drop gone since (Fordring's Seal).
 		if not lookup and BP.Sets and BP.Sets.Have(itemId) then return true end
-		if #rows == 0 then return false end
-		for _, row in ipairs(rows) do
-			-- As the plan judges a row: the other faction's, or a race's or
-			-- class's, is no way for you; a level, standing or skill to earn is.
-			local fits = not (row.available == false and not OK_WHY[row.why]) and rowFitsCharacter(row, me)
-			local k = fits and listKind(row)
-			if k and (k ~= "raids" or s.content.raids) and (k ~= "pvp" or s.content.pvp) and (k ~= "auction" or s.content.auction)
-				and not gateOnly(row, rows) then return true end
+		return next(rowKinds(rows)) ~= nil
+	end
+	-- A source behind a long reputation grind, with Rep grinds off: its need, or nil.
+	local function longGrind(j)
+		if s.content.grinds then return nil end
+		for _, n in ipairs(j and j.repNeeds or {}) do
+			if (n.standing or 0) >= GRIND_STANDING or (n.seconds or 0) > GRIND_HOURS * 3600 then return n end
 		end
-		return false
+		return nil
+	end
+	BP._longGrind = longGrind
+	-- Yours (worn, bags, bank, or your spec's gear set): picked at no cost.
+	local function ownedAny(id)
+		if lookup then return false end
+		if BP.Sets and BP.Sets.Have(id) then return true end
+		local rec = PS.ItemDB.Get(id)
+		local grp = rec and BP.INV_GROUP[rec.inv]
+		local own = grp and BP.OwnedItems and BP.OwnedItems()[grp]
+		return own and own[id] and true or false
+	end
+	-- The swap list (the Gear tab's "Swap to"): per group, per source kind,
+	-- the best CHOICE_N by score, as FLBiS lists each source's top items.
+	local choiceTop = {}
+	local function addChoice(g, id, score, rows)
+		if not listable(rows, id) then return end
+		local byKind = choiceTop[g] or {}
+		choiceTop[g] = byKind
+		local kinds = rowKinds(rows)
+		if not next(kinds) then kinds = { owned = true } end -- yours, however you got it
+		for k in pairs(kinds) do
+			local l = byKind[k] or {}
+			byKind[k] = l
+			if #l < CHOICE_N then l[#l + 1] = { id = id, score = score, kind = k } end
+		end
+	end
+	local function choicesFull(g)
+		local byKind = choiceTop[g]
+		if not byKind or not next(byKind) then return false end
+		for _, l in pairs(byKind) do if #l < CHOICE_N then return false end end
+		return true
 	end
 	local gi, groupCount = 0, 0
 	for _ in pairs(pools) do groupCount = groupCount + 1 end
@@ -2065,12 +2137,19 @@ local function run(progress, opts)
 		-- Sourced until even Low effort has its picks and alternatives: any
 		-- slot can be set to any effort (BP.SetSlotEffort), and what fits Low
 		-- fits Medium and High too.
-		local out, allowed = {}, 0
+		local out, allowed, past = {}, 0, 0
 		local want = (need[g] or 1) + 4
 		for _, x in ipairs(list) do
 			local e = x.e
-			local must = wish[e.id] or pinned[e.id]
-			if allowed >= want and #out > 0 and not must and #(listTop[g] or {}) >= LIST_N then break end
+			local mine = ownedAny(e.id)
+			local must = wish[e.id] or pinned[e.id] or mine
+			-- Past the picks and the list: only looked up for the swap list
+			-- (CHOICE_N per source, as FLBiS lists them), CHOICE_SCAN more at most.
+			local browse = false
+			if allowed >= want and #out > 0 and not must and #(listTop[g] or {}) >= LIST_N then
+				if past >= CHOICE_SCAN or choicesFull(g) then break end
+				past, browse = past + 1, true
+			end
 			local rows = cache.rows[e.id]
 			if rows then
 				count("source lookups (cached)")
@@ -2083,6 +2162,9 @@ local function run(progress, opts)
 				if ms > 15 then log.slow[#log.slow + 1] = { id = e.id, ms = ms } end
 			end
 			if lookup then rows = lookupRows(rows, e.id, me) end
+			if browse then
+				addChoice(g, e.id, x.score, rows)
+			else
 			-- open: the quickest source your content and gold allow, however long;
 			-- openBundle: the quickest of those that shares runs (bundling pass).
 			-- Each slot's effort then takes them or not (viewFor).
@@ -2103,21 +2185,34 @@ local function run(progress, opts)
 				end
 				cache.judged[jk] = judged
 			end
+			local grindOnly = #judged > 0 and not mine and not must
 			for _, j in ipairs(judged) do
 				if not bestAny or j.seconds < bestAny.seconds then bestAny = j end
-				if s.content[j.kind] and not (noGold and (j.gold or 0) > 0) then
+				if not longGrind(j) then grindOnly = false end
+				if s.content[j.kind] and not (noGold and (j.gold or 0) > 0) and (must or not longGrind(j)) then
 					if not open or j.seconds < open.seconds then open = j end
 					if j.bundle and (not openBundle or j.seconds < openBundle.seconds) then openBundle = j end
 				end
 			end
 			local lt = listTop[g] or {}
 			listTop[g] = lt
-			if #lt < LIST_N and listable(rows, e.id) then lt[#lt + 1] = { id = e.id, score = x.score } end
+			if #lt < LIST_N and not grindOnly and listable(rows, e.id) then lt[#lt + 1] = { id = e.id, score = x.score } end
+			if not grindOnly then addChoice(g, e.id, x.score, rows) end
+			-- Yours already (worn, bags, bank, your spec's gear set): nothing to
+			-- go and get, so it fits any effort, and needs no source to be picked.
+			if mine then
+				local base = open or bestAny
+				local o = {}
+				for k, v in pairs(base or { kind = "owned", gold = 0 }) do o[k] = v end
+				o.seconds, o.gold, o.owned = 0, 0, true
+				open, bestAny = o, bestAny or o
+			end
 			if bestAny then
 				local rec = e.rec or (scan.byId[e.id] and scan.byId[e.id].rec)
 				out[#out + 1] = { id = e.id, group = g, score = x.score, linePct = x.linePct, req = e.req, unique = e.unique, ilvl = rec and rec.ilvl or 0,
-					open = open, openBundle = openBundle, anySrc = bestAny, wish = wish[e.id], pinned = pinned[e.id] }
+					open = open, openBundle = openBundle, anySrc = bestAny, wish = wish[e.id], pinned = pinned[e.id], grind = grindOnly or nil }
 				if open and open.seconds <= lowCap then allowed = allowed + 1 end
+			end
 			end
 			tick()
 		end
@@ -2216,6 +2311,8 @@ local function run(progress, opts)
 		-- you wear Shadow): nothing to go and get. Equip it.
 		local inBags = not en.have and ownsIt(id)
 		if inBags then en.have, en.inBags = true, true end
+		-- Worn already (in the pair's other slot too): nothing to get either.
+		if not en.have and not lookup and BP.Sets and BP.Sets.Have(id) then en.have = true end
 		if not known then en.value = 0.5 end -- unknown gain: a small default, never zero
 		-- How much better than what you wear, in percent (as Polestar shows it:
 		-- the gain's share of the worn piece's score). An empty slot has none.
@@ -2272,7 +2369,8 @@ local function run(progress, opts)
 		for _, g in ipairs(slotGroups[slot.key]) do
 			for _, c in ipairs(scored[g] or {}) do
 				pool[#pool + 1] = viewFor(c, cap)
-				if c.score > ref then ref = c.score end
+				-- (Gear behind a pre-raid's grind isn't the yardstick for the others.)
+				if c.score > ref and not c.grind then ref = c.score end
 			end
 		end
 		-- Equal scores: the higher item level, then the item id (never by chance).
@@ -2295,6 +2393,18 @@ local function run(progress, opts)
 		for _, c in ipairs(cands) do
 			if #top >= LIST_N then break end
 			if not seenTop[c.id] then seenTop[c.id] = true; top[#top + 1] = c.id; topScore[#topScore + 1] = c.score end
+		end
+		-- The swap list: each source's best CHOICE_N, best first within a source.
+		local choices, byKind = {}, {}
+		for _, g in ipairs(slotGroups[slot.key]) do
+			for k, l in pairs(choiceTop[g] or {}) do
+				byKind[k] = byKind[k] or {}
+				for _, c in ipairs(l) do table.insert(byKind[k], c) end
+			end
+		end
+		for k, l in pairs(byKind) do
+			table.sort(l, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.id < b.id end)
+			for i = 1, math.min(CHOICE_N, #l) do choices[#choices + 1] = { id = l[i].id, score = l[i].score, kind = k } end
 		end
 		local function free(c) return not (taken[c.id] and (c.unique or c.group == "finger" or c.group == "trinket" or c.group == "w1h")) end
 		local pick, why
@@ -2330,7 +2440,7 @@ local function run(progress, opts)
 			end
 		end
 		local entry = { slot = slot, ref = ref, top = top, topScore = topScore, empty = (#slotGroups[slot.key] == 0), effort = effort,
-			custom = (s.slotEffort and s.slotEffort[slot.key]) and true or nil, cap = cap, chase = chase }
+			custom = (s.slotEffort and s.slotEffort[slot.key]) and true or nil, cap = cap, chase = chase, choices = choices }
 		if entry.custom then plan.slotEffort[slot.key] = effort end
 		-- The slot's best at each effort, to compare before choosing (BP.TierTotals):
 		-- the best-scoring item whose quickest source fits that effort.
@@ -2389,7 +2499,7 @@ local function run(progress, opts)
 		phase("quest upgrades")
 		plan.quests = BP.QuestUpgradesFrom({
 			groups = scan.groups, byId = scan.byId, need = need, slotGroups = slotGroups,
-			skip = function(id) return bl.item[id] or s.skips[id] end,
+			skip = function(id) return bl.item[id] or (s.skips[id] and not pinned[id]) end,
 			rows = function(id)
 				local rows = cache.rows[id]
 				if not rows then rows = BP.ItemSources(id, true); cache.rows[id] = rows end
@@ -2562,6 +2672,11 @@ local function run(progress, opts)
 			if en.why == "pinned" and en.pick then why = "You pinned " .. BP.ItemName(en.pick.id) .. " to this slot."
 			elseif en.why == "wish" then why = "Your wish list's item goes first."
 			elseif not c then why = "No way to get it that the plan can use (a pattern or drop left to luck, or behind content you have off)."
+			elseif not c.open and BP._longGrind(c.anySrc) then
+				local n = BP._longGrind(c.anySrc)
+				local G = BP.RepGates
+				why = "Behind a long reputation grind (" .. ((G and G.NeedText) and G.NeedText(n) or "reputation")
+					.. "). Turn on Rep grinds in Settings to plan it."
 			elseif not c.open then
 				local j = c.anySrc or {}
 				if noGold and (j.gold or 0) > 0 and s.content[j.kind] then
@@ -2667,7 +2782,7 @@ end
 
 local function srcData(j)
 	if not j then return nil end
-	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, honor = j.honor, rankNeed = BP.DataCopy(j.rankNeed), skillNeed = BP.DataCopy(j.skillNeed), keyNeed = BP.DataCopy(j.keyNeed), viaCrafter = j.viaCrafter, noGuide = j.noGuide,
+	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, honor = j.honor, rankNeed = BP.DataCopy(j.rankNeed), skillNeed = BP.DataCopy(j.skillNeed), keyNeed = BP.DataCopy(j.keyNeed), summonNeed = BP.DataCopy(j.summonNeed), viaCrafter = j.viaCrafter, noGuide = j.noGuide,
 		groupSeconds = j.groupSeconds, pace = j.pace, paceN = j.paceN,
 		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds),
 		unverified = j.unverified, rough = j.rough, chainQuests = j.chainQuests, chainSteps = BP.DataCopy(j.chainSteps), weeks = j.weeks }
@@ -2706,7 +2821,7 @@ local function planData(plan)
 			overGold = e.overGold, added = e.added, conflict = e.conflict, trip = e.trip,
 			gainPct = e.gainPct, newSlot = e.newSlot, small = e.small, passedBy = e.passedBy, bestWhy = e.bestWhy, pick = candData(e.pick), src = srcData(e.src), alts = alts,
 			bundle = e.bundle and e.bundle.key or nil,
-			effort = e.effort, custom = e.custom, chase = e.chase, tiers = tierData(e.tiers),
+			effort = e.effort, custom = e.custom, chase = e.chase, tiers = tierData(e.tiers), choices = BP.DataCopy(e.choices),
 		}
 	end
 	out.slotEffort = BP.DataCopy(plan.slotEffort)

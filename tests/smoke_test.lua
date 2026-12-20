@@ -2346,7 +2346,8 @@ do
 		end
 	end
 	local rank, picked = BP.Moments.PlanRank(head.pick.id)
-	assert(picked and rank ~= 1, "the pick: not BiS (2nd or Pick)")
+	-- (A pick you own already isn't one to get: no rank to show for it.)
+	assert(head.have or (picked and rank ~= 1), "the pick: not BiS (2nd or Pick)")
 	ENV.items[1030], ENV.codexItems[1030], ENV.items[1031], ENV.codexItems[1031], ENV.codexItems[2101] = nil, nil, nil, nil, nil
 	Polestar.Codex.Quest, Polestar.Lookup.QuestChain = oldQ, oldChain
 	S.content.raids, S.content.pvp = oldRaids, oldPvp
@@ -3235,7 +3236,7 @@ do
 	assert(not Q.Solo({ kind = "quests", rough = "Superior Armaments of Battle" }), "an item from nowhere known is no solo errand")
 	local text = {}
 	for _, c in ipairs(Q.Chips({ kind = "quests", seconds = 600, rough = "Superior Armaments of Battle" })) do text[#text + 1] = c.text end
-	assert(table.concat(text, "|"):find("Source unknown", 1, true), "and says so")
+	assert(table.concat(text, "|"):find("source unknown", 1, true), "and says so")
 	-- An escort on the way: said, with its NPC maybe busy.
 	text = {}
 	for _, c in ipairs(Q.Chips({ kind = "quests", seconds = 600, escortStep = "In Dreams", escortId = 999999 })) do text[#text + 1] = c.text end
@@ -3530,6 +3531,9 @@ do
 	assert(slot, "a slot with a pick and another item")
 	local oldInv, oldGain, worn, better = GetInventoryItemID, FLB.GetGain, slot.pick.id, nil
 	GetInventoryItemID = function(_, inv) if inv == slot.slot.inv then return worn end return oldInv and oldInv("player", inv) end
+	-- (What you wear is the one item the game calls equipped.)
+	local oldEq = IsEquippedItem
+	IsEquippedItem = function(id) return id == worn end
 	-- What you wear: no gain; nothing else beats it, unless `better` (FLBiS's say).
 	FLB.GetGain = function(id) if id == worn then return 0 end return id == better and 2 or -1 end
 	local function entryOf(p) for _, e in ipairs(p.slots) do if e.slot.key == slot.slot.key then return e end end end
@@ -3564,7 +3568,7 @@ do
 	assert(s.chase[slot.slot.key] == nil, "stopped")
 	better = nil
 	assert(entryOf(run()).have, "back to done")
-	GetInventoryItemID, FLB.GetGain = oldInv, oldGain
+	GetInventoryItemID, FLB.GetGain, IsEquippedItem = oldInv, oldGain, oldEq
 	-- The pick in your bags (not worn): yours, nothing to get.
 	local oldHave = BP.Have
 	BP.Have = function(id) if id == worn then return 1 end return 0 end
@@ -3717,6 +3721,343 @@ do
 	BP.Toggle("plan")
 end
 print("t05 chain ok")
+-- Enchants: the scrolls in Polestar's catalogue, scored by FLBiS's API through
+-- the spell each casts; a worn piece with none says so, with the best to get.
+do
+	local E = BP.Enchants
+	local FLB = ForeverLevelingBiS_API
+	local C = Polestar.Codex
+	local saved = { each = C.Each, spell = C_Item.GetItemSpell, info = C_Item.GetItemInfo, inst = C_Item.GetItemInfoInstant,
+		link = GetInventoryItemLink, score = FLB.GetEnchantScore, price = Polestar.Materials and Polestar.Materials.Price }
+	local SCROLLS = { [8001] = "Enchant Chest - Greater Stats", [8002] = "Enchant Chest - Major Intellect",
+		[8003] = "Enchant 2H Weapon - Major Spirit", [8004] = "Enchant Weapon - Healing Power", [8005] = "Enchant Shield - Spirit",
+		[8006] = "Enchant Gloves - Skinning", [8007] = "Enchant Bracer - Mana Regeneration" }
+	local SPELL = { [8001] = 9001, [8002] = 9002, [8003] = 9003, [8004] = 9004, [8005] = 9005, [8006] = 9006, [8007] = 9007 }
+	local SCORE = { [9001] = 12, [9002] = 9, [9003] = 7, [9004] = 30, [9005] = 4, [9007] = 6 } -- (Skinning: unpriced)
+	C.Each = function(kind, fn) for id, n in pairs(SCROLLS) do fn(id, n, 1, "nosource") end; fn(8100, "Runecloth Bag", 2, nil) end
+	C_Item.GetItemSpell = function(id) return "x", SPELL[id] end
+	C_Item.GetItemInfo = function(id) return "Item" .. id, nil, 1, 1, (id == 8007) and 61 or 1 end -- the bracer scroll: above your level
+	C_Item.GetItemInfoInstant = function(link)
+		local id = tonumber(tostring(link):match("item:(%d+)") or link)
+		if id == 7001 then return id, nil, nil, "INVTYPE_2HWEAPON" end
+		if id == 7002 then return id, nil, nil, "INVTYPE_SHIELD" end
+		return id, nil, nil, "INVTYPE_CHEST"
+	end
+	local seenOff
+	FLB.GetEnchantScore = function(_, _, _, _, spell, off) if off then seenOff = true end return SCORE[spell] end
+	Polestar.Materials = Polestar.Materials or {}
+	Polestar.Materials.Price = function(id) return id == 8001 and 125000 or nil end
+	local worn = { [5] = "item:6001:0:0", [16] = "item:7001:1900:0", [17] = nil, [10] = "item:6002:0:0", [9] = "item:6003:0" }
+	GetInventoryItemLink = function(_, inv) return worn[inv] end
+	E.Reset()
+	local cat = E.Catalog()
+	assert(#cat == 7, "the seven scrolls, not the bag")
+	assert(E.EnchantId("item:7001:1900:0") == 1900 and E.EnchantId("item:6001:0:0") == 0 and E.EnchantId(nil) == 0, "enchant ids")
+	local all = E.All({ spec = "holy" })
+	local chest = all.chest
+	assert(chest.missing and chest.best.id == 8001 and chest.best.price == 125000, "chest: no enchant, Greater Stats best, priced")
+	assert(all.mainhand.enchanted and not all.mainhand.missing, "the two-hander is enchanted")
+	assert(all.mainhand.best.id == 8004, "a one-hand weapon enchant goes on a two-hander too (and scores best)")
+	assert(not all.hands.missing and all.hands.best == nil, "gloves: Skinning can't be priced, so nothing")
+	assert(not all.wrist.missing, "the bracer scroll is above your level")
+	assert(all.offhand.item == nil and not all.offhand.missing, "an empty off hand: nothing")
+	-- A shield: its own enchants, scored for the off hand.
+	worn[16], worn[17] = "item:6004:0", "item:7002:0"
+	E.Reset()
+	all = E.All({ spec = "holy" })
+	assert(all.offhand.missing and all.offhand.best.id == 8005 and seenOff, "shield: Shield - Spirit, asked as the off hand")
+	-- To get: only on what you keep.
+	local plan = { spec = "holy", slots = {
+		{ slot = { key = "chest" }, pick = { id = 6001 }, have = true },
+		{ slot = { key = "offhand" }, pick = { id = 7099 } } } }
+	local list, gold = E.ToGet(plan)
+	assert(#list == 1 and list[1].key == "chest" and gold == 125000, "the chest you keep, not the off hand you'll replace")
+	-- The Gear tab and the Checklist draw it.
+	BP.LastPlan = BP.LastPlan or plan
+	BP.Toggle("bis")
+	assert(pcall(BP.RefreshPlanView))
+	BP.Toggle("guide")
+	assert(pcall(BP.RefreshPlanView))
+	BP.Toggle("plan")
+	C.Each, C_Item.GetItemSpell, C_Item.GetItemInfo, C_Item.GetItemInfoInstant = saved.each, saved.spell, saved.info, saved.inst
+	GetInventoryItemLink, FLB.GetEnchantScore = saved.link, saved.score
+	if saved.price then Polestar.Materials.Price = saved.price end
+	E.Reset()
+end
+print("enchants ok")
+-- A summoned boss (Lord Valthalak): the Tier 0.5 chain to his summon first,
+-- unless you hold the Brazier of Beckoning or his Amulet (or the chain is
+-- past that step); his drops are for a full group.
+do
+	local sm = BP.Forever.SUMMONED["Lord Valthalak"]
+	assert(sm and sm.step == "Lord Valthalak", "Valthalak is summoned")
+	local oldChain, oldCount = BP.Sets.Chain, GetItemCount
+	BP.Sets.Chain = function() return { steps = { { title = "Bodley", finished = true }, { title = "Three Kings of Flame" },
+		{ title = "Lord Valthalak" } } } end
+	GetItemCount = function() return 0 end
+	local secs, done, at = BP.Sets.SummonLeft(sm)
+	assert(secs > 0 and done == 1 and at == 3, "a step to go before the summon")
+	BP.Sets.Chain = function() return { steps = { { title = "Bodley", finished = true }, { title = "Lord Valthalak", finished = true } } } end
+	assert(BP.Sets.SummonLeft(sm) == 0, "at the summon: nothing left")
+	BP.Sets.Chain = function() return nil end
+	assert(BP.Sets.SummonLeft(sm) == sm.guess, "no chain to read: the guess")
+	GetItemCount = function(id) return id == 22049 and 1 or 0 end
+	assert(BP.Sets.SummonLeft(sm) == 0, "the Brazier in your bags: the summon is yours")
+	BP.Sets.Chain, GetItemCount = function() return nil end, function() return 0 end
+	local j = BP.JudgeSource({ type = "drop", label = "Lord Valthalak", src = { type = "drop", npc = 16042, chance = 10 } }, 60, BP.Blacklist(), 1, nil)
+	if j then
+		assert(j.group and j.summonNeed and j.summonNeed.seconds == sm.guess, "his drop waits on the summon, with a group")
+		local g = BP.GrindsOf(j)
+		local found = false
+		for _, x in ipairs(g) do if x.key == "key:summon-valthalak" then found = true end end
+		assert(found, "the summon: earned once, like a key")
+	end
+	BP.Sets.Chain, GetItemCount = oldChain, oldCount
+	print("summons ok")
+-- A quest soloed at your level (Forever.lua's F.SOLO_QUESTS): no group.
+do
+	local oldLevel = UnitLevel
+	UnitLevel = function() return 60 end
+	assert(BP.QuestSolo(3962), "Blazerunner: solo at 60")
+	UnitLevel = function() return 50 end
+	assert(not BP.QuestSolo(3962), "but not at 50")
+	assert(not BP.QuestSolo(1), "another quest: as the data says")
+	UnitLevel = oldLevel
+	print("solo quests ok")
+end
+end
+
+-- Export: the plan as plain text in a copy box; links, BiS and done slots
+-- as you choose them.
+do
+	local X = BP.Export
+	local p0 = ENV.drive(BP)
+	local t = X.Text(p0, { links = false, best = false, done = true })
+	assert(t:find("^BiS Path %- "), "a header line")
+	assert(not t:find("|c", 1, true) and not t:find("|T", 1, true), "plain: no colours or icons")
+	local pick, had
+	for _, e in ipairs(p0.slots) do
+		if e.pick and not e.have and not pick then pick = e end
+		if e.pick and e.have and not had then had = e end
+	end
+	assert(pick and t:find(BP.ItemName(pick.pick.id), 1, true), "a pick to get, by name")
+	local linked = X.Text(p0, { links = true, best = false, done = true })
+	assert(linked:find("https://www.wowhead.com/forever/item=" .. pick.pick.id, 1, true), "with its Wowhead link")
+	if had then
+		local short = X.Text(p0, { links = false, best = false, done = false })
+		assert(not short:find(BP.ItemName(had.pick.id) .. " ", 1, true) or had.pick.id == pick.pick.id, "done slots left out")
+		assert(t:find("have", 1, true), "done slots say have")
+	end
+	assert(X.SourceText({ kind = "dungeons", row = { label = "Guard Mol'dar", zone = "Feralas" }, bundle = { name = "Dire Maul" } })
+		== "Dungeon: Guard Mol'dar, Dire Maul", "a source in a few words")
+	assert(X.Text(nil, {}) and BP.Export.Text({}, {}):find("no plan"), "no plan: says so")
+	X.Show()
+	assert(BiSPathExport and BiSPathExport:IsShown(), "the copy box opens")
+	SlashCmdList.BISPATH("export")
+	BiSPathExport:Hide()
+	-- The BiS Path string: every slot's item, back the same; Import pins them,
+	-- optimizes, and keeps the plan under its name.
+	local str = X.String(p0, "My; plan!")
+	assert(str:find("^!BP1!") and str:sub(-1) == "!", "a !BP1! string")
+	local d = assert(X.Parse("  " .. str .. "\n"), "read back, spaces and all")
+	assert(d.name == "My plan", "its name, cleaned")
+	local n = 0
+	for _, e in ipairs(p0.slots) do
+		if e.pick then n = n + 1; assert(d.slots[e.slot.key] and d.slots[e.slot.key].id == e.pick.id, "same item: " .. e.slot.key) end
+	end
+	assert(d.count == n and d.spec == p0.spec and d.target == p0.target, "every slot, its spec and level")
+	assert(not X.Parse("hello"), "not a string: nil")
+	assert(not X.Parse("!BP1!n=x;p=!"), "no items: nil")
+	local S = BP.Settings()
+	local oldPins, oldMode, oldSaved = BP.DataCopy(S.pins), S.specMode, BP.DataCopy(S.savedPlans)
+	local other = BP.DataCopy(d); other.class = "WARRIOR"
+	local _, myClass = UnitClass("player")
+	if myClass ~= "WARRIOR" then assert(not X.Import(other, "all"), "another class: not imported") end
+	wipe(S.pins)
+	local key, it = next(d.slots)
+	d.slots[key].pinned = true
+	assert(X.Import(d, "pins"), "imported")
+	for k, v in pairs(d.slots) do
+		if v.pinned then assert(S.pins[k] == v.id, "its pin: " .. k) else assert(S.pins[k] == nil, "only its pins: " .. k) end
+	end
+	ENV.drive(BP)
+	local kept
+	for _, sp in ipairs(BP.SavedPlans()) do if sp.name == "My plan" then kept = sp end end
+	assert(kept, "kept under its name")
+	assert(X.Import(d, "all"))
+	for k, v in pairs(d.slots) do assert(S.pins[k] == v.id, "every slot pinned: " .. k) end
+	ENV.drive(BP)
+	X.Show("import")
+	assert(BiSPathExport:IsShown(), "the paste box opens")
+	BiSPathExport:Hide()
+	S.pins, S.specMode, S.savedPlans = oldPins, oldMode, oldSaved
+	BP.ClearCache(); ENV.drive(BP)
+	print("export ok")
+end
+
+-- Rep grinds (off by default): gear behind Revered and up, or over 10 hours
+-- of reputation, is left out at any effort; on, it's planned.
+do
+	local S = BP.Settings()
+	assert(not S.content.grinds, "Rep grinds start off")
+	ENV.drive(BP)
+	local LG = BP._longGrind
+	assert(LG({ repNeeds = { { faction = 609, standing = 7, seconds = 3600 } } }), "Revered: a grind")
+	assert(LG({ repNeeds = { { faction = 529, standing = 6, seconds = 11 * 3600 } } }), "eleven hours: a grind")
+	assert(not LG({ repNeeds = { { faction = 529, standing = 6, seconds = 2 * 3600 } } }), "two hours to Honored: not one")
+	assert(not LG({}), "no reputation: not one")
+	S.content.grinds = true
+	ENV.drive(BP)
+	assert(not BP._longGrind({ repNeeds = { { standing = 8, seconds = 1e6 } } }), "on: planned")
+	S.content.grinds = nil
+	ENV.drive(BP)
+	print("rep grinds ok")
+end
+
+-- Yours already: picked at any effort (Eye of the Beast in your bags beat a
+-- quicker trinket), and nothing to get.
+do
+	BP.ClearSlotEfforts()
+	local p0 = ENV.drive(BP)
+	local feet
+	for _, e in ipairs(p0.slots) do if e.slot.key == "feet" then feet = e end end
+	local id = feet and feet.pick and feet.pick.id
+	assert(id and feet.src.seconds > 3600, "a feet pick with a long way to get it")
+	BP.SetSlotEffort("feet", "low")
+	local function feetOf(p) for _, e in ipairs(p.slots) do if e.slot.key == "feet" then return e end end end
+	local low = feetOf(ENV.drive(BP))
+	assert(not (low.pick and low.pick.id == id), "over Low effort: not the pick")
+	local oldCount = GetItemCount
+	GetItemCount = function(x) return x == id and 1 or 0 end
+	BP.ClearCache()
+	local mine = feetOf(ENV.drive(BP))
+	assert(mine.pick and mine.pick.id == id and mine.have, "in your bags: picked at Low effort, and had")
+	GetItemCount = oldCount
+	BP.ClearSlotEfforts(); BP.ClearCache()
+	ENV.drive(BP)
+	print("owned picks ok")
+end
+
+-- The swap list: each source's best (as FLBiS lists them), kept through a
+-- /reload, by source on the Gear tab, and a click pins one.
+do
+	local p0 = ENV.drive(BP)
+	local slot
+	for _, e in ipairs(p0.slots) do if e.choices and #e.choices >= 2 then slot = e; break end end
+	assert(slot, "a slot with a swap list")
+	local per = {}
+	for _, c in ipairs(slot.choices) do
+		per[c.kind] = (per[c.kind] or 0) + 1
+		assert(type(c.id) == "number" and type(c.score) == "number", "an item and its score")
+	end
+	for k, n in pairs(per) do assert(n <= 5, "five a source at most: " .. k) end
+	local S = BP.Settings()
+	local oldSaved = S.plan
+	BP.SavePlan(p0)
+	local back
+	for _, e in ipairs(BP.RestorePlan().slots) do if e.slot.key == slot.slot.key then back = e end end
+	assert(back and back.choices and #back.choices == #slot.choices, "kept through a /reload")
+	S.plan = oldSaved
+	local V = BP.BisView
+	local cols = V.SwapColumns(slot)
+	local n = 0
+	for _, col in ipairs(cols) do n = n + #col.items end
+	assert(n == #slot.choices and #cols >= 1, "by source, every one")
+	assert(V.SwapColumns(nil)[1] == nil, "no slot: nothing")
+	local want = cols[#cols].items[#cols[#cols].items].id
+	local oldRun = BP.RunOptimize
+	local ran = false
+	BP.RunOptimize = function() ran = true end
+	BP.LastPlan = p0
+	local from = #frames
+	V.ShowSwap(slot.slot.key)
+	S.pins[slot.slot.key] = nil
+	local clicked = false
+	for i = from + 1, #frames do
+		local f = frames[i]
+		if rawget(f, "item") == want and f._scripts and f._scripts.OnClick and not clicked then
+			f._scripts.OnClick(f, "LeftButton"); clicked = true
+		end
+	end
+	assert(clicked and S.pins[slot.slot.key] == want and ran, "a click pins it and optimizes")
+	S.pins[slot.slot.key] = nil
+	BP.RunOptimize = oldRun
+	ENV.drive(BP)
+	-- Skipped once, pinned later: the pin wins (Don Mauricio's Band stayed
+	-- out). And a skipped item shows in Swap to, to bring back.
+	local alt = slot.choices[#slot.choices].id
+	S.skips[alt] = true
+	local cols2 = V.SwapColumns(slot)
+	assert(cols2[#cols2].kind == "skipped" and cols2[#cols2].items[1].id == alt, "skipped: its own column")
+	S.pins[slot.slot.key] = alt
+	BP.ClearCache()
+	local pp = ENV.drive(BP)
+	local got
+	for _, e in ipairs(pp.slots) do if e.slot.key == slot.slot.key then got = e end end
+	assert(got.pick and got.pick.id == alt, "pinned beats skipped")
+	S.pins[slot.slot.key], S.skips[alt] = nil, nil
+	BP.ClearCache(); ENV.drive(BP)
+	print("swap list ok")
+end
+
+-- The journey: slots done (worn picks count at once), a cheer when one
+-- gets done (not when Optimize changes the count), a Tier 0.5 step's cheer,
+-- and the session's recap.
+do
+	local Jn = BP.Journey
+	local printed = {}
+	local oldPrint, oldEquipped, oldPlan, oldChain = BP.Print, IsEquippedItem, BP.LastPlan, BP.Sets.Chain
+	BP.Print = function(m) printed[#printed + 1] = m end
+	local wearing = {}
+	IsEquippedItem = function(id) return wearing[id] or false end
+	local plan = { target = 60, spec = "holy", slots = {
+		{ slot = { key = "head" }, pick = { id = 5001 } },
+		{ slot = { key = "neck" }, pick = { id = 5002 }, have = true },
+		{ slot = { key = "back" }, keep = 5003 },
+		{ slot = { key = "feet" } } } }
+	BP.LastPlan = plan
+	local d, t = Jn.PathDone(plan)
+	assert(d == 2 and t == 3, "have and keep are done; a slot with no pick isn't counted")
+	BiSPathChar.journey = nil
+	BP.Fire("PLAN")
+	Jn.Session(true)
+	Jn.CheckPath()
+	assert(#printed == 0, "nothing new: no cheer")
+	wearing[5001] = true
+	Jn.CheckPath()
+	assert(printed[#printed] and printed[#printed]:find("Path complete", 1, true), "the last slot: the whole path")
+	-- Optimize changing the count: no cheer, a new baseline.
+	wearing[5001] = nil
+	plan.slots[2].have = nil
+	BP.Fire("PLAN")
+	local n = #printed
+	Jn.CheckPath()
+	assert(#printed == n, "a new plan's count is no cheer")
+	wearing[5002] = true
+	Jn.CheckPath()
+	assert(printed[#printed]:find("2 of 3 slots done", 1, true), "one more slot")
+	-- A Tier 0.5 step.
+	local cd = 4
+	BP.Sets.Chain = function() return { total = 10, done = cd, started = true, nextAt = cd + 1, steps = { [5] = { title = "A" }, [6] = { title = "Bodley's Unfortunate Fate" } } } end
+	BiSPathChar.journey.chainDone = 4
+	cd = 5
+	Jn.CheckChain()
+	assert(printed[#printed]:find("step 5 of 10 done", 1, true) and printed[#printed]:find("Bodley", 1, true), "the step, and what's next")
+	-- The recap.
+	BiSPathChar.journey.session.chain, BiSPathChar.journey.session.done = 4, 1
+	Jn.NoteGot()
+	local lines = Jn.Recap()
+	local all = table.concat(lines, "|")
+	assert(all:find("1 more slot done", 1, true) and all:find("1 Tier 0.5 step", 1, true) and all:find("1 pick got", 1, true), "recap: " .. all)
+	Jn.PrintRecap()
+	assert(printed[#printed]:find("This session", 1, true), "/bpath recap")
+	-- The header's meter.
+	BP.Toggle("plan")
+	assert(pcall(BP.RefreshHeader))
+	BP.Print, IsEquippedItem, BP.LastPlan, BP.Sets.Chain = oldPrint, oldEquipped, oldPlan, oldChain
+	BiSPathChar.journey = nil
+end
+print("journey ok")
 -- The add-on's art is its own: every texture it asked for under BiS Path's
 -- media exists, and none comes from Polestar (whose look changes with it).
 do
