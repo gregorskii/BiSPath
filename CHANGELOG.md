@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.37-alpha] - 2026-12-20
+
 ### Added
 - Enchants. The Gear tab marks what you wear in each slot that takes an
   enchant: a violet sparkle when it has none, green when it's enchanted. The
