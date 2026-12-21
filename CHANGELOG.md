@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.38-alpha] - 2026-12-21
+
 ### Added
 - Forever's own raids. Hyjal Summit and the Barrow Deeps (and Onyxia's new
   loot) weren't in Polestar's item data, so BiS Path never planned them: of
