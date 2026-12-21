@@ -6,6 +6,65 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- Forever's own raids. Hyjal Summit and the Barrow Deeps (and Onyxia's new
+  loot) weren't in Polestar's item data, so BiS Path never planned them: of
+  about 400 raid drops, it knew 4. Once a session it now asks Forever
+  Leveling BiS about Forever's items, in the background, and plans the raid
+  drops it knows: picks with Raids on, "Next, from a raid" with Raids off,
+  in Swap to, in the Sets view (Forever's raid sets), and their raids'
+  reputation vendors. A drop chance no data has counts as 10% a kill,
+  marked as a rough estimate. Planning a spec FLBiS isn't set to (Shadow
+  while FLBiS is on Holy), their stats come from the game's tooltips.
+- A Raids tab (`/bpath raids`): every raid Forever has, Onyxia's Lair with its new loot, Hyjal Summit and
+  the Barrow Deeps, boss by boss, with the drops that are upgrades for you
+  (or only your plan's), as the dungeons show them.
+- Your plan's spec against Forever Leveling BiS's: when they differ, an
+  amber chip in the header ("Shadow · FLBiS on Holy"). Its tooltip says
+  what that means (FLBiS scores exactly only its own spec and spec lines;
+  BiS Path scores the rest by FLBiS's weights), and a click offers: plan
+  for FLBiS's spec and follow it from now on, how to score yours exactly
+  (add it to FLBiS's spec lines), or Optimize when the plan on show is for
+  another spec. Spec's first choice is now "As FLBiS (Holy)", and a plan
+  that follows FLBiS optimizes again when you change FLBiS's spec.
+- Dungeons and Raids tabs: a gold BiS badge on the icon of a drop that's your BiS for
+  its slot, and with Raids off, on the best raid item for a slot ("Raid
+  BiS": what comes next once you raid).
+- Settings: Raid loot (Mine, Roll, DKP; DKP by default). A raid drop is
+  shared with the raid: of the drops you want you can count on all, about 1
+  in 2, or about 1 in 3, and raid picks' weeks count that.
+- Raid lockouts: a raid pick you're saved for this week says "saved: resets
+  in 3 d", and the tracker moves on to something you can do now.
+- Pre-raid plans show what comes next: a slot whose pre-raid best you have
+  says "Next, from a raid:" with the slot's best raid item, its raid and how
+  much more it gives, on the Gear tab. Swap to gets a "Raids: next" column
+  with the best few. They're never picks or the BiS while Raids is off;
+  pinning one plans it.
+
+### Fixed
+- Set pieces with every bonus active: the bonus counts were guessed up from
+  2, so wearing 7 of 8 Virtuous put the +23 spell power bonus at 6 and
+  taking the bracers off looked free; Bracers of Hope (+1.9) was suggested
+  over them though FLBiS calls them BiS. The top active bonus now sits at
+  the pieces you wear, so a piece of a set you're building keeps its share.
+- "You're here" on the Plan's stages: the highest stage 40% of your worn
+  gear has reached, not the middle piece's. Seven Tier 0.5 pieces with
+  blue rings, trinkets and weapons said Dungeon blues.
+- Tier 0.5 chain: a step before one that's done counts as done (Mux's
+  Frozen Ectoplasm and Fel Elemental Rod, their items handed in, read
+  0/12), and holding a piece of your set in every slot finishes the chain.
+- "Of best" with Raids off isn't measured against raid gear.
+- Quests tab: rewards that gain under 2% of what you wear are left out
+  (+0.5 on a main hand), whatever Smallest upgrade is set to.
+- The Plan's Raid gear step opens the Raids tab on the raid
+  your raid gear drops in, not the dungeons list.
+
+### Changed
+- Dungeons, Raids and Sets are the window's own tabs, across the top,
+  instead of buttons inside the Dungeons tab (`/bpath raids`, `/bpath sets`).
+- The Tier 0.5 card calls the chain what it is: a long chain over days of
+  play, not "a short quest chain".
+
 ## [0.2.37-alpha] - 2026-12-20
 
 ### Added
@@ -26,12 +85,10 @@ All notable changes to BiS Path. The format follows
   picks got, gear gained).
 - Plan: Tonight pills beside Optimize (Any, 1 h, 2 h, 4 h): one click plans
   the most gain into the time you have, as Edit's Session did.
-
 - Gear: Swap to. Right-click what you wear in a slot (or click Swap to in
   the middle) for every item on the slot's list: the best five of each
   source side by side (Quests, Dungeons, Crafted, Vendors...), as FLBiS
   lists them, with a tick on the ones you have. A click pins one.
-
 - Export and Import (Plan tab's Export button, `/bpath export`, `/bpath import`).
   Export copies your plan as text (slot, item, where from, time, gain; with
   Wowhead links, the slot's BiS and done slots if you like), or as a BiS
@@ -46,7 +103,6 @@ All notable changes to BiS Path. The format follows
   Rockfury Bracers (Revered with Cenarion Circle) no longer tops a pre-raid
   wrist list, and the other items' percentages aren't measured against it.
   Gear you own or pin stays in.
-
 - Summoned bosses: Lord Valthalak's drops (Leggings of Torment) wait on his
   summon. The Tier 0.5 steps still before it are a grind chip ("Lord
   Valthalak's summon", earned once like a key), and the pick says

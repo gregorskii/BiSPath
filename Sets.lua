@@ -20,6 +20,7 @@ local BUDGET = 3 -- ms a frame (as Journal's trash index)
 
 local function codex() return Polestar and Polestar.Codex end
 local function itemDB(id)
+	if BP.ItemRec then return BP.ItemRec(id) end
 	local IDB = Polestar and Polestar.ItemDB
 	return IDB and IDB.Get and IDB.Get(id)
 end
@@ -54,7 +55,10 @@ local function drops()
 	local out = {}
 	local J = BP.Journal
 	for _, kind in ipairs({ "dungeon", "raid" }) do
-		for _, e in ipairs(J and J.Instances(kind) or {}) do
+		-- Raids as the Dungeons tab's Raids view has them: Forever's own (Hyjal
+		-- Summit, the Barrow Deeps) and Onyxia's added loot too (RaidLoot.lua).
+		local list = (kind == "raid" and J and J.RaidList) and J.RaidList() or (J and J.Instances(kind)) or {}
+		for _, e in ipairs(list) do
 			for _, b in ipairs(e.rec.bosses or {}) do
 				for _, id in ipairs(b.items or {}) do out[#out + 1] = { id = id, inst = e.rec, from = { name = b.name, npc = b.npc } } end
 			end
@@ -623,6 +627,8 @@ local function quality(id, inv)
 	return q or 0
 end
 
+S.HERE_SHARE = 0.4 -- of your worn pieces at a stage or past it: you're there
+
 -- A piece's stage on the road (1-5).
 function S.Stage(id, inv)
 	if not id then return nil end
@@ -636,7 +642,7 @@ function S.Stage(id, inv)
 end
 
 -- Your worn gear on the road: { steps = { {key, label, short, icon, n} },
--- here = the stage most of it has reached (the middle piece's), worn = pieces
+-- here = the highest stage HERE_SHARE of it has reached, worn = pieces
 -- counted }. An empty slot isn't counted.
 function S.Ladder()
 	local steps = {}
@@ -650,8 +656,17 @@ function S.Ladder()
 			got[#got + 1] = stage
 		end
 	end
-	table.sort(got)
-	return { steps = steps, here = got[math.ceil(#got / 2)] or 1, worn = #got }
+	-- Here: the highest stage at least HERE_SHARE of your pieces have reached
+	-- (that stage or past it). Not the middle piece: rings, trinkets and
+	-- weapons lag behind the armor, so 7 Tier 0.5 pieces with 8 blues said
+	-- "Dungeon blues" when you're one piece from the whole set.
+	local here = 1
+	for stage = #S.LADDER, 1, -1 do
+		local atOrPast = 0
+		for _, g in ipairs(got) do if g >= stage then atOrPast = atOrPast + 1 end end
+		if #got > 0 and atOrPast / #got >= S.HERE_SHARE then here = stage; break end
+	end
+	return { steps = steps, here = here, worn = #got }
 end
 
 -- Your Dungeon Set 1 set and the Tier 0.5 set it becomes, from the sets
@@ -835,8 +850,16 @@ local function bonusesOf(id, sid)
 		end
 	end
 	if #rows == 0 and #active == 0 then return nil end
-	-- Active lines: the counts just below the lowest one shown.
-	local low = rows[1] and rows[1].n or (#active + 2)
+	-- Active lines carry no count: the counts just below the lowest one
+	-- shown; with every line active, the top one at the pieces you wear (7
+	-- Virtuous pieces: its +23 spell power at 7, so taking one off loses it,
+	-- as FLBiS judges; counting up from 2 had put it at 6, lost by nothing).
+	local wornN = 0
+	for inv = 1, 19 do
+		local w = GetInventoryItemID and GetInventoryItemID("player", inv)
+		if w and setOf(w) == sid then wornN = wornN + 1 end
+	end
+	local low = rows[1] and rows[1].n or math.max(#active + 2, wornN + 1)
 	for i, a in ipairs(active) do a.n = math.max(2, low - (#active - i + 1)) end
 	local out = {}
 	for _, list in ipairs({ active, rows }) do
@@ -1030,6 +1053,34 @@ function S.SummonLeft(sm)
 	return left * SUMMON_STEP, done, at
 end
 
+-- You hold every piece of `classFile`'s Tier 0.5 set (Forever.lua's T05,
+-- told apart by their names): true, else false (none known: false).
+function S.HaveT05Set(classFile)
+	local T05 = BP.Forever and BP.Forever.T05
+	local C = codex()
+	if not (T05 and C and C.Name) then return false end
+	local word
+	for _, kv in ipairs(T05_CLASS) do if kv[2] == classFile then word = kv[1] end end
+	if not word then return false end
+	-- One piece of it in each of its slots (a set can come in variants).
+	local slots, heldSlot = {}, {}
+	for id in pairs(T05) do
+		local ok, name = pcall(C.Name, "item", id)
+		local it = ok and type(name) == "string" and name:find(word, 1, true) and itemDB(id)
+		local g = it and BP.INV_GROUP[it.inv]
+		if g then
+			slots[g] = true
+			if S.Have(id) then heldSlot[g] = true end
+		end
+	end
+	local n = 0
+	for g in pairs(slots) do
+		n = n + 1
+		if not heldSlot[g] then return false end
+	end
+	return n >= 8
+end
+
 function S.Chain(classFile)
 	local G, K = Polestar and Polestar.Guides, Polestar and Polestar.Compat
 	if not (G and G.Peek and G.Get) then return nil end
@@ -1077,6 +1128,15 @@ function S.Chain(classFile)
 		end
 	end
 	pcall(G.Unpeek, gid, fresh)
+	-- The chain runs in order: a step before one that's done is done too
+	-- (Mux's Frozen Ectoplasm and Fel Elemental Rod, their items handed in
+	-- and gone, read 0/12 though the chain was finished past them).
+	local lastDone = 0
+	for i, e in ipairs(out.steps) do if e.finished then lastDone = i end end
+	-- Every piece of your class's Tier 0.5 set yours (worn, bags, bank): the
+	-- chain is done, whatever side steps its guide lists after the last.
+	if S.HaveT05Set(classFile) then lastDone = #out.steps + 1 end
+	for i = 1, math.min(lastDone - 1, #out.steps) do out.steps[i].finished = true end
 	local nextAt
 	for i, e in ipairs(out.steps) do
 		if e.finished then out.done = out.done + 1; e.state = "done"

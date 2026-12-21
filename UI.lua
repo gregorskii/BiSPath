@@ -443,6 +443,12 @@ local function sourceText(src)
 	if lock and not BP.Sets.HasKey(lock) then
 		parts[#parts + 1] = inlineIcon("lock", 11, "warning") .. " " .. colored("warning", "needs " .. lock.name)
 	end
+	-- A raid you're saved to this week: when it opens again.
+	local rname = src.kind == "raids" and src.bundle and src.bundle.name
+	local left = rname and BP.RaidLoot and BP.RaidLoot.Saved(rname)
+	if left then
+		parts[#parts + 1] = colored("warning", "saved: resets in " .. (left >= 86400 and (math.floor(left / 86400 + 0.5) .. " d") or BP.EffortText(left):gsub("^~", "")))
+	end
 	-- A summoned boss: the chain to the summon, and a hard fight.
 	local sn = src.summonNeed
 	if sn then
@@ -2146,7 +2152,7 @@ BP.ShowDetails = function(e) if frame then showDetails(e) end end
 -- The tab row, left to right: Plan, its chevron, the rest; Settings right.
 local function layoutTabs()
 	local x = PAD
-	for _, key in ipairs({ "plan", "guide", "quests", "dungeons", "bis" }) do
+	for _, key in ipairs({ "plan", "guide", "quests", "dungeons", "raids", "sets", "bis" }) do
 		local t = tabs[key]
 		if t then
 			t:SetWidth(t.label:GetStringWidth() + 20)
@@ -2193,6 +2199,7 @@ local function tabCounts()
 	layoutTabs()
 end
 
+local JOURNAL_VIEW = { dungeons = "plan", raids = "raids", sets = "sets" }
 local function selectTab(key)
 	if not pages[key] then key = "plan" end
 	-- Kept: the window opens on it again, after a /reload too; and step ②'s
@@ -2204,17 +2211,96 @@ local function selectTab(key)
 		local on = k == key
 		t.label:SetTextColor(BP.Color(on and "text" or "textMuted"))
 		t.line:SetShown(on)
-		pages[k]:SetShown(on)
 	end
+	-- (Dungeons, Raids and Sets share one page, the journal, each its view.)
+	for k, pg in pairs(pages) do if k ~= key then pg:Hide() end end
+	pages[key]:Show()
 	if key == "guide" then renderGuide(pages.guide) end
 	if key == "settings" and pages.settings.sync then pages.settings.sync() end
-	if key == "dungeons" and BP.Journal then BP.Journal.Render() end
+	local view = JOURNAL_VIEW[key]
+	if view and BP.Journal then
+		local st = BP.Journal.state
+		if st.kind ~= view then st.kind, st.query, st.open = view, nil, nil end
+		BP.Journal.Render()
+	end
 	if key == "bis" and BP.BisView then BP.BisView.Render() end
 	if key == "quests" and BP.QuestsView then BP.QuestsView.Render() end
 end
 
 -- The header's path meter.
+function BP.SpecLabel(spec)
+	spec = tostring(spec or "?")
+	return (BP.SPEC_NAMES and BP.SPEC_NAMES[spec:lower()]) or (spec:gsub("^%l", string.upper))
+end
+
+-- The chip's menu: plan for FLBiS's spec, score yours exactly (FLBiS's spec
+-- lines), or Optimize for the spec now chosen.
+function BP.SpecSyncMenu()
+	local st = BP.SpecSync()
+	if not st then return end
+	local s = BP.Settings()
+	local items = { { text = "Plan: " .. BP.SpecLabel(st.want) .. "   ·   FLBiS: " .. BP.SpecLabel(st.flb), header = true } }
+	if st.stale then
+		items[#items + 1] = { text = "Optimize for " .. BP.SpecLabel(st.want) .. " now", color = "accent", func = function() BP.RunOptimize() end }
+	end
+	if not st.follows then
+		items[#items + 1] = { text = "Plan for " .. BP.SpecLabel(st.flb) .. " (follow FLBiS from now on)", func = function()
+			s.specMode = "main"
+			if BP.SyncControls then BP.SyncControls() end
+			BP.Print("Planning for FLBiS's spec, " .. BP.SpecLabel(st.flb) .. ": change it in FLBiS and the plan follows.")
+			BP.RunOptimize()
+		end }
+	end
+	if not st.exact then
+		items[#items + 1] = { text = "Score " .. BP.SpecLabel(st.want) .. " exactly: add it to FLBiS's spec lines", func = function()
+			BP.Print("In Forever Leveling BiS: Settings, Spec lines, add " .. BP.SpecLabel(st.want)
+				.. " as an off spec. FLBiS then scores it exactly, and BiS Path uses that score (your pin stays).")
+			if BP.BisView and BP.BisView.OpenFLBiS then pcall(BP.BisView.OpenFLBiS) end
+		end }
+	end
+	items[#items + 1] = { text = "Keep as it is" }
+	BP.ShowMenu(nil, items)
+end
+
+local function refreshSync()
+	local c = frame and frame.sync
+	if not c then return end
+	local st = BP.SpecSync()
+	local show = st and (st.stale or not st.exact)
+	c:SetShown(show or false)
+	if not show then return end
+	local t
+	if st.stale then t = "Plan is " .. BP.SpecLabel(BP.LastPlan.spec) .. "  ·  now " .. BP.SpecLabel(st.want) .. ": Optimize"
+	else t = BP.SpecLabel(st.want) .. "  ·  FLBiS on " .. BP.SpecLabel(st.flb) end
+	c.label:SetText(t)
+	c:SetWidth(c.label:GetStringWidth() + 16)
+end
+BP.RefreshSpecSync = refreshSync
+
+-- FLBiS's spec changed: the chip says so; a plan that follows FLBiS
+-- optimizes again for its new spec (once, a moment later).
+local followPending = false
+BP.On("LOGIN", function()
+	local FLB = BP.FLB()
+	if not (FLB and FLB.OnChanged) then return end
+	FLB.OnChanged(function()
+		refreshSync()
+		local st = BP.SpecSync()
+		if not (st and st.follows and st.stale) or followPending or not (C_Timer and C_Timer.After) then return end
+		followPending = true
+		C_Timer.After(2, function()
+			followPending = false
+			local now = BP.SpecSync()
+			if now and now.follows and now.stale and not (BP.IsOptimizing and BP.IsOptimizing()) then
+				BP.Note("Forever Leveling BiS is on " .. BP.SpecLabel(now.flb) .. " now: planning for it.")
+				BP.RunOptimize()
+			end
+		end)
+	end)
+end)
+
 function BP.RefreshHeader()
+	refreshSync()
 	local m = frame and frame.meter
 	if not m then return end
 	local J = BP.Journey
@@ -2452,7 +2538,7 @@ local function syncControls()
 		b:SetScript("OnClick", function() s.specMode = sp.key; syncControls() end)
 		b:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-			GameTooltip:AddLine(sp.follows and ("Active: " .. tostring(sp.spec)) or (sp.spec or sp.label))
+			GameTooltip:AddLine(sp.follows and ("As FLBiS: " .. tostring(sp.spec) .. " (change it in FLBiS and the plan follows)") or (sp.spec or sp.label))
 			if sp.follows then
 				GameTooltip:AddLine("Plans for the spec your talents are on, and follows when you swap.", 0.7, 0.7, 0.7, true)
 			elseif sp.pinned then
@@ -2961,7 +3047,7 @@ function BP.SpecMismatch(p)
 	-- Pinned to a spec your talents aren't on: said, not warned (you chose it).
 	local pin = BP.PinnedSpec and BP.PinnedSpec()
 	if pin and pin:lower() ~= st.spec then
-		return "pin", string.format("Planning for %s (pinned)  ·  your talents are %s now. Spec: Active follows your talents.",
+		return "pin", string.format("Planning for %s (pinned)  ·  your talents are %s now. Spec: As FLBiS follows its spec, or click the amber chip above.",
 			specName(pin), specName(st.spec)), st
 	end
 	if st.set and not st.setOn and st.wearing and st.wearingSpec ~= st.spec then
@@ -3203,10 +3289,20 @@ local LADDER_TIP = {
 function BP.OpenJournal(kind, setId)
 	local J = BP.Journal
 	if not (J and J.state and frame) then return end
-	J.state.kind, J.state.query, J.state.open = (kind == "sets") and "sets" or "plan", nil, nil
+	J.state.kind, J.state.query, J.state.open = (kind == "sets") and "sets" or (kind == "raid") and "raids" or "plan", nil, nil
+	if kind == "raid" then
+		-- The Raids view, on the raid asked for, else the one your plan's raid
+		-- gear drops in (its first, with the most picks).
+		local sel = setId
+		if not sel and J.RaidList then
+			local best
+			for _, e in ipairs(J.RaidList()) do if (e.picks or 0) > 0 and (not best or e.picks > best.picks) then best = e end end
+			sel = best and best.key or nil
+		end
+		J.state.sel = sel
 	-- A place opened from elsewhere joins the list, even when the plan doesn't run it.
-	if kind == "sets" then J.state.set = setId or J.state.set else J.state.sel, J.state.extra = setId, setId end
-	selectTab("dungeons")
+	elseif kind == "sets" then J.state.set = setId or J.state.set else J.state.sel, J.state.extra = setId, setId end
+	selectTab((kind == "sets" and "sets") or (kind == "raid" and "raids") or "dungeons")
 end
 
 local function ladderClick(key)
@@ -3754,6 +3850,10 @@ local SETTINGS = {
 		bind = { function() return BP.SixtyFrom() or false end,
 			function(v) if v == 57 then BP.Settings().sixtyFrom = nil else BP.Settings().sixtyFrom = v end end },
 		after = function() if BP.SyncControls then BP.SyncControls() end end },
+	{ label = "Raid loot", desc = "How a raid shares its drops. Of the drops you want, you can count on all of them (Mine), about 1 in 2 (Roll) or about 1 in 3 (DKP): raid picks' weeks count that many more kills.",
+		choices = { { "mine", "Mine" }, { "roll", "Roll" }, { "dkp", "DKP" } }, default = "dkp",
+		bind = { function() return BP.Settings().raidLoot or "dkp" end, function(v) BP.Settings().raidLoot = (v ~= "dkp") and v or nil end },
+		after = function() if BP.ClearCache then BP.ClearCache() end end },
 	{ head = "Tracker", sub = "The small window that walks you to your next pick." },
 	{ label = "Upgrades where you are", desc = "The tracker's \"In <zone>\" list: quests here whose reward is an upgrade; inside a dungeon, what drops there.",
 		choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("zoneUpgrades") } },
@@ -4033,7 +4133,33 @@ local function build()
 	end)
 	meter:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	frame.meter = meter
-	frame.subtitle:SetPoint("RIGHT", meter, "LEFT", -12, 0)
+	-- Your plan's spec against FLBiS's, when they differ (BP.SpecSync): amber,
+	-- and a click says what to do.
+	local sync = CreateFrame("Button", nil, header)
+	sync:SetHeight(18)
+	sync:SetPoint("RIGHT", meter, "LEFT", -14, 0)
+	sync.bg = tex(sync, "BACKGROUND", "warning", 0.14); sync.bg:SetAllPoints()
+	sync.label = text(sync, "caption", "warning", "CENTER"); sync.label:SetPoint("CENTER")
+	sync:SetScript("OnClick", function() BP.SpecSyncMenu() end)
+	sync:SetScript("OnEnter", function(self)
+		local st = BP.SpecSync()
+		if not st then return end
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine("Plan: " .. BP.SpecLabel(st.want) .. "   ·   FLBiS: " .. BP.SpecLabel(st.flb))
+		if st.stale then
+			GameTooltip:AddLine("The plan on show was made for " .. BP.SpecLabel(BP.LastPlan.spec) .. ". Optimize to plan for " .. BP.SpecLabel(st.want) .. ".", 1, 0.8, 0.3, true)
+		end
+		if not st.exact then
+			GameTooltip:AddLine("Forever Leveling BiS scores items exactly only for its own spec and spec lines. For " .. BP.SpecLabel(st.want)
+				.. " BiS Path scores by FLBiS's weights over each item's stats: close, but no set bonuses or special effects.", 0.8, 0.8, 0.8, true)
+		end
+		GameTooltip:AddLine("Click: what to do", BP.Color("accent"))
+		GameTooltip:Show()
+	end)
+	sync:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	sync:Hide()
+	frame.sync = sync
+	frame.subtitle:SetPoint("RIGHT", sync, "LEFT", -12, 0)
 	local close = CreateFrame("Button", nil, header)
 	close:SetSize(24, 24)
 	close:SetPoint("TOPRIGHT", -10, -10)
@@ -4069,12 +4195,14 @@ local function build()
 	-- The tabs read as the way you use it: Plan (set up and Optimize), then
 	-- what you do with the plan: Checklist, Quests, Dungeons, BiS, each with
 	-- its count. Settings sits at the right.
-	local TAB_DEFS = { { "plan", "Plan" }, { "guide", "Checklist" }, { "quests", "Quests" }, { "dungeons", "Dungeons" }, { "bis", "Gear" }, { "settings", "Settings" } }
+	local TAB_DEFS = { { "plan", "Plan" }, { "guide", "Checklist" }, { "quests", "Quests" }, { "dungeons", "Dungeons" }, { "raids", "Raids" }, { "sets", "Sets" }, { "bis", "Gear" }, { "settings", "Settings" } }
 	local TAB_TIP = {
 		plan = { "1  Plan", "Set up: your spec, the level and gear you plan for, effort, gold and content. Optimize, then work through it in the next tabs." },
 		guide = { "2  Checklist", "What the plan takes: quests to have before your runs, what to buy, reputation, professions, groups, and each pick." },
 		quests = { "2  Quests", "Quests whose rewards beat what you wear: by where their next step is, with what to pick up before a dungeon." },
-		dungeons = { "2  Dungeons", "The dungeons and raids your plan runs: your picks from each, then the other upgrades. And the Tier 0.5 upgrade path." },
+		dungeons = { "2  Dungeons", "The dungeons your plan runs: your picks from each, then the other upgrades." },
+		raids = { "2  Raids", "Forever's raids, boss by boss: the drops that are upgrades for you, your BiS badged." },
+		sets = { "2  Sets", "Dungeon, Tier 0.5 and raid sets for your class: what you have, where each piece drops, and the Tier 0.5 upgrade path." },
 		bis = { "2  Gear", "What you wear in each slot, your plan's pick and the slot's best. Slots framed in gold when you have the best, blue when a lower-rank piece is in your bags or bank." },
 	}
 	for _, def in ipairs(TAB_DEFS) do
@@ -4097,10 +4225,14 @@ local function build()
 			t:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		end
 		tabs[def[1]] = t
-		local page = CreateFrame("Frame", nil, frame)
-		page:SetPoint("TOPLEFT", 0, -64)
-		page:SetPoint("BOTTOMRIGHT", 0, 0)
-		pages[def[1]] = page
+		if JOURNAL_VIEW[def[1]] and def[1] ~= "dungeons" then
+			pages[def[1]] = pages.dungeons -- (the journal's page, another view)
+		else
+			local page = CreateFrame("Frame", nil, frame)
+			page:SetPoint("TOPLEFT", 0, -64)
+			page:SetPoint("BOTTOMRIGHT", 0, 0)
+			pages[def[1]] = page
+		end
 	end
 	-- Plan › then the rest: the step from setting up to doing.
 	frame.flow = text(header, "label", "textMuted", "CENTER")
@@ -4659,7 +4791,13 @@ SLASH_BISPATH2 = "/bpath"
 SlashCmdList.BISPATH = function(msg)
 	msg = (msg or ""):lower()
 	if msg == "guide" or msg == "checklist" or msg == "list" then BP.Toggle("guide")
-	elseif msg == "dungeons" or msg == "raids" or msg == "journal" then BP.Toggle("dungeons")
+	elseif msg:match("^raids why") then
+		if BP.RaidLoot then BP.RaidLoot.Explain(msg:match("^raids why%s*(.*)$")) end
+	elseif msg == "raids" then
+		if BP.Journal and BP.Journal.state then BP.Journal.state.sel = nil end
+		BP.Toggle("raids")
+	elseif msg == "sets" then BP.Toggle("sets")
+	elseif msg == "dungeons" or msg == "journal" then BP.Toggle("dungeons")
 	elseif msg == "log" then BP.PrintLog()
 	elseif msg == "reset ui" or msg == "resetui" then BP.ResetUI()
 	elseif msg == "reset settings" then BP.ResetSettings()

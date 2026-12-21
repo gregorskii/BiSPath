@@ -454,7 +454,8 @@ function V.ShowSwap(key)
 		local h = swap.heads[ci]
 		if not h then h = K.text(swap, "small", "accent"); swap.heads[ci] = h end
 		h:ClearAllPoints(); h:SetPoint("TOPLEFT", 12 + (ci - 1) * SWAP_COL_W, -52)
-		h:SetText(string.upper(SWAP_NAME[col.kind] or tostring(col.kind)))
+		local raidNext = col.kind == "raids" and not (s.content and s.content.raids)
+		h:SetText(string.upper(SWAP_NAME[col.kind] or tostring(col.kind)) .. (raidNext and ": NEXT" or ""))
 		h:Show()
 		maxRows = math.max(maxRows, #col.items)
 		for i, c in ipairs(col.items) do
@@ -856,13 +857,21 @@ function V.Render()
 			math.floor(enLine[2] * 255), math.floor(enLine[3] * 255), math.floor(enLine[4] * 255), enLine[1])
 			.. ((not en.enchanted and en.best and en.best.price) and K.colored("textMuted", "  ·  " .. BP.Money(en.best.price)) or "")
 	end
+	-- Done for pre-raid: the raid gear that comes next, and how much more it gives.
+	local rn = v.finished and v.e and v.e.raidNext and v.e.raidNext[1]
+	if rn then
+		local ref = v.e.ref or 0
+		local more = (ref > 0 and rn.score > ref) and string.format("  +%d%%", math.floor((rn.score / ref - 1) * 100 + 0.5)) or ""
+		wornLine = wornLine .. "\n" .. K.colored("accent", "Next, from a raid: ") .. K.itemName(rn.id)
+			.. K.colored("textMuted", (rn.where and ("  ·  " .. rn.where) or "") .. more .. "  ·  Swap to lists more")
+	end
 	d.sub:SetText(wornLine)
 	d.swap:SetShown(v.e ~= nil and v.e.choices ~= nil and #v.e.choices > 0)
 	-- The lines: the pick, then the best when it's another item.
 	local lines = {}
 	if v.pick then lines[#lines + 1] = { id = v.pick, label = (v.pick == v.best) and "BiS" or "Pick", pick = true, rank = v.pickRank } end
 	if v.best and v.best ~= v.pick then lines[#lines + 1] = { id = v.best, label = "BiS", rank = 1 } end
-	local y = 46 + (enLine and 14 or 0)
+	local y = 46 + (enLine and 14 or 0) + (rn and 14 or 0)
 	for i, l in ipairs(d.lines) do
 		local it = lines[i]
 		if it then

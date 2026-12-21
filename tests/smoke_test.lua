@@ -2620,7 +2620,18 @@ do
 	assert(BP.Sets.Stage(226970, 9) == 4 and BP.Sets.Stage(16724, 10) == 3, "a Tier 0.5 piece, a Dungeon Set 1 piece")
 	assert(BP.Sets.Stage(1001, 1) == 1 and BP.Sets.Stage(1008, 2) == 2 and BP.Sets.Stage(1012, 3) == 5, "a green, a blue, an epic")
 	local lad = BP.Sets.Ladder()
-	assert(lad.worn == 5 and lad.here == 3 and lad.steps[4].n == 1 and lad.steps[1].n == 1, "five pieces, the middle one at Dungeon Set 1")
+	assert(lad.worn == 5 and lad.here == 4 and lad.steps[4].n == 1 and lad.steps[1].n == 1, "five pieces, two (40%) at Tier 0.5 or past it: Tier 0.5")
+	-- Seven Tier 0.5 pieces with eight blues (rings, trinkets, weapons lag): Tier 0.5, not blues.
+	do
+		local oldStage = BP.Sets.Stage
+		local stages = { 1, 2, 2, 2, 2, 2, 2, 2, 2, 4, 4, 4, 4, 4, 4, 4, 5 }
+		local oldID = GetInventoryItemID
+		GetInventoryItemID = function(_, inv) return stages[inv] and (5000 + inv) or nil end
+		BP.Sets.Stage = function(id) return stages[id - 5000] end
+		local l2 = BP.Sets.Ladder()
+		assert(l2.here == 4, "7 Tier 0.5 + 8 blues: you're at Tier 0.5, not " .. tostring(l2.here))
+		BP.Sets.Stage, GetInventoryItemID = oldStage, oldID
+	end
 	if BiSPathFrame then
 		BP.Toggle("plan")
 		local ok, err = pcall(BP.RunOptimize)
@@ -3003,6 +3014,30 @@ do
 	assert(loss and loss.from == 3 and loss.to == 2 and loss.lost == "Restores 8 mana per 5 sec.", "the bonus given up: " .. tostring(loss and loss.lost))
 	assert(S.LossOf(8001, 8002) == nil, "another piece of the same set: nothing lost")
 	assert(S.LossOf(8001, 1004) == nil, "nothing worn from a set: nothing lost")
+	-- Every bonus line active (no counts shown): the top one sits at the
+	-- pieces you wear. Four worn, two lines: (3) and (4), not (2) and (3), so
+	-- taking one off loses the top bonus (Virtuous at 7 of 8: its +23).
+	local SET2 = { [8011] = 10, [8012] = 9, [8013] = 6, [8014] = 7 }
+	local function info2(id)
+		if not SET2[id] then return info(id) end
+		local r = { "Other" .. id }
+		for i = 2, 15 do r[i] = 0 end
+		r[16] = 1676
+		return unpack(r, 1, 16)
+	end
+	Polestar.ItemDB.Get = function(id) if SET2[id] then return { id = id, inv = SET2[id], quality = 4 } end if VIRT[id] then return { id = id, inv = VIRT[id], quality = 4 } end return oldGet(id) end
+	GetItemInfo = info2
+	if C_Item then C_Item.GetItemInfo = info2 end
+	C_TooltipInfo = { GetItemByID = function() return { lines = {
+		{ leftText = "Other Set (4/6)" },
+		{ leftText = "Set: Restores 8 mana per 5 sec." },
+		{ leftText = "Set: Increases damage and healing done by magical spells and effects by up to 23." },
+	} } end }
+	GetInventoryItemID = function(_, inv) return (inv == 10 and 8011) or (inv == 9 and 8012) or (inv == 6 and 8013) or (inv == 7 and 8014) or nil end
+	S.ForgetHeld()
+	local l2 = S.LossOf(1004, 8012)
+	assert(l2 and l2.from == 4 and l2.lost == "Increases damage and healing done by magical spells and effects by up to 23.",
+		"4 worn, every line active: the top one is at 4, lost: " .. tostring(l2 and l2.lost))
 	Polestar.ItemDB.Get, GetItemInfo, C_TooltipInfo, GetInventoryItemID = oldGet, oldInfo, oldTT, oldInv
 	if C_Item then C_Item.GetItemInfo = oldCInfo end
 	S.ForgetHeld()
@@ -3712,6 +3747,18 @@ do
 	c = BP.Sets.Chain()
 	bracer = c.steps[2].goals[2]
 	assert(bracer.have == 12 and not bracer.warn and c.steps[2].goals[1].done, "12 of 40, in your log")
+	-- A later step done: the ones before it are done too (their items handed in and gone).
+	K.IsOnQuest = function() return false end
+	K.IsQuestCompleted = function(q) return q == 501 or q == 504 end
+	c = BP.Sets.Chain()
+	assert(c.steps[2].state == "done" and c.steps[3].state == "done" and c.finished, "Mea Culpa done: Final Preparations done before it")
+	K.IsQuestCompleted = function(q) return q == 501 end
+	-- The whole Virtuous set yours: the chain is done.
+	local oldHaveSet = BP.Sets.HaveT05Set
+	BP.Sets.HaveT05Set = function() return true end
+	c = BP.Sets.Chain()
+	assert(c.finished and c.done == c.total, "every piece yours: the chain done")
+	BP.Sets.HaveT05Set = oldHaveSet
 	-- The Checklist draws it.
 	BP.Toggle("guide")
 	assert(pcall(BP.RefreshPlanView))
@@ -3785,6 +3832,255 @@ do
 	E.Reset()
 end
 print("enchants ok")
+-- Every class, the whole way through: Optimize, each tab drawn, Swap to,
+-- Export, the Raids list, the stage strip, the spec chip, set helpers. Nothing
+-- errors, and each class gets a plan.
+do
+	local oldClass = UnitClass
+	local S = BP.Settings()
+	local oldRaids = S.content.raids
+	local CLASSES = { { "Warrior", "WARRIOR" }, { "Paladin", "PALADIN" }, { "Hunter", "HUNTER" }, { "Rogue", "ROGUE" }, { "Priest", "PRIEST" },
+		{ "Shaman", "SHAMAN" }, { "Mage", "MAGE" }, { "Warlock", "WARLOCK" }, { "Druid", "DRUID" } }
+	for _, c in ipairs(CLASSES) do
+		UnitClass = function() return c[1], c[2] end
+		for _, raids in ipairs({ false, true }) do
+			S.content.raids = raids
+			BP.ClearCache(); BP.Journal.ForgetRaids(); BP.Sets.ForgetHeld()
+			local okP, p0 = pcall(ENV.drive, BP)
+			assert(okP and p0 and p0.slots and #p0.slots > 0, c[2] .. (raids and " raids" or "") .. ": a plan: " .. tostring(p0))
+			for _, tab in ipairs({ "plan", "guide", "quests", "dungeons", "raids", "sets", "bis", "settings" }) do
+				local ok, err = pcall(BP.Toggle, tab)
+				assert(ok, c[2] .. ": the " .. tab .. " tab draws: " .. tostring(err))
+			end
+			for _, e in ipairs(p0.slots) do
+				local ok, err = pcall(BP.BisView.SwapColumns, e)
+				assert(ok, c[2] .. ": Swap to for " .. e.slot.key .. ": " .. tostring(err))
+			end
+			local okX, txt = pcall(BP.Export.Text, p0, { links = true, best = true, done = true })
+			assert(okX and type(txt) == "string" and txt:find("^BiS Path"), c[2] .. ": export: " .. tostring(txt))
+			local str = BP.Export.String(p0, "Check")
+			local d = BP.Export.Parse(str)
+			assert(d and d.class == c[2], c[2] .. ": the BiS Path string reads back")
+			assert(pcall(BP.Journal.RaidList), c[2] .. ": the Raids list")
+			local okL, lad = pcall(BP.Sets.Ladder)
+			assert(okL and lad and lad.here, c[2] .. ": the stage strip")
+			assert(pcall(BP.SpecSync), c[2] .. ": the spec chip")
+			assert(pcall(BP.RefreshHeader), c[2] .. ": the header")
+			assert(pcall(BP.Sets.HaveT05Set, c[2]), c[2] .. ": the Tier 0.5 set check")
+			assert(pcall(BP.Sets.Chain, c[2]), c[2] .. ": the Tier 0.5 chain")
+		end
+	end
+	UnitClass = oldClass
+	S.content.raids = oldRaids
+	BP.ClearCache(); BP.Journal.ForgetRaids(); BP.Sets.ForgetHeld()
+	ENV.drive(BP)
+	BP.Toggle("plan")
+	print("every class ok")
+end
+
+-- The Quests tab: no reward under 2% of what you wear (+0.5 on a main hand
+-- of 88), a slot with nothing in it aside.
+do
+	local p0 = ENV.drive(BP)
+	for _, en in ipairs(p0.quests or {}) do
+		for _, it in ipairs(en.items) do
+			assert(it.newSlot or it.gainPct == nil or it.gainPct >= 2, "a quest reward under 2%: " .. tostring(it.id) .. " " .. tostring(it.gainPct))
+		end
+	end
+	print("quest floor ok")
+end
+
+-- The plan's spec against FLBiS's: a chip when FLBiS can't score it exactly
+-- (a spec that's no FLBiS line) or the plan is for another spec; following
+-- FLBiS clears it.
+do
+	local S = BP.Settings()
+	local oldMode = S.specMode
+	BP.Toggle("plan")
+	S.specMode = "pin:shadow" -- an FLBiS line in the stand-in: scored exactly
+	local st = BP.SpecSync()
+	assert(st and st.want == "shadow" and st.flb == "holy" and st.exact, "Shadow: FLBiS's line 2, exact")
+	S.specMode = "pin:discipline" -- no FLBiS line: by weights
+	st = BP.SpecSync()
+	assert(st and st.want == "discipline" and not st.exact and not st.follows, "Discipline: by weights")
+	BP.RefreshHeader()
+	assert(BiSPathFrame and BP.RefreshSpecSync, "the header's chip")
+	S.specMode = "main"
+	st = BP.SpecSync()
+	assert(st.follows and st.exact and st.want == "holy", "following FLBiS: its spec, exact")
+	local spec1 = BP.AllSpecs()[1]
+	assert(spec1.key == "main" and spec1.label == "As FLBiS (Holy)", "the picker says what it follows: " .. tostring(spec1.label))
+	S.specMode = oldMode
+	print("spec sync ok")
+end
+
+-- Forever's raid loot Polestar lacks (Hyjal Summit): asked of FLBiS by link
+-- (never a bare number: that would ask the server), planned with Raids on,
+-- "next" with Raids off; the raid's loot share and your lockout count.
+do
+	local FLB = ForeverLevelingBiS_API
+	local RL = BP.RaidLoot
+	local S = BP.Settings()
+	local oldSrc, oldScore, oldInstant, oldRaids = FLB.GetSources, FLB.ScoreItem, GetItemInfoInstant, S.content.raids
+	local asked = {}
+	FLB.GetSources = function(item)
+		assert(type(item) == "string", "asked by link")
+		if item == "item:280001" then return { { type = "drop", npc = "Archimonde", npcId = 99999, zone = "Hyjal Summit", zoneId = 1, raid = true } } end
+		if item == "item:280002" then return { { type = "drop", npc = "Trash", zone = "Hyjal Summit", raid = nil } } end
+		asked[#asked + 1] = item
+		return nil
+	end
+	FLB.ScoreItem = function(id, off, line) if id == 280001 then return 999, false end return oldScore(id, off, line) end
+	GetItemInfoInstant = function(id) if id == 280001 then return id, "Armor", "Cloth", "INVTYPE_HEAD", 0, 4, 1 end end
+	RL.Reset()
+	RL.Ensure()
+	assert(RL.Done() and RL.Has(280001) and not RL.Has(280002) and RL.Count() == 1, "the raid drop found, a non-raid one not")
+	local rows = BP.ItemSources(280001, true)
+	assert(rows[1] and rows[1].src.raidInst and rows[1].src.raidInst.name == "Hyjal Summit", "its rows: Hyjal Summit's boss")
+	-- Raids off: next, not the pick.
+	S.content.raids = false
+	BP.ClearCache()
+	local function headOf(p) for _, e in ipairs(p.slots) do if e.slot.key == "head" then return e end end end
+	local h = headOf(ENV.drive(BP))
+	assert(h.raidNext and h.raidNext[1].id == 280001 and h.raidNext[1].where == "Hyjal Summit", "pre-raid: Hyjal's head is next")
+	assert(not (h.pick and h.pick.id == 280001), "not the pick")
+	assert(BP.Journal.RaidBiS(280001), "the Raids view badges it Raid BiS")
+	assert(h.ref < 999, "raid gear (Raids off) isn't the yardstick for \"of best\": " .. tostring(h.ref))
+	-- Raids on: the pick, timed in weeks with DKP's share (1 in 3 of a 10% drop: 30).
+	S.content.raids = true
+	BP.ClearCache()
+	h = headOf(ENV.drive(BP))
+	assert(h.pick and h.pick.id == 280001 and h.src.kind == "raids", "Raids on: Hyjal's head is the pick")
+	assert(h.src.weeks == 30 and h.src.guessChance, "30 weeks at DKP, the chance a guess: " .. tostring(h.src.weeks))
+	S.raidLoot = "mine"
+	BP.ClearCache()
+	h = headOf(ENV.drive(BP))
+	assert(h.src.weeks == 10, "yours when it drops: 10 weeks")
+	S.raidLoot = nil
+	-- Saved to Hyjal: the pick says so, and the tracker moves on.
+	local oldN, oldInfo = GetNumSavedInstances, GetSavedInstanceInfo
+	GetNumSavedInstances = function() return 1 end
+	GetSavedInstanceInfo = function() return "Hyjal Summit", 1, 3 * 86400, 0, true end
+	RL.ReadSaved()
+	assert(RL.Saved("Hyjal Summit") and RL.Saved("Hyjal Summit") > 2 * 86400, "saved: about 3 days")
+	assert(BP.UIKit.sourceText(h.src):find("saved: resets in 3 d", 1, true), "the pick: saved, resets in 3 d")
+	local cur = BP.Tracker.Current()
+	assert(not (cur and cur.pick.id == 280001), "the tracker: something you can do this week")
+	GetNumSavedInstances, GetSavedInstanceInfo = oldN, oldInfo
+	RL.ReadSaved()
+	-- The Dungeons tab's Raids view: Hyjal Summit, its boss and the upgrade.
+	local J = BP.Journal
+	J.ForgetRaids()
+	local hy
+	for _, e in ipairs(J.RaidList()) do if e.name == "Hyjal Summit" then hy = e end end
+	assert(hy and hy.group == "raids" and hy.rec.bosses[1].name == "Archimonde" and hy.rec.bosses[1].items[1] == 280001, "Raids: Hyjal Summit, Archimonde's drop")
+	local oldGain = FLB.GetGain
+	FLB.GetGain = function(id, ...) if id == 280001 then return 500 end return oldGain(id, ...) end
+	local d = J.Drop(280001, 99999)
+	FLB.GetGain = oldGain
+	assert(d.slot == "Head" and d.fit == "up", "an upgrade for your head: " .. tostring(d.fit))
+	BP.Toggle("dungeons")
+	J.state.kind, J.state.sel = "raids", "hyjal-summit"
+	J.Render()
+	assert(J.ui.title:GetText() == "Hyjal Summit", "the view shows it: " .. tostring(J.ui.title:GetText()))
+	SlashCmdList.BISPATH("raids")
+	-- The Plan's Raid gear step opens the Raids view, on the raid asked for.
+	J.state.kind = "plan"
+	BP.OpenJournal("raid", "hyjal-summit")
+	assert(J.state.kind == "raids" and J.state.sel == "hyjal-summit", "the Raid gear step: Raids, Hyjal Summit")
+	BP.OpenJournal("raid")
+	assert(J.state.kind == "raids", "the Raid gear step with no raid named: still Raids")
+	-- Dungeons, Raids and Sets: the window's own tabs, one page, each its view.
+	BP.Toggle("sets"); assert(J.state.kind == "sets", "the Sets tab")
+	BP.Toggle("raids"); assert(J.state.kind == "raids", "the Raids tab")
+	BP.Toggle("dungeons"); assert(J.state.kind == "plan", "the Dungeons tab: your runs")
+	BP.OpenJournal("sets"); assert(J.state.kind == "sets", "opened on Sets from elsewhere: the Sets tab")
+	J.state.kind = "plan"
+	FLB.GetSources, FLB.ScoreItem, GetItemInfoInstant, S.content.raids = oldSrc, oldScore, oldInstant, oldRaids
+	RL.Reset(); RL.Ensure()
+	BP.ClearCache(); ENV.drive(BP)
+	-- Its stats from the game's tooltip, for a spec FLBiS has no line for
+	-- (Shadow while FLBiS is on Holy), scored by that spec's weights.
+	local oldTT = C_TooltipInfo
+	C_TooltipInfo = { GetItemByID = function(id)
+		if id ~= 278888 then return nil end
+		return { lines = { { leftText = "Wildweave Pants" }, { leftText = "88 Armor" }, { leftText = "+15 Intellect" }, { leftText = "+22 Stamina" },
+			{ leftText = "Equip: Increases damage and healing done by magical spells and effects by up to 27." },
+			{ leftText = "Equip: Increases damage done by Shadow spells and effects by up to 10." },
+			{ leftText = "Equip: Restores 4 mana per 5 sec." },
+			{ leftText = "Equip: Improves your chance to get a critical strike with spells by 1%." } } }
+	end }
+	local st = RL.Stats(278888)
+	assert(st and st.armor == 88 and st.int == 15 and st.sta == 22 and st.sp == 27 and st.spShadow == 10 and st.mp5 == 4 and st.spellCrit == 1 and not st.crit,
+		"the tooltip's stats, as Polestar names them")
+	local shadowW = { int = 0.26, splpwr = 1, spldmg = 1, shasplpwr = 1, critPct = 13.82 }
+	local sc = BP.RoughScore({ inv = 7, stats = st }, shadowW)
+	assert(math.abs(sc - (15 * 0.26 + 27 + 10 + 13.82)) < 0.01, "scored by Shadow's weights: " .. sc)
+	assert(RL.Stats(1) == nil, "no tooltip yet: nil")
+	C_TooltipInfo = oldTT
+	-- Forever's raid sets in the Sets view: two Hyjal pieces of one set.
+	do
+		local oldS, oldI, oldInfo = FLB.GetSources, GetItemInfoInstant, GetItemInfo
+		FLB.GetSources = function(item)
+			if item == "item:280011" or item == "item:280012" then
+				return { { type = "drop", npc = "Archimonde", npcId = 99999, zone = "Hyjal Summit", zoneId = 1, raid = true } }
+			end
+		end
+		GetItemInfoInstant = function(id)
+			if id == 280011 then return id, "Armor", "Cloth", "INVTYPE_HEAD", 0, 4, 1 end
+			if id == 280012 then return id, "Armor", "Cloth", "INVTYPE_SHOULDER", 0, 4, 1 end
+		end
+		GetItemInfo = function(id)
+			if id == 280011 or id == 280012 then return "Piece " .. id, "item:" .. id, 4, 70, 60, "Armor", "Cloth", 1, "INVTYPE_HEAD", 0, 0, 4, 1, 0, 0, 7777 end
+			if oldInfo then return oldInfo(id) end
+		end
+		RL.Reset(); RL.Ensure()
+		BP.Journal.ForgetRaids()
+		BP.Sets.Forget()
+		local built = false
+		BP.Sets.Build(function() built = true end)
+		for _ = 1, 400 do if built then break end; for _, f in ipairs(frames) do local u = f._scripts.OnUpdate; if u then u(f, 0.016) end end end
+		local found
+		for _, set in ipairs(BP.Sets.List(true)) do
+			for _, id in ipairs(set.items) do if id == 280011 then found = set end end
+		end
+		assert(found and found.kind == "raid" and #found.items == 2, "Hyjal's set in the Sets view, a raid set of two")
+		FLB.GetSources, GetItemInfoInstant, GetItemInfo = oldS, oldI, oldInfo
+		BP.Sets.Forget()
+	end
+	print("forever raids ok")
+end
+
+-- Pre-raid (Raids off): each slot's best raid gear as what comes next, never
+-- the pick or the BiS; in Swap to's Raids column; gone with Raids on.
+do
+	local S = BP.Settings()
+	local oldRaids = S.content.raids
+	S.content.raids = false
+	BP.ClearCache()
+	local p0 = ENV.drive(BP)
+	local head
+	for _, e in ipairs(p0.slots) do if e.slot.key == "head" then head = e end end
+	assert(head.raidNext and head.raidNext[1].id == 1002 and head.raidNext[1].where == "Molten Core", "the head's raid gear: next, with its raid")
+	assert(not (head.pick and head.pick.id == 1002), "not the pick")
+	for _, id in ipairs(head.top or {}) do assert(id ~= 1002, "not on the pre-raid BiS list") end
+	local inSwap = false
+	for _, c in ipairs(head.choices or {}) do if c.id == 1002 and c.kind == "raids" then inSwap = true end end
+	assert(inSwap, "in Swap to's Raids column")
+	local oldSaved = S.plan
+	BP.SavePlan(p0)
+	local back
+	for _, e in ipairs(BP.RestorePlan().slots) do if e.slot.key == "head" then back = e end end
+	assert(back.raidNext and back.raidNext[1].id == 1002, "kept through a /reload")
+	S.plan = oldSaved
+	S.content.raids = true
+	BP.ClearCache()
+	for _, e in ipairs(ENV.drive(BP).slots) do assert(not e.raidNext, "Raids on: raid gear is planned, not next") end
+	S.content.raids = oldRaids
+	BP.ClearCache(); ENV.drive(BP)
+	print("raid next ok")
+end
+
 -- A summoned boss (Lord Valthalak): the Tier 0.5 chain to his summon first,
 -- unless you hold the Brazier of Beckoning or his Amulet (or the chain is
 -- past that step); his drops are for a full group.

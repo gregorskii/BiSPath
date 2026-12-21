@@ -1424,7 +1424,13 @@ function T.Current(list)
 	end
 	-- A Faire that's closed: its picks wait (the list still shows them).
 	local closed = faire and not faire.open
-	for _, e in ipairs(list) do if not have(e.pick.id) and not (closed and Ev.IsFaire(e)) then return e end end
+	-- A raid you're saved to this week waits too, until it resets.
+	local function waits(e)
+		local src = e.src
+		local RL = BP.RaidLoot
+		return src and src.kind == "raids" and src.bundle and RL and RL.Saved(src.bundle.name) ~= nil
+	end
+	for _, e in ipairs(list) do if not have(e.pick.id) and not (closed and Ev.IsFaire(e)) and not waits(e) then return e end end
 	for _, e in ipairs(list) do if not have(e.pick.id) then return e end end
 end
 

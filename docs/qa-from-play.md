@@ -177,3 +177,23 @@ Each entry lists what the player asked, what the answer was and where it came fr
 - **Answer from play:** a level 60 Shadow priest killed Blazerunner (Silver Totem of Aquementas first), with a passer-by doing about 25%.
 - **Shipped (unreleased):** Forever.lua's F.SOLO_QUESTS. A quest there needs no group at or above its level (3962 at 58).
 - **Idea:** let the player mark a quest "I soloed it" from the quest row, and learn from it like pace does.
+
+## 18. "Check that this gives a good raid experience all around"
+
+- **Found:** Forever's own raids were invisible to BiS Path. Of FLBiS's raid drops, Polestar's item data had 3 of 275 for Hyjal Summit and 1 of 116 for the Barrow Deeps. With Raids on the plan could only use Onyxia and crafts needing raid materials. Raid timing also assumed you win every drop, and the plan ignored lockouts.
+- **Shipped (unreleased):** RaidLoot.lua asks FLBiS's GetSources about item IDs 220000 to 300000 once a session (by link, so FLBiS never asks the server) and plans the raid drops it knows. Also a Raid loot setting (Mine, Roll, DKP), and lockout awareness: the plan shows "saved: resets in…" and the tracker skips that raid.
+- **Gaps:** FLBiS has no drop chances for these raids (10% is assumed), and its API can't list items (hence the ID probe). Below 60, raid items aren't scored (FLBiS scores exactly only at your level, and the game gives no stats to fall back on). Reputation time for raid factions uses BiS Path's generic rate, not "a raid's worth a week".
+- **Idea:** ask FLBiS's author for an API that lists items (by instance or slot) and gives drop chances. The probe could then go.
+
+## 19. "Why 97% bracers when I have BiS?" and "You're here: Dungeon blues"
+
+- **Asked:** why the plan picked Bracers of Hope over the worn Virtuous Bracers, which FLBiS marks Best in Slot. Also why the stage strip said "You're here: Dungeon blues" with 7 of 8 Tier 0.5 pieces worn. And why the Tier 0.5 chain showed 51 of 54 steps when it was done.
+- **Found:**
+  - The "96% of best, #5 Wrist" was FLBiS's own tooltip line. FLBiS's BiS ranking counts the set; its gain doesn't.
+  - BiS Path guessed the counts of active set bonuses upward from 2, which put Virtuous's +23 at 6 pieces, so losing the 7th looked free.
+  - "You're here" took the middle worn piece.
+  - The chain's Mux side steps read 0/12 because their items were handed in.
+- **Shipped (unreleased):**
+  - With every bonus line active, the top bonus sits at the worn count.
+  - "You're here" is the highest stage 40% of worn gear has reached.
+  - A chain step before a finished one counts as done, and owning a set piece in every slot finishes the chain.

@@ -158,7 +158,81 @@ end
 -- lists each part your picks come from on its own (`part`: { wing, bosses });
 -- picks from somewhere in the place (a chain's step, trash) keep the whole.
 local GROUP_ORDER = { here = 1, plan = 2, opened = 3 }
-local GROUP_LABEL = { here = "You're here", plan = "Your plan's runs", opened = "Opened" }
+local GROUP_LABEL = { here = "You're here", plan = "Your plan's runs", opened = "Opened", raids = "Forever's raids" }
+
+-- The Raids view: every raid Forever has, boss by boss. Polestar's (Onyxia's
+-- Lair) with the loot Forever added that its data lacks, and Forever's own
+-- (Hyjal Summit, the Barrow Deeps) from Forever Leveling BiS's answers
+-- (RaidLoot.lua): their bosses are the drops' NPCs. Cached per probe count.
+local raidList, raidListN
+function J.RaidList()
+	local RL = BP.RaidLoot
+	local n = RL and RL.Count() or 0
+	if raidList and raidListN == n then return raidList end
+	-- The Forever drops by instance key, then boss name.
+	local extra, order = {}, {}
+	for _, id in ipairs(RL and RL.Ids() or {}) do
+		for _, row in ipairs(RL.Rows(id)) do
+			local inst = row.src and row.src.raidInst
+			if inst then
+				local e = extra[inst.key]
+				if not e then e = { inst = inst, bosses = {}, byName = {} }; extra[inst.key] = e; order[#order + 1] = inst.key end
+				local b = e.byName[row.label]
+				if not b then b = { name = row.label, npc = row.src.npc, items = {} }; e.byName[row.label] = b; e.bosses[#e.bosses + 1] = b end
+				b.items[#b.items + 1] = id
+			end
+		end
+	end
+	local out, seen = {}, {}
+	for _, e in ipairs(J.Instances("raid")) do
+		local key = e.rec.key
+		local x = extra[key]
+		if x then
+			-- Polestar's bosses, a copy, with Forever's added loot joined to its boss.
+			local rec = setmetatable({ bosses = {} }, { __index = e.rec })
+			local byName = {}
+			for _, b in ipairs(e.rec.bosses or {}) do
+				local nb = { name = b.name, npc = b.npc, items = {} }
+				for _, id in ipairs(J.BossItems(b)) do nb.items[#nb.items + 1] = id end
+				rec.bosses[#rec.bosses + 1] = nb
+				byName[b.name] = nb
+			end
+			for _, b in ipairs(x.bosses) do
+				local into = byName[b.name]
+				if into then for _, id in ipairs(b.items) do into.items[#into.items + 1] = id end
+				else rec.bosses[#rec.bosses + 1] = b end
+			end
+			e = setmetatable({ rec = rec }, { __index = e })
+		end
+		seen[key] = true
+		e.key, e.name, e.group, e.picks = key, e.rec.name, "raids", 0
+		out[#out + 1] = e
+	end
+	for _, key in ipairs(order) do
+		if not seen[key] then
+			local x = extra[key]
+			local rec = { key = key, name = x.inst.name, kind = "raid", bosses = x.bosses }
+			out[#out + 1] = { rec = rec, key = key, name = rec.name, group = "raids", picks = 0, gear = 60, yours = true }
+		end
+	end
+	-- Your plan's picks in each.
+	local keys = J.PlanKeys()
+	for _, e in ipairs(out) do
+		local c = 0
+		for _ in pairs(keys[e.key] or {}) do c = c + 1 end
+		if c == 0 then
+			local P = BP.LastPlan
+			for _, en in ipairs(P and P.slots or {}) do
+				local src = en.pick and en.src
+				if src and not en.have and src.kind == "raids" and src.bundle and src.bundle.name == e.name then c = c + 1 end
+			end
+		end
+		e.picks = c
+	end
+	raidList, raidListN = out, n
+	return out
+end
+function J.ForgetRaids() raidList = nil end
 function J.PlanInstances()
 	local keys = J.PlanKeys()
 	local M = BP.Moments
@@ -346,14 +420,17 @@ local SLOT = {
 -- values, no gain; "no": not gear, not for your class, or of no use to
 -- your spec. Cached per level and plan.
 local cache, cacheKey = {}, nil
+-- Item data arrived (RaidLoot.lua): drops judged again.
+function J.ForgetDrops() cache, cacheKey = {}, nil end
 function J.Drop(id, npc)
 	local key = level() .. ":" .. tostring(BP.LastPlan) .. ":" .. tostring(BP.Settings().minUpgrade)
 	if key ~= cacheKey then cache, cacheKey = {}, key end
 	local ck = id .. ":" .. tostring(npc)
 	if cache[ck] then return cache[ck] end
-	local IDB = Polestar and Polestar.ItemDB
-	local it = IDB and IDB.Get and IDB.Get(id)
+	local it = BP.ItemRec(id)
 	local group = it and BP.INV_GROUP[it.inv]
+	-- (A Forever raid's piece for another class: "Classes: Mage".)
+	if it and it.flb and BP.RaidLoot and not BP.RaidLoot.ClassOK(id) then group = nil end
 	local d = { id = id, slot = group and (SLOT[group] or group) or nil, req = it and it.req or nil, fit = "no" }
 	d.chance = BP.Moments and BP.Moments.ChanceOf and BP.Moments.ChanceOf(id, npc) or nil
 	if group then
@@ -367,6 +444,24 @@ function J.Drop(id, npc)
 	end
 	cache[ck] = d
 	return d
+end
+
+-- The best raid item for some slot while Raids is off (the plan's "Next, from
+-- a raid"): BiS once you raid. Cached per plan.
+local raidBiSCache = setmetatable({}, { __mode = "k" })
+function J.RaidBiS(id)
+	local plan = BP.LastPlan
+	if not plan then return false end
+	local c = raidBiSCache[plan]
+	if not c then
+		c = {}
+		for _, e in ipairs(plan.slots or {}) do
+			local rn = e.raidNext and e.raidNext[1]
+			if rn and rn.id then c[rn.id] = true end
+		end
+		raidBiSCache[plan] = c
+	end
+	return c[id] or false
 end
 
 -- A drop for your plan: its pick for a slot, or an item a pick's quest asks
@@ -589,6 +684,16 @@ local function makeDrop(parent)
 	r.icon = r.frame:CreateTexture(nil, "ARTWORK")
 	r.icon:SetPoint("TOPLEFT", 1, -1); r.icon:SetPoint("BOTTOMRIGHT", -1, 1)
 	r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	-- A BiS badge over the icon's corner: the slot's best (or, Raids off, the
+	-- best raid item for the slot, what comes next).
+	r.bis = CreateFrame("Frame", nil, r.frame)
+	r.bis:SetSize(24, 12)
+	r.bis:SetPoint("TOPLEFT", r.frame, "TOPLEFT", -6, 6)
+	r.bis:SetFrameLevel((r.frame:GetFrameLevel() or 1) + 2)
+	r.bis.bg = K.tex(r.bis, "BACKGROUND", "accent"); r.bis.bg:SetAllPoints()
+	r.bis.label = K.text(r.bis, "caption", "onAccent", "CENTER"); r.bis.label:SetPoint("CENTER", 0, 0)
+	r.bis.label:SetText("BiS")
+	r.bis:Hide()
 	r.name = K.text(r, "body", "text")
 	r.name:SetPoint("TOPLEFT", r.frame, "TOPRIGHT", 12, 0)
 	r.name:SetPoint("RIGHT", -(COL_CHANCE + COL_FIT + 24 + CHEV_W), 0)
@@ -634,6 +739,9 @@ local function makeDrop(parent)
 		GameTooltip:AddLine("From " .. tostring(self.boss and self.boss.name or "a boss")
 			.. (d.chance and string.format(", %.0f%% chance", d.chance) or ""), 0.7, 0.7, 0.7, true)
 		if BP.Tracker and BP.Tracker.RankLine then BP.Tracker.RankLine(self.rank, self.picked) end
+		if self.rank ~= 1 and J.RaidBiS(d.id) then
+			GameTooltip:AddLine("Raid BiS: the best raid item for its slot, for when you raid (Raids is off in your plan).", BP.Color("accent"))
+		end
 		GameTooltip:AddLine("Click: open it here  ·  Shift-click: link it in chat", 0.6, 0.6, 0.6, true)
 		GameTooltip:Show(); BP.Compare(GameTooltip)
 	end)
@@ -661,7 +769,9 @@ local function fillDrop(r, d, boss)
 	-- Your BiS (the plan's pick for its slot) or the runner-up, as the tracker marks them.
 	local rank, picked
 	if BP.Moments and BP.Moments.PlanRank then rank, picked = BP.Moments.PlanRank(d.id) end
-	local tag = (rank == 1 and "BiS") or (rank == 2 and "2nd") or (picked and "Pick") or nil
+	local raidBiS = rank ~= 1 and J.RaidBiS(d.id)
+	r.bis:SetShown(rank == 1 or raidBiS or false)
+	local tag = (rank == 1 and "BiS") or (raidBiS and "Raid BiS") or (rank == 2 and "2nd") or (picked and "Pick") or nil
 	r.name:SetText(itemName(d.id) .. (tag and ("  " .. K.colored((picked or rank == 1) and "accent" or "textDim", tag)) or ""))
 	r.rank, r.picked = rank, picked
 	if d.fit == "no" then r.name:SetTextColor(BP.Color("textMuted")) else r.name:SetTextColor(legible(K.itemColor(d.id))) end
@@ -748,7 +858,7 @@ function J.Build(p)
 
 	ui.kinds = {}
 	local prev
-	for _, k in ipairs({ { "plan", "Your runs" }, { "sets", "Sets" } }) do
+	for _, k in ipairs({ { "plan", "Your runs" }, { "raids", "Raids" }, { "sets", "Sets" } }) do
 		local b = segment(left, k[2], function()
 			state.kind, state.sel, state.open = k[1], nil, nil
 			J.Render()
@@ -759,8 +869,11 @@ function J.Build(p)
 		prev = b
 	end
 
+	-- (Dungeons, Raids and Sets are the window's own tabs now: the buttons
+	-- stay for the tests and slash commands, hidden, and the list moves up.)
+	for _, b in ipairs(ui.kinds) do b:Hide() end
 	local lscroll = K.scrollArea(left)
-	lscroll:SetPoint("TOPLEFT", 0, -INSET - 30 - 10 - 24 - 10)
+	lscroll:SetPoint("TOPLEFT", 0, -INSET - 30 - 10)
 	lscroll:SetPoint("BOTTOMRIGHT", -1, 8)
 	ui.lscroll = lscroll
 	ui.places = pool(lscroll.child, makePlace)
@@ -1517,7 +1630,7 @@ function J.DrawPath(path, y)
 	-- The flow, with the first stage's own pieces as the example.
 	local first = path.stages[1]
 	local ex = { first and first.from[1], nil, first and first.to[1] }
-	local labels = { "Your Dungeon Set piece", "A short quest chain", "Its Tier 0.5 upgrade" }
+	local labels = { "Your Dungeon Set piece", "The Tier 0.5 chain", "Its Tier 0.5 upgrade" }
 	local span = 3 * 150 + 2 * 40
 	local fx = math.floor((w - span) / 2)
 	for i, n in ipairs(p.flow) do
@@ -1533,7 +1646,7 @@ function J.DrawPath(path, y)
 		if n.arrow then n.arrow:ClearAllPoints(); n.arrow:SetPoint("CENTER", p, "TOPLEFT", fx + (i - 1) * 190 + 170, -16) end
 	end
 	p.note:ClearAllPoints(); p.note:SetPoint("TOP", 0, -64); p.note:SetWidth(w)
-	p.note:SetText("Four stages, from level 58. The pieces you hand in are used up.")
+	p.note:SetText("A long chain: four stages over days of play (dungeon runs, summons, gold and hand-ins), from level 58. The pieces you hand in are used up.")
 	-- The progress strip: a segment a stage; what's left to pay at its right.
 	local n = #path.stages
 	local segW = (w - (n - 1) * 4) / n
@@ -1827,8 +1940,8 @@ function J.Render(keepScroll)
 	if ui.detail then ui.detail:Hide() end
 	if ui.lock then ui.lock:Hide() end
 	if ui.whoseSets then ui.whoseSets:Hide() end
-	if state.kind ~= "sets" then state.kind = "plan" end
-	for _, b in ipairs(ui.kinds) do b:SetOn(b.key == state.kind) end
+	if state.kind ~= "sets" and state.kind ~= "raids" then state.kind = "plan" end
+	for _, b in ipairs(ui.kinds) do b:SetOn(b.key == state.kind); b:Hide() end
 	ui.flbis:SetShown(state.kind ~= "sets")
 	for _, b in ipairs(ui.shows) do b:SetOn(b.key == J.Show()); b:SetShown(state.kind ~= "sets") end
 	if state.kind == "sets" then
@@ -1840,7 +1953,8 @@ function J.Render(keepScroll)
 	-- The Sets view's path (its intro, stages and upgrade link) off this view.
 	if ui.pathIntro then ui.pathIntro:Hide(); ui.stages:Reset() end
 	if ui.upLink then ui.upLink:Hide() end
-	local list = J.PlanInstances()
+	local raids = state.kind == "raids"
+	local list = raids and J.RaidList() or J.PlanInstances()
 	local sel = chosen(list)
 	drawList(list, state.query and nil or sel)
 	ui.heads:Reset(); ui.drops:Reset(); ui.wings:Reset(); ui.empty:Hide()
@@ -1926,6 +2040,12 @@ function J.Render(keepScroll)
 		if #(sel.rec.bosses or {}) == 0 then
 			ui.empty:SetText("Polestar has no loot list for " .. sel.rec.name .. "."); ui.empty:Show(); y = 80
 		end
+	elseif raids then
+		ui.title:SetText("Raids")
+		ui.sub:SetText("")
+		ui.empty:SetText((BP.RaidLoot and not BP.RaidLoot.Done()) and "Asking Forever Leveling BiS about Forever's raid loot… a moment."
+			or "No raids to show: Polestar knows none, and Forever Leveling BiS isn't answering (is it loaded?).")
+		ui.empty:Show(); y = 80
 	else
 		ui.title:SetText("Your runs")
 		ui.sub:SetText("")

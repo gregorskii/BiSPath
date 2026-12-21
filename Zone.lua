@@ -40,6 +40,7 @@ end
 BP.PlanLines = lineIndexes
 
 local function itemRec(id)
+	if BP.ItemRec then return BP.ItemRec(id) end
 	local IDB = Polestar and Polestar.ItemDB
 	return IDB and IDB.Get and IDB.Get(id) or nil
 end

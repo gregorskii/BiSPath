@@ -83,8 +83,7 @@ end
 -- Crown and Robe): each goes to the pick for its own slot.
 local neededCache = setmetatable({}, { __mode = "k" })
 local function slotGroup(id)
-	local IDB = Polestar and Polestar.ItemDB
-	local it = id and IDB and IDB.Get and IDB.Get(id)
+	local it = id and BP.ItemRec(id)
 	return it and BP.INV_GROUP[it.inv] or nil
 end
 local function neededMaps()
@@ -162,8 +161,7 @@ function M.BelowPlan(id)
 	local plan = BP.LastPlan
 	if not plan or (plan.lines and #plan.lines > 1) then return nil end
 	if M.NeededFor(id) then return nil end -- a pick's quest asks for it
-	local IDB = Polestar and Polestar.ItemDB
-	local it = IDB and IDB.Get and IDB.Get(id)
+	local it = BP.ItemRec(id)
 	local g = it and BP.INV_GROUP[it.inv]
 	local mine = g and BP.SpecScore and BP.SpecScore(id)
 	if not mine then return nil end
@@ -184,8 +182,7 @@ end
 -- wear it: { item, points, pct, slot, atLevel, lasts } when it is worth it
 -- (your Upgrade at least setting), else nil. Gear your class can't wear: nil.
 function M.Judge(id, ahead)
-	local IDB = Polestar and Polestar.ItemDB
-	local it = IDB and IDB.Get and IDB.Get(id)
+	local it = BP.ItemRec(id)
 	local group = it and BP.INV_GROUP[it.inv]
 	if not group then return nil end
 	local lv = level()

@@ -689,6 +689,30 @@ function BP.EnemyCapitals() return CAPITALS[UnitFactionGroup("player") or ""] or
 -- A spec pinned by name ("pin:holy"): the FLBiS line that is that spec now
 -- (FLBiS puts the line your talents are on first, so a line's number moves
 -- when you swap) as "line:N", else "spec:<name>" (its weights alone).
+-- The plan's spec against Forever Leveling BiS's: { want (the spec the plan
+-- is for), flb (FLBiS's main spec), exact (FLBiS scores it: its main spec or
+-- one of its spec lines), stale (the plan shown was made for another spec),
+-- follows (the plan follows FLBiS) }; nil for a hybrid plan or no FLBiS.
+function BP.SpecSync()
+	local FLB = BP.FLB()
+	local flb = FLB and FLB.GetSpec and FLB.GetSpec() or nil
+	if not flb then return nil end
+	local mode = BP.EffectiveSpecMode()
+	local want, exact
+	if mode == "main" then want, exact = flb, true
+	elseif mode:match("^line:") then
+		local n = tonumber(mode:match("^line:(%d+)$"))
+		for _, l in ipairs(BP.SpecLines()) do if l.index == n then want = l.spec end end
+		exact = true
+	elseif mode:match("^spec:") then want, exact = mode:match("^spec:(.+)$"), false
+	else return nil end
+	if not want then return nil end
+	want, flb = tostring(want):lower(), tostring(flb):lower()
+	local plan = BP.LastPlan
+	local stale = plan and plan.spec and tostring(plan.spec):lower() ~= tostring(want):lower() or false
+	return { want = want, flb = flb, exact = exact, stale = stale, follows = mode == "main" }
+end
+
 function BP.ResolvePin(mode)
 	local want = type(mode) == "string" and mode:match("^pin:(.+)$")
 	if not want then return mode end
@@ -727,7 +751,9 @@ function BP.AllSpecs()
 	local out, seen = {}, {}
 	local lines = BP.SpecLines()
 	if lines[1] then
-		out[1] = { key = "main", label = "Active", spec = lines[1].spec, follows = true,
+		-- (Follows FLBiS's spec: change it there and the plan follows.)
+		local sp = tostring(lines[1].spec or "")
+		out[1] = { key = "main", label = "As FLBiS (" .. ((BP.SPEC_NAMES and BP.SPEC_NAMES[sp:lower()]) or sp:gsub("^%l", string.upper)) .. ")", spec = lines[1].spec, follows = true,
 			compare = lines[1].compare, weights = lines[1].weights, index = 1 }
 	end
 	for _, l in ipairs(lines) do
@@ -1006,6 +1032,16 @@ end
 -- A note BiS Path makes on its own: printed when the Chat setting lets it.
 -- An item's name: the game's, else Polestar's (the game hasn't loaded it
 -- yet; asked for it so it has next time), never a bare number when either knows.
+-- An item's record (inv, class, subclass, req): Polestar's ItemDB, else a
+-- Forever raid drop's from the game (RaidLoot.lua).
+function BP.ItemRec(id)
+	local IDB = Polestar and Polestar.ItemDB
+	local ok, rec = pcall(IDB and IDB.Get or function() end, id)
+	if ok and rec then return rec end
+	if BP.RaidLoot and BP.RaidLoot.Has(id) then return BP.RaidLoot.Rec(id) end
+	return nil
+end
+
 function BP.ItemName(id)
 	id = tonumber(id)
 	if not id then return "?" end

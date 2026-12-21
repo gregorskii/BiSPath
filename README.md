@@ -259,6 +259,8 @@ BiS's own command.)
 | `/bpath go` | Optimize |
 | `/bpath list` | Open the Checklist (shopping list) |
 | `/bpath tracker` | Show or hide the tracker |
+| `/bpath raids` | The Raids tab: Forever's raids boss by boss, with the drops that are upgrades for you |
+| `/bpath sets` | The Sets tab: dungeon, Tier 0.5 and raid sets for your class |
 | `/bpath log` | Where the last Optimize spent its time |
 | `/bpath reset ui` | Put the window back in the middle of the screen |
 | `/bpath reset plan` | Clear the current plan and its Polestar route |

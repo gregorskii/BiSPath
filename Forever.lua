@@ -559,6 +559,8 @@ function F.QuestGone(q) return questGone(q, 0) end
 -- Polestar's sources for an item with Forever's fixes in: the one way BiS
 -- Path asks (the optimizer, the route, the tracker).
 function BP.ItemSources(id, direct)
+	-- Raid loot Polestar lacks, from FLBiS's answers (RaidLoot.lua).
+	if BP.RaidLoot and BP.RaidLoot.Has(id) then return BP.RaidLoot.Rows(id) end
 	local L = Polestar and Polestar.Lookup
 	if not (L and L.Sources) then return {} end
 	F.Patch(id)

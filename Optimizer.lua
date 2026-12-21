@@ -24,6 +24,8 @@ local PER_GROUP_CATEGORY = 6 -- rough-ranked items kept per group and content ki
 local LIST_N = 5 -- a slot's BiS list as the BiS view fans it out: 1st to 5th
 local CHOICE_N = 5 -- the Gear tab's swap list: the best 5 of each source, as FLBiS shows them
 local CHOICE_SCAN = 30 -- items past the picks looked up for it, at most, per group
+local RAID_NEXT = 3 -- pre-raid plans: a slot's best raid gear, shown as what comes next
+local QUEST_MIN_PCT = 2 -- the Quests tab leaves out rewards that gain less than this (% of what you wear)
 -- Rep grinds off (Settings' content): a reputation this long to earn, or
 -- Revered and up (Rockfury Bracers' Cenarion Circle), left out at any effort.
 local GRIND_HOURS = 10
@@ -109,6 +111,7 @@ BP.RaidOnly = raidOnly
 
 -- The kind of content a Codex source is, cheaply (no travel): for candidates.
 local function sourceKind(src)
+	if src.raidInst or src.raidRep then return "raids" end -- (RaidLoot.lua's rows)
 	local t = src.type
 	if t == "drop" then
 		local kind = src.instance and instanceKind(src.instance) or npcInstance(src.npc)
@@ -794,6 +797,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	local repNeeds -- standings a quest chain's stages want first
 	local unverified -- a quest of the chain new in Forever, its gates unknown
 	local roughStep -- a quest of the chain asks for an item no data places
+	local guessChance -- a Forever raid's drop whose chance no data has (counted as 10%)
 	local chainQuests -- quests in the chain, the reward's included
 	local chainSteps -- { [questId] = seconds }: the chain's steps inside this source's time
 	local escortStep, escortId -- the chain's first escort or event step (the quest's title, id)
@@ -847,7 +851,8 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		end
 	elseif row.type == "drop" then
 		local k, inst
-		if row.instance then k, inst = instanceKind(row.instance) else k, inst = npcInstance(src.npc) end
+		if src.raidInst then k, inst = "raids", src.raidInst -- a Forever raid's (RaidLoot.lua)
+		elseif row.instance then k, inst = instanceKind(row.instance) else k, inst = npcInstance(src.npc) end
 		if inst and inst.name and bl.dungeon[inst.name] then return nil end
 		-- Out in the world, a drop with no known chance gets Polestar's 10%
 		-- guess: a BoE world drop at a fraction of a percent would look like
@@ -858,7 +863,11 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		kind = k or "farming"
 		local chance = (src.chance and src.chance > 0) and math.min(src.chance, 100) or 10
 		if inst then
-			bundle = { key = "i:" .. tostring(inst.key), name = inst.name, runSec = (inst.kind == "raid") and RAID_RUN or DUNGEON_RUN, p = chance / 100, base = 0 }
+			-- A raid's drop is shared with the raid: of those you want, you can
+			-- count on 1 in LootShare (DKP, a roll; Settings' Raid loot).
+			local share = (inst.kind == "raid" and BP.RaidLoot) and BP.RaidLoot.LootShare() or 1
+			bundle = { key = "i:" .. tostring(inst.key), name = inst.name, runSec = (inst.kind == "raid") and RAID_RUN or DUNGEON_RUN, p = chance / 100 / share, base = 0 }
+			if not (src.chance and src.chance > 0) and src.flb then guessChance = true end
 		elseif src.npc then
 			local perKill = (row.effort or 0) * chance / 100
 			local C = codex()
@@ -872,6 +881,13 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 			end
 			bundle = { key = "n:" .. src.npc, name = npc and npc.name or row.label, runSec = perKill, p = chance / 100, base = 0, kills = true }
 		end
+	elseif src.raidRep then
+		-- A Forever raid's vendor (RaidLoot.lua): its standing, earned in the
+		-- raid, and the raid's runs for it.
+		kind, extra = "raids", RAID_RUN
+		local G = BP.RepGates
+		local n = (src.faction and src.standing and G and G.Need) and G.Need(src.faction, src.standing) or nil
+		if n then repNeeds = { n }; base = base + n.seconds end
 	elseif (row.type == "vendor" or row.type == "rep") and RAID_REP[repFaction(row, itemId)] then
 		kind = "raids" -- reputation earned only in a raid
 	elseif row.why == "reputation" and (row.type == "vendor" or row.type == "rep") then
@@ -935,7 +951,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	end
 	if not kind then return nil end
 	return { kind = kind, seconds = base + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds, skillNeed = skillNeed, viaCrafter = viaCrafter, unverified = unverified,
-		rough = roughStep, chainQuests = chainQuests, chainSteps = chainSteps, dungeonStep = dungeonStep, eliteStep = eliteStep, eliteId = eliteId,
+		rough = roughStep, guessChance = guessChance, chainQuests = chainQuests, chainSteps = chainSteps, dungeonStep = dungeonStep, eliteStep = eliteStep, eliteId = eliteId,
 		escortStep = escortStep, escortId = escortId,
 		-- A raid drop: raids lock for the week, so its runs are weeks.
 		weeks = (kind == "raids" and bundle and bundle.p and bundle.p > 0) and math.ceil(1 / bundle.p) or nil,
@@ -1305,7 +1321,10 @@ function BP.QuestUpgradesFrom(a)
 				local slot = slotOf[g]
 				local gt = a.gain(e.id, slot)
 				local value = gt.value or 0
-				if value > 0 and not gt.have and not gt.small then
+				-- Under QUEST_MIN_PCT of what you wear: a quest's trip for nothing
+				-- you'd feel (+0.5 on a main hand of 88), whatever Smallest upgrade says.
+				local tiny = gt.gainPct ~= nil and not gt.newSlot and gt.gainPct < QUEST_MIN_PCT
+				if value > 0 and not gt.have and not gt.small and not tiny then
 					for _, row in ipairs(a.rows(e.id)) do
 						local q = row.type == "quest" and row.src and row.src.quest
 						if q and not done(q) then
@@ -1530,6 +1549,9 @@ function BP.AddEstimateNotes(tt, src)
 	if not (tt and src) then return end
 	if src.rough then
 		tt:AddLine("Rough estimate: " .. src.rough .. " asks for something no data places (counted as ten minutes each).", BP.Color("warning"))
+	end
+	if src.guessChance then
+		tt:AddLine("Rough estimate: no data has this raid drop's chance, so it's counted as 10% a kill.", BP.Color("warning"))
 	end
 	if src.unverified then
 		tt:AddLine("Rough estimate: " .. src.unverified .. " is new in WoW: Forever, and what its NPCs ask of you (a standing, a quest first) isn't in any data yet.", BP.Color("warning"))
@@ -1818,7 +1840,14 @@ local function run(progress, opts)
 	local exact = (target == (UnitLevel("player") or target)) and not lookup
 
 	-- 1. Candidates (cached per class, spec lines and target level).
-	local keyParts = { classFile, target, opts.anyArmor and "any" or "own" }
+	-- Forever's raid loot Polestar lacks (RaidLoot.lua): FLBiS asked once a
+	-- session, here if the background probe hasn't finished.
+	local RL = BP.RaidLoot
+	if RL and not RL.Done() then
+		progress(0, "Asking Forever Leveling BiS about Forever's raid loot…")
+		RL.Ensure(function() coroutine.yield() end)
+	end
+	local keyParts = { classFile, target, opts.anyArmor and "any" or "own", RL and RL.Count() or 0, RL and RL.RecCount() or 0 }
 	for _, l in ipairs(lines) do keyParts[#keyParts + 1] = tostring(l.spec) .. "/" .. tostring(l.setup) .. (l.weightsOnly and "/w" or "") end
 	local key = table.concat(keyParts, "|")
 	local scan = cache.scan
@@ -1884,6 +1913,39 @@ local function run(progress, opts)
 				budgetAt = debugprofilestop()
 			end
 		end
+		-- Forever's raid loot (RaidLoot.lua): a raid's, scored by FLBiS (no
+		-- stats from Polestar to rank it roughly by).
+		local added = 0
+		for _, id in ipairs(RL and RL.Ids() or {}) do
+			local rec = RL.Rec(id)
+			local group = rec and BP.INV_GROUP[rec.inv]
+			if group and need[group] and target >= 60 and BP.Usable(rec, classFile, target, opts.anyArmor) and RL.ClassOK(id) then
+				-- (A spec FLBiS has no line for: by its weights, over the stats the game's tooltip gave.)
+				local function lineScore(line)
+					if line.weightsOnly then return rough(rec, line.weights) end
+					local okS, v = pcall(FLB.ScoreItem, id, nil, line.index)
+					return (okS and type(v) == "number") and v or 0
+				end
+				local sc = lineScore(lines[1])
+				if sc > 0 then
+					local entry = { id = id, group = group, rough = sc, req = rec.req, rec = rec }
+					scan.byId[id] = entry
+					local gk = scan.groups[group] or {}
+					scan.groups[group] = gk
+					gk.raids = gk.raids or {}
+					insertTop(gk.raids, entry, PER_GROUP_CATEGORY)
+					gk.any = gk.any or {}
+					insertTop(gk.any, entry, PER_GROUP_CATEGORY)
+					for li = 2, #lines do
+						local name = "line" .. li
+						gk[name] = gk[name] or {}
+						insertTop(gk[name], { id = id, group = group, rough = lineScore(lines[li]), req = rec.req, rec = rec }, PER_GROUP_CATEGORY)
+					end
+					added = added + 1
+				end
+			end
+		end
+		count("Forever raid items (FLBiS)", added)
 		cache.scan = scan
 		count("items in catalogue", #ids)
 	else
@@ -2037,12 +2099,12 @@ local function run(progress, opts)
 	-- The kinds of source a list counts for an item: rows that fit you (the
 	-- other faction's, a race's or class's don't; a level, standing or skill
 	-- to earn does), with raids, PvP and the Auction House only when on.
-	local function rowKinds(rows)
+	local function rowKinds(rows, anyRaid)
 		local out = {}
 		for _, row in ipairs(rows or {}) do
 			local fits = not (row.available == false and not OK_WHY[row.why]) and rowFitsCharacter(row, me)
 			local k = fits and listKind(row)
-			if k and (k ~= "raids" or s.content.raids) and (k ~= "pvp" or s.content.pvp) and (k ~= "auction" or s.content.auction)
+			if k and (k ~= "raids" or s.content.raids or anyRaid) and (k ~= "pvp" or s.content.pvp) and (k ~= "auction" or s.content.auction)
 				and not gateOnly(row, rows) then out[k] = true end
 		end
 		return out
@@ -2082,6 +2144,26 @@ local function run(progress, opts)
 	-- The swap list (the Gear tab's "Swap to"): per group, per source kind,
 	-- the best CHOICE_N by score, as FLBiS lists each source's top items.
 	local choiceTop = {}
+	-- Raids off (pre-raid): each group's best raid gear, RAID_NEXT of it, as
+	-- what comes next once a slot's pre-raid best is yours. It's never a pick.
+	-- { { id, score, where } }, best first.
+	local raidTop = {}
+	local function addRaidNext(g, id, score, rows, j)
+		if s.content.raids or lookup then return end
+		if classLocked(rows) or listable(rows, id) then return end -- (listed already: not raid-only)
+		local isRaid = (BP.Forever and BP.Forever.RAID_ITEMS[id]) or rowKinds(rows, true).raids
+		if not isRaid then return end
+		local l = raidTop[g] or {}
+		raidTop[g] = l
+		if #l >= RAID_NEXT then return end
+		local where = j and ((j.bundle and j.bundle.name) or (j.row and j.row.zone)) or nil
+		l[#l + 1] = { id = id, score = score, where = where }
+		-- In Swap to too, as its Raids column: a pin plans it.
+		local byKind = choiceTop[g] or {}
+		choiceTop[g] = byKind
+		byKind.raids = byKind.raids or {}
+		if #byKind.raids < CHOICE_N then table.insert(byKind.raids, { id = id, score = score, kind = "raids" }) end
+	end
 	local function addChoice(g, id, score, rows)
 		if not listable(rows, id) then return end
 		local byKind = choiceTop[g] or {}
@@ -2198,6 +2280,9 @@ local function run(progress, opts)
 			listTop[g] = lt
 			if #lt < LIST_N and not grindOnly and listable(rows, e.id) then lt[#lt + 1] = { id = e.id, score = x.score } end
 			if not grindOnly then addChoice(g, e.id, x.score, rows) end
+			local rj
+			for _, jj in ipairs(judged) do if jj.kind == "raids" and (not rj or jj.seconds < rj.seconds) then rj = jj end end
+			addRaidNext(g, e.id, x.score, rows, rj or bestAny)
 			-- Yours already (worn, bags, bank, your spec's gear set): nothing to
 			-- go and get, so it fits any effort, and needs no source to be picked.
 			if mine then
@@ -2369,8 +2454,10 @@ local function run(progress, opts)
 		for _, g in ipairs(slotGroups[slot.key]) do
 			for _, c in ipairs(scored[g] or {}) do
 				pool[#pool + 1] = viewFor(c, cap)
-				-- (Gear behind a pre-raid's grind isn't the yardstick for the others.)
-				if c.score > ref and not c.grind then ref = c.score end
+				-- (Gear behind a pre-raid's grind isn't the yardstick for the others,
+				-- nor raid gear while Raids is off: it's "next", not on the list.)
+				local raidOff = not s.content.raids and c.anySrc and c.anySrc.kind == "raids" and not c.open
+				if c.score > ref and not c.grind and not raidOff then ref = c.score end
 			end
 		end
 		-- Equal scores: the higher item level, then the item id (never by chance).
@@ -2406,6 +2493,15 @@ local function run(progress, opts)
 			table.sort(l, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.id < b.id end)
 			for i = 1, math.min(CHOICE_N, #l) do choices[#choices + 1] = { id = l[i].id, score = l[i].score, kind = k } end
 		end
+		-- Raid gear to go for next (pre-raid plans): the groups' best, merged.
+		local raidNext, seenR = {}, {}
+		for _, g in ipairs(slotGroups[slot.key]) do
+			for _, c in ipairs(raidTop[g] or {}) do
+				if not seenR[c.id] then seenR[c.id] = true; raidNext[#raidNext + 1] = c end
+			end
+		end
+		table.sort(raidNext, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.id < b.id end)
+		for i = #raidNext, RAID_NEXT + 1, -1 do raidNext[i] = nil end
 		local function free(c) return not (taken[c.id] and (c.unique or c.group == "finger" or c.group == "trinket" or c.group == "w1h")) end
 		local pick, why
 		-- Looking for an upgrade: what you have (or no better) is out.
@@ -2440,7 +2536,7 @@ local function run(progress, opts)
 			end
 		end
 		local entry = { slot = slot, ref = ref, top = top, topScore = topScore, empty = (#slotGroups[slot.key] == 0), effort = effort,
-			custom = (s.slotEffort and s.slotEffort[slot.key]) and true or nil, cap = cap, chase = chase, choices = choices }
+			custom = (s.slotEffort and s.slotEffort[slot.key]) and true or nil, cap = cap, chase = chase, choices = choices, raidNext = (#raidNext > 0) and raidNext or nil }
 		if entry.custom then plan.slotEffort[slot.key] = effort end
 		-- The slot's best at each effort, to compare before choosing (BP.TierTotals):
 		-- the best-scoring item whose quickest source fits that effort.
@@ -2785,7 +2881,7 @@ local function srcData(j)
 	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, honor = j.honor, rankNeed = BP.DataCopy(j.rankNeed), skillNeed = BP.DataCopy(j.skillNeed), keyNeed = BP.DataCopy(j.keyNeed), summonNeed = BP.DataCopy(j.summonNeed), viaCrafter = j.viaCrafter, noGuide = j.noGuide,
 		groupSeconds = j.groupSeconds, pace = j.pace, paceN = j.paceN,
 		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds),
-		unverified = j.unverified, rough = j.rough, chainQuests = j.chainQuests, chainSteps = BP.DataCopy(j.chainSteps), weeks = j.weeks }
+		unverified = j.unverified, rough = j.rough, guessChance = j.guessChance, chainQuests = j.chainQuests, chainSteps = BP.DataCopy(j.chainSteps), weeks = j.weeks }
 end
 
 local function candData(c)
@@ -2821,7 +2917,7 @@ local function planData(plan)
 			overGold = e.overGold, added = e.added, conflict = e.conflict, trip = e.trip,
 			gainPct = e.gainPct, newSlot = e.newSlot, small = e.small, passedBy = e.passedBy, bestWhy = e.bestWhy, pick = candData(e.pick), src = srcData(e.src), alts = alts,
 			bundle = e.bundle and e.bundle.key or nil,
-			effort = e.effort, custom = e.custom, chase = e.chase, tiers = tierData(e.tiers), choices = BP.DataCopy(e.choices),
+			effort = e.effort, custom = e.custom, chase = e.chase, tiers = tierData(e.tiers), choices = BP.DataCopy(e.choices), raidNext = BP.DataCopy(e.raidNext),
 		}
 	end
 	out.slotEffort = BP.DataCopy(plan.slotEffort)

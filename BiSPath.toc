@@ -29,6 +29,7 @@ Sets.lua
 Enchants.lua
 Journey.lua
 Export.lua
+RaidLoot.lua
 Bis.lua
 Alts.lua
 AuctionUpgrades.lua
