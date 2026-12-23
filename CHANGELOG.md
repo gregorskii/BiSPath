@@ -6,6 +6,32 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.39-alpha] - 2026-12-22
+
+### Changed
+- The Auction House panel no longer opens by itself over the Auction House.
+  A "BiS Path" button at the Auction House window's top-right corner opens
+  it, and comes back when you close the panel. To have it open by itself
+  again, choose "Opens itself" for Auction House in Settings.
+
+### Fixed
+- An error at login ("attempt to index field 'go'") when BiS Path follows
+  Forever Leveling BiS's spec and that spec had changed: it planned again
+  before the window was ever opened, and reached for the window's Optimize
+  button. It now plans without the window.
+- The Auction House panel showed gear you can't use. It checked only your
+  class and armor type, so items needing a profession, a reputation or
+  another class ("Classes: Mage") still showed, and so did items above your
+  level. It now hides anything the game marks red on the item's tooltip:
+  a level, profession, reputation or class you don't have, or an armor or
+  weapon type you can't wear. Gear for the next five levels may still need
+  a higher level or armor that level brings.
+- The Auction House panel searched the next five levels by default, behind
+  a button whose label ("+ next 5 levels") read like an action when it was
+  the setting in use. It now searches your level only unless you choose
+  otherwise, and the choice is two side-by-side buttons, "Your level" and
+  "+ next 5 levels", with the one in use lit.
+
 ## [0.2.38-alpha] - 2026-12-21
 
 ### Added
