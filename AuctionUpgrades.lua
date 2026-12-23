@@ -56,7 +56,7 @@ AH.trace = {}
 local function trace(line)
 	local t = AH.trace
 	t[#t + 1] = string.format("%.1f  %s", GetTime and GetTime() or 0, line)
-	while #t > 80 do table.remove(t, 1) end
+	while #t > 200 do table.remove(t, 1) end
 end
 function AH.PrintLog()
 	if #AH.trace == 0 then BP.Print("No Auction House searches yet.") return end
@@ -68,6 +68,9 @@ local function db()
 	a.ahPanel = a.ahPanel or {}
 	return a.ahPanel
 end
+-- Gear for the next five levels too: only once you choose it (your level by
+-- default). A new key, so the old default (on, saved as nothing) is off.
+local function aheadOn() return db().nextLevels == true end
 
 ---------------------------------------------------------------------------
 -- Talking to the Auction House
@@ -105,6 +108,43 @@ local function itemRecord(id)
 	local IDB = Polestar and Polestar.ItemDB
 	return IDB and IDB.Get and IDB.Get(id) or nil
 end
+
+-- Can't you use it? The game colors what you can't meet red in the item's
+-- tooltip: a level, a profession, a reputation, "Classes: Mage" on the left,
+-- an armor or weapon type you can't wear (or haven't trained) on the right.
+-- Polestar's record doesn't hold most of these, so the tooltip is read.
+-- Gear for the next levels (ahead) passes a red "Requires Level" and a red
+-- type, which a level can bring (plate at 40). Returns true (unmet) and the
+-- red text, false (usable), or nil (the game hasn't the item yet).
+local unmet, unmetWhy = {}, {}
+local function isRed(c)
+	return type(c) == "table" and (c.r or 0) > 0.9 and (c.g or 1) < 0.2 and (c.b or 1) < 0.2
+end
+function AH.Unmet(id, ahead)
+	local k = tostring(id) .. (ahead and "+" or "")
+	if unmet[k] ~= nil then return unmet[k], unmetWhy[k] end
+	local T = C_TooltipInfo
+	if not (T and T.GetItemByID) then return false end
+	local ok, data = pcall(T.GetItemByID, id)
+	if not (ok and data and data.lines and data.lines[2]) then
+		if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+		return nil
+	end
+	local levelLine = "^" .. (ITEM_MIN_LEVEL or "Requires Level %d"):gsub("%%d", "%%d+") .. "$"
+	local out, why = false, nil
+	for i = 2, #data.lines do
+		local l = data.lines[i]
+		if isRed(l.leftColor) and not (ahead and (l.leftText or ""):match(levelLine)) then
+			out, why = true, l.leftText
+		elseif not ahead and isRed(l.rightColor) then
+			out, why = true, l.rightText
+		end
+		if out then break end
+	end
+	unmet[k], unmetWhy[k] = out, why
+	return out, why
+end
+function AH.ForgetUnmet() unmet, unmetWhy = {}, {} end
 
 -- An item with random rolls ("of the Hierophant", "of Healing") whose
 -- listing doesn't say which: the Auction House lists every roll under one
@@ -347,9 +387,12 @@ function AH.Rebuild()
 				l.done, l.points, l.pct = true, points, pct
 			end
 		end
+		-- A requirement you don't meet, read once the game has the item.
+		local cant = AH.Unmet(l.id, l.ahead)
+		if cant == nil then waiting = waiting + 1 end
 		l.name = l.name or listingName(l)
 		if not l.name and (l.itemKey.itemSuffix or 0) ~= 0 then waiting = waiting + 1 end
-		if l.done and l.points and (min <= 0 or l.pct == nil or l.pct >= min) then
+		if l.done and l.points and not cant and (min <= 0 or l.pct == nil or l.pct >= min) then
 			local key = l.name or ("#" .. tostring(l.id))
 			local r = rows[key]
 			if not r then
@@ -416,7 +459,15 @@ local function take(r, ahead)
 	if not group then return "not gear" end
 	local _, classFile = UnitClass("player")
 	local level = UnitLevel("player") or 1
-	if not BP.Usable(it, classFile, ahead and math.min(60, level + LEVELS_AHEAD) or level) then return "not usable" end
+	local at = ahead and math.min(60, level + LEVELS_AHEAD) or level
+	if not BP.Usable(it, classFile, at) then return "not usable" end
+	-- The search asks for your levels, but the answer isn't held to them.
+	if (it.req or 0) > at then return "too high" end
+	local cant, red = AH.Unmet(k.itemID, ahead)
+	if cant == true then
+		trace("  skip " .. k.itemID .. ": " .. tostring(red))
+		return "can't use"
+	end
 	if not r.minPrice or r.minPrice <= 0 then return "no price" end
 	local key = itemKeyString(k)
 	local l = state.found[key]
@@ -424,6 +475,8 @@ local function take(r, ahead)
 		state.found[key] = { key = key, itemKey = k, id = k.itemID, link = keyLink(k), price = r.minPrice,
 			qty = r.totalQuantity, group = group, slot = groupLabel(group), req = it.req, ahead = ahead or nil }
 	end
+	trace("  keep " .. k.itemID .. ": slot " .. tostring(it.inv) .. ", type " .. tostring(it.class) .. "/" .. tostring(it.subclass)
+		.. ", level " .. tostring(it.req) .. (cant == nil and ", tooltip not loaded" or ""))
 	return "kept"
 end
 
@@ -494,7 +547,7 @@ function AH.Queries()
 			minLevel = minL, maxLevel = maxL, filters = filters, itemClassFilters = classes }
 	end
 	local out = { query(math.max(1, level - 10), level, {}) }
-	if db().ahead ~= false and level < 60 then
+	if aheadOn() and level < 60 then
 		out[2] = query(level + 1, math.min(60, level + LEVELS_AHEAD), {})
 	end
 	return out
@@ -514,7 +567,8 @@ function AH.Scan()
 		return false
 	end
 	state.found, state.results = {}, {}
-	trace("search: level " .. tostring(UnitLevel("player")) .. ", " .. (db().ahead == false and "now only" or "next levels too"))
+	AH.ForgetUnmet() -- a skill or reputation earned since counts now
+	trace("search: level " .. tostring(UnitLevel("player")) .. ", " .. (not aheadOn() and "now only" or "next levels too"))
 	state.scanning, state.phase, state.status = true, nil, nil
 	state.retries, state.missed, state.idle, state.searched = 0, nil, 0, true
 	state.queries = AH.Queries()
@@ -525,9 +579,12 @@ end
 
 -- Now only, or the next five levels too. Once you have searched, it searches
 -- again for the new range; a search under way finishes, then runs once more.
-function AH.ToggleAhead()
+function AH.ToggleAhead() AH.SetAhead(not aheadOn()) end
+-- Search your level only (false) or the next five levels too (true).
+function AH.SetAhead(on)
 	local s = db()
-	if s.ahead == false then s.ahead = nil else s.ahead = false end
+	if aheadOn() == (on and true or false) then return end
+	s.nextLevels = on and true or nil
 	if state.scanning then
 		state.rescan = true
 	elseif state.open and state.queries then
@@ -750,14 +807,26 @@ local function build()
 	frame.scan = K.primary(frame, "Find upgrades", function() AH.Scan() end, 124)
 	frame.scan:SetHeight(28)
 	frame.scan:SetPoint("TOPLEFT", 16, -42)
-	frame.ahead = segment(frame, "", function() AH.ToggleAhead() end)
+	-- Which levels: two choices side by side, the one in use lit (one button
+	-- whose label was the setting read as an action to take).
+	frame.now = segment(frame, "Your level", function() AH.SetAhead(false) end)
+	frame.now:SetHeight(28)
+	frame.now:SetPoint("LEFT", frame.scan, "RIGHT", 6, 0)
+	frame.now.tooltip = function(tt)
+		tt:AddLine("Your level")
+		tt:AddLine("Only gear you can wear now.", 0.7, 0.7, 0.7, true)
+	end
+	frame.ahead = segment(frame, "+ next " .. LEVELS_AHEAD .. " levels", function() AH.SetAhead(true) end)
 	frame.ahead:SetHeight(28)
-	BP.Border(frame.ahead, 1, 1, 1, 0.1)
-	frame.ahead:SetPoint("LEFT", frame.scan, "RIGHT", 6, 0)
+	frame.ahead:SetPoint("LEFT", frame.now, "RIGHT", 0, 0)
 	frame.ahead.tooltip = function(tt)
 		tt:AddLine("Next levels")
-		tt:AddLine("Also search gear for the next " .. LEVELS_AHEAD .. " levels, to buy now and wear when you get there. Click to switch; it searches again.", 0.7, 0.7, 0.7, true)
+		tt:AddLine("Also gear for the next " .. LEVELS_AHEAD .. " levels, to buy now and wear when you get there (\"wear at\").", 0.7, 0.7, 0.7, true)
 	end
+	local levelsBox = CreateFrame("Frame", nil, frame)
+	levelsBox:SetPoint("TOPLEFT", frame.now, "TOPLEFT")
+	levelsBox:SetPoint("BOTTOMRIGHT", frame.ahead, "BOTTOMRIGHT")
+	BP.Border(levelsBox, 1, 1, 1, 0.1)
 
 	-- Words in the name or slot.
 	local box = CreateFrame("EditBox", nil, frame)
@@ -1122,14 +1191,13 @@ function AH.Refresh()
 			b.arrow:SetVertexColor(BP.Color(first and "accent" or "textDim"))
 		end
 	end
-	frame.ahead:SetOn(db().ahead ~= false)
+	frame.ahead:SetOn(aheadOn())
+	frame.now:SetOn(not aheadOn())
 	for _, b in ipairs(frame.kinds) do b:SetOn(b.key == state.kind) end
 	frame.slotPill:SetOn(state.slot ~= nil)
 	frame.statPill:SetOn(state.stat ~= nil)
 	frame.pricePill:SetOn(state.maxPrice ~= nil)
 	frame.upgradePill:SetOn(state.minPct ~= nil)
-	frame.ahead.label:SetText(db().ahead == false and "Now only" or ("+ next " .. LEVELS_AHEAD .. " levels"))
-	frame.ahead:SetWidth(frame.ahead.label:GetStringWidth() + 28)
 	local chev = "" -- the dropdowns draw their own chevron
 	frame.slotPill.label:SetText((state.slot and groupLabel(state.slot) or "Any slot") .. chev)
 	frame.statPill.label:SetText(statLabel(state.stat) .. chev)
@@ -1147,7 +1215,7 @@ function AH.Refresh()
 		else
 			local f = AH.FilterText()
 			-- Nothing to show: say why, and what might find some.
-			local wider = (db().ahead == false and (UnitLevel("player") or 60) < 60) and ": try + next " .. LEVELS_AHEAD .. " levels" or "."
+			local wider = (not aheadOn() and (UnitLevel("player") or 60) < 60) and ": try + next " .. LEVELS_AHEAD .. " levels" or "."
 			if n > 0 then status = n .. (n == 1 and " upgrade" or " upgrades")
 			elseif next(state.found) == nil then status = "No gear you can use is listed" .. wider
 			elseif f then status = "No upgrades match these filters"
@@ -1219,8 +1287,51 @@ function AH.Refresh()
 	frame.body:SetHeight(math.max(y, 1))
 end
 
+-- The button that opens the window: at the Auction House window's top right
+-- corner, outside it, so the window doesn't open over the Auction House
+-- unasked. Shown with the Auction House while the window is closed.
+local opener
+local function ahWindow()
+	for _, name in ipairs({ "DaylightUIAuctionHouse", "AuctionHouseFrame" }) do
+		local w = _G[name]
+		if w and w.IsShown and w:IsShown() then return w end
+	end
+	return nil
+end
+local function placeOpener()
+	if not opener then return end
+	opener:ClearAllPoints()
+	local w = ahWindow()
+	if w then opener:SetPoint("TOPLEFT", w, "TOPRIGHT", 4, -8)
+	else opener:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -40, -120) end
+end
+function AH.ShowOpener()
+	if not opener then
+		K = BP.UIKit
+		opener = segment(UIParent, "BiS Path  ›", function() AH.Show() end)
+		opener:SetHeight(28)
+		opener:SetWidth(opener.label:GetStringWidth() + 28)
+		opener:SetFrameStrata("HIGH")
+		opener:SetOn(true)
+		BP.Border(opener, 1, 1, 1, 0.15)
+		opener.tooltip = function(tt)
+			tt:AddLine("BiS Path upgrades")
+			tt:AddLine("What's for sale that is an upgrade for you.", 0.7, 0.7, 0.7, true)
+		end
+		AH.Opener = opener
+	end
+	placeOpener()
+	opener:Show()
+end
+function AH.HideOpener() if opener then opener:Hide() end end
+
 function AH.Show()
-	if not frame then build() end
+	if not frame then
+		build()
+		-- Closed with the Auction House still open: the button again.
+		frame:SetScript("OnHide", function() if state.open and BP.Settings().ahPanel ~= false then AH.ShowOpener() end end)
+	end
+	AH.HideOpener()
 	frame:Show()
 end
 function AH.Hide() if frame then frame:Hide() end end
@@ -1253,12 +1364,27 @@ ev:SetScript("OnEvent", function(_, event, ...)
 	end
 	if event == "AUCTION_HOUSE_SHOW" then
 		state.open = true
-		if BP.Settings().ahPanel ~= false then AH.Show() end
+		-- The button, not the window: it opens when you ask. A frame later, so
+		-- it sits by the Auction House window that is drawn by then.
+		-- Or the window itself, when you chose it to open by itself.
+		local how = BP.Settings().ahPanel
+		if how == "auto" then
+			AH.Show()
+		elseif how ~= false then
+			AH.ShowOpener()
+			if C_Timer and C_Timer.After then C_Timer.After(0, placeOpener) end
+		end
 	elseif event == "AUCTION_HOUSE_CLOSED" then
 		state.open, state.scanning, state.pending, state.rescan = false, false, nil, nil
 		state.rolls = {} -- (listings change: rated again next visit)
+		-- The last visit's search log, kept with your settings as the game saves
+		-- them (a /reload too): /bpath ahlog says the same in chat.
+		local shown = {}
+		for _, r in ipairs(state.results or {}) do shown[#shown + 1] = tostring(r.id) .. " " .. tostring(r.name) end
+		BP.Settings().ahLog = { trace = AH.trace, shown = shown }
 		if frame and frame.menu then frame.menu:Hide() end
 		AH.Hide()
+		AH.HideOpener()
 	elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
 		local fn = state.pending
 		if fn then state.pending = nil; fn() end

@@ -3,6 +3,21 @@
 local here = (arg and arg[0] and arg[0]:match("^(.*)/tests/")) or "."
 local ENV = dofile(here .. "/tests/env.lua")
 local BP, frames = ENV.load()
+-- A plan run before the window was ever opened (following Forever Leveling
+-- BiS's spec at login): it runs without the window's button and bar.
+do
+	assert(not BiSPathFrame, "no window yet")
+	BP.RunOptimize()
+	for _ = 1, 10000 do
+		local busy = false
+		for _, f in ipairs(frames) do
+			local u = f._scripts.OnUpdate
+			if u then busy = true; u(f, 0.016) end
+		end
+		if not busy then break end
+	end
+	assert(BP.LastPlan, "planned without the window")
+end
 -- The first /bpath opens the window (a new frame starts out shown).
 SlashCmdList.BISPATH("")
 assert(BiSPathFrame and BiSPathFrame:IsShown(), "the first /bpath opens the window")
@@ -1922,8 +1937,20 @@ do
 	}
 	local function listing(id, price, suffix) return { itemKey = { itemID = id, itemLevel = 50, itemSuffix = suffix or 0 }, minPrice = price, totalQuantity = 1 } end
 	local AH = BP.AH
+	assert(not BP.Account().ahPanel or BP.Account().ahPanel.nextLevels == nil, "your level by default")
+	BP.Account().ahPanel = { nextLevels = true } -- the next five levels chosen
 	fire("AUCTION_HOUSE_SHOW")
-	assert(BiSPathAuction and BiSPathAuction:IsShown(), "the window opens with the Auction House")
+	assert(not (BiSPathAuction and BiSPathAuction:IsShown()), "the window doesn't open over the Auction House unasked")
+	assert(AH.Opener and AH.Opener:IsShown(), "a BiS Path button by it instead")
+	AH.Opener._scripts.OnClick(AH.Opener)
+	assert(BiSPathAuction and BiSPathAuction:IsShown() and not AH.Opener:IsShown(), "the button opens the window")
+	BiSPathAuction:Hide(); BiSPathAuction._scripts.OnHide(BiSPathAuction)
+	assert(AH.Opener:IsShown(), "closed: the button again")
+	-- Chosen to open by itself: the window with the Auction House.
+	BP.Settings().ahPanel = "auto"
+	fire("AUCTION_HOUSE_CLOSED"); fire("AUCTION_HOUSE_SHOW")
+	assert(BiSPathAuction:IsShown() and not AH.Opener:IsShown(), "opens by itself, when chosen")
+	BP.Settings().ahPanel = nil
 	-- The throttle: nothing goes out until the server is ready.
 	ready = false
 	assert(AH.Scan(), "a search starts")
@@ -1949,6 +1976,28 @@ do
 	AH.state.sort = "priceHigh"; AH.Rebuild()
 	assert(AH.state.results[#AH.state.results].id == 1013 and AH.state.results[1].price >= AH.state.results[2].price, "by price, high: the dearest first")
 	AH.state.sort = "value"; AH.Rebuild()
+	-- A requirement Polestar doesn't hold (a profession here), red in the
+	-- game's tooltip: the item goes. A red level line on gear for the next
+	-- levels doesn't count.
+	do
+		local oldTT = C_TooltipInfo
+		local red = { r = 1, g = 0.125, b = 0.125 }
+		C_TooltipInfo = { GetItemByID = function(id)
+			if id == 1013 then return { lines = { { leftText = "Item" }, { leftText = "Requires Engineering (225)", leftColor = red } } } end
+			if id == 2001 then return { lines = { { leftText = "Item" }, { leftText = "Chest", rightText = "Plate", rightColor = red } } } end
+			if id == 1014 then return { lines = { { leftText = "Item" }, { leftText = "Requires Level 53", leftColor = red } } } end
+			return { lines = { { leftText = "Item" }, { leftText = "Chest", leftColor = { r = 1, g = 1, b = 1 } } } }
+		end }
+		AH.ForgetUnmet(); AH.Rebuild()
+		for _, l in ipairs(AH.state.results) do assert(l.id ~= 1013, "an unmet profession: not shown") end
+		assert(#AH.state.results == 3, "the other three stay")
+		assert(AH.Unmet(1014, true) == false and AH.Unmet(1014) == true, "a red level line counts only for now")
+		assert(AH.Unmet(2001) == true and AH.Unmet(2001, true) == false, "armor you can't wear yet (red on the right): hidden now, not for the next levels")
+		C_TooltipInfo = nil
+		AH.ForgetUnmet(); AH.Rebuild()
+		assert(#AH.state.results == 4, "no tooltip data: all four again")
+		C_TooltipInfo = oldTT
+	end
 	assert(AH.state.results[1].id == 1013 and AH.state.results[#AH.state.results].id == 1006, "best value: cheap and good first")
 	-- The column headings sort: Price low first, again high first; Upgrade biggest first, again smallest.
 	local cols = BiSPathAuction.cols
@@ -2105,12 +2154,12 @@ do
 	-- Now only, and back to the next five levels: each searches again.
 	sent = {}
 	AH.ToggleAhead()
-	assert(BP.Account().ahPanel.ahead == false and BiSPathAuction.ahead.label:GetText() == "Now only", "now only")
+	assert(BP.Account().ahPanel.nextLevels == nil and BiSPathAuction.now.on and not BiSPathAuction.ahead.on, "now only: Your level lit")
 	assert(AH.state.scanning and #sent == 1, "searched again")
 	fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 	assert(not AH.state.scanning and #sent == 1, "now only: one query")
 	AH.ToggleAhead()
-	assert(BP.Account().ahPanel.ahead == nil and BiSPathAuction.ahead.label:GetText():find("next 5", 1, true), "back to the next five levels")
+	assert(BP.Account().ahPanel.nextLevels == true and BiSPathAuction.ahead.on and not BiSPathAuction.now.on, "back to the next five levels")
 	fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 	assert(#sent == 3 and sent[3].minLevel == 51, "the next levels searched again")
 	-- Flipped mid-search: the search finishes, then runs once more.
@@ -2122,7 +2171,7 @@ do
 	assert(not AH.state.scanning and #sent == 4, "now only, done")
 	AH.ToggleAhead()
 	fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
-	assert(not AH.state.scanning and BP.Account().ahPanel.ahead == nil, "back on, settled")
+	assert(not AH.state.scanning and BP.Account().ahPanel.nextLevels == true, "back on, settled")
 	-- One row an item and suffix: the same Eagle listed three times is one row at its cheapest.
 	AH.state.found = {}
 	browse = { listing(1006, 52998, 5), listing(1006, 52098, 6), listing(1006, 55000, 7), listing(1006, 9000, 8) }

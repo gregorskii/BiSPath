@@ -3733,12 +3733,17 @@ local rerun = false
 function BP.RunOptimize()
 	-- Asked while one runs (a quick swap back): run again once it ends, with the newest settings.
 	if BP.IsOptimizing() then rerun = true return end
-	controls.go:SetBusy(true, "Optimizing…")
+	-- Run before the window was ever opened (following FLBiS at login): no
+	-- Optimize button or progress bar yet, so the plan runs without them.
+	local ui = controls.go ~= nil
+	if ui then controls.go:SetBusy(true, "Optimizing…") end
 	-- The settings fold away again: the picks are what comes next.
 	BP.Settings().planOpen = nil
-	if plan then syncControls() end
-	controls.bar:Show()
-	controls.barFill:SetWidth(1)
+	if plan and ui then syncControls() end
+	if ui then
+		controls.bar:Show()
+		controls.barFill:SetWidth(1)
+	end
 	local st = BP.Settings()
 	-- Two sets: plan each set in turn (the second's progress after the first's),
 	-- then show the set you were on.
@@ -3748,6 +3753,7 @@ function BP.RunOptimize()
 	local setNo = 1
 	if sets then st.setB = st.setB or BP.DefaultSetB(); st.activeSet = 1 end
 	local function progressFn(f, msg)
+		if not ui then return end
 		local frac = sets and ((setNo - 1) + f) / 2 or f
 		controls.barFill:SetWidth(math.max(1, (controls.bar:GetWidth()) * frac))
 		local names = sets and BP.SetNames()
@@ -3777,11 +3783,13 @@ function BP.RunOptimize()
 		finish(p, err)
 	end
 	finish = function(p, err)
-		controls.go:SetBusy(false)
-		controls.bar:Hide()
+		if ui then
+			controls.go:SetBusy(false)
+			controls.bar:Hide()
+		end
 		local l = BP.LastLog
 		local done = l and string.format("Done in %.1f s", (l.totalMs or 0) / 1000) or ""
-		controls.status:SetText(err and ("|c" .. BP.Hex("danger") .. err .. "|r") or done)
+		if ui then controls.status:SetText(err and ("|c" .. BP.Hex("danger") .. err .. "|r") or done) end
 		if p then plan = p end
 		-- Optimize keeps you on the Plan tab, the new plan in front of you
 		-- (Work through it moves on, when you choose).
@@ -3885,8 +3893,14 @@ local SETTINGS = {
 	{ label = "Loot rolls", desc = "A line over a Need/Greed roll: one of your picks, or how much of an upgrade it is.", choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("rollTips") } },
 	{ label = "Don't sell", desc = "Picks and their reagents say so on their tooltips; a vendor names any you carry, and selling one offers the buyback.",
 		choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("keepWarn") } },
-	{ label = "Auction House", desc = "A window beside the Auction House: Find upgrades lists what's for sale now that is an upgrade for you, by upgrade, price or upgrade per gold.",
-		choices = { { true, "On" }, { false, "Off" } }, bind = { onOff("ahPanel") } },
+	{ label = "Auction House", desc = "A window beside the Auction House: Find upgrades lists what's for sale now that is an upgrade for you, by upgrade, price or upgrade per gold. Button: a BiS Path button by the Auction House opens it. Opens itself: it opens with the Auction House.",
+		choices = { { "button", "Button" }, { "auto", "Opens itself" }, { false, "Off" } },
+		bind = { function()
+			local v = BP.Settings().ahPanel
+			if v == false then return false end
+			return v == "auto" and "auto" or "button"
+		end,
+			function(v) BP.Settings().ahPanel = (v == "button") and nil or v end } },
 	{ head = "Chat", sub = "What BiS Path says in your chat window." },
 	{ label = "Notes in chat", desc = "All: zones, dungeons, new levels, picks you got, your other characters. Important: only a changed plan, a last chance, reagents ready and don't sell. Off: only what you ask for.",
 		choices = { { "all", "All" }, { "important", "Important" }, { "off", "Off" } },
