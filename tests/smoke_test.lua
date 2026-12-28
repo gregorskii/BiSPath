@@ -3546,8 +3546,10 @@ do
 	local band = BP.Band(UIParent)
 	assert(band, "a band")
 	for _, l in ipairs(BP.LOOKS) do
-		local f = io.open("media/ui/" .. l.band .. ".tga", "rb")
-		assert(f, "the " .. l.label .. " band is drawn"); f:close()
+		if l.band then
+			local f = io.open("media/ui/" .. l.band .. ".tga", "rb")
+			assert(f, "the " .. l.label .. " band is drawn"); f:close()
+		end
 		assert(l.palette.accent and l.palette.text and l.palette.panel, l.label .. " has a full palette")
 		local lr = BP.Legible(0.64, 0.21, 0.93) -- an epic purple
 		assert(lr, "readable colours in " .. l.label)
@@ -3557,7 +3559,7 @@ do
 	-- The Settings row: picking a look says to reload.
 	local row
 	for _, d in ipairs(BP.SETTINGS) do if d.label == "Look" then row = d end end
-	assert(row and #row.choices == #BP.LOOKS, "a Look row with every look")
+	assert(row and #row.choices == #BP.Looks() and #BP.Looks() == #BP.LOOKS - 1, "a Look row with every look but Daylight (no Daylight UI)")
 	local said
 	local oldPrint = BP.Print
 	BP.Print = function(m) said = m end
@@ -3569,6 +3571,56 @@ do
 	assert(BP.Look().key == (saved or "dusk"), "back as it was")
 end
 print("looks ok")
+-- The Daylight look: only with Daylight UI loaded, its colours, font and
+-- shell read from its API; without it, a saved Daylight look draws as Dusk.
+do
+	local saved = BiSPathDB.look
+	BiSPathDB.look = "daylight"
+	BP._ResetLook()
+	assert(BP.Look().key == "dusk" and BP.ChosenLook() == "dusk", "no Daylight UI: Dusk")
+	local skinned = 0
+	_G.DaylightUI = { API = {
+		Colors = function() return { TEXT = { 0.9, 0.9, 0.8 }, LABEL = { 0.7, 0.6, 0.5 }, OFF = { 0.5, 0.5, 0.4 },
+			GOOD = { 0.5, 0.8, 0.5 }, WARN = { 0.9, 0.7, 0.3 }, BAD = { 0.9, 0.3, 0.3 } } end,
+		CardColors = function() return { window = { 0.05, 0.05, 0.06, 0.9 }, card = { 0.1, 0.1, 0.1, 1 },
+			control = { 0.15, 0.15, 0.15, 1 }, sidebar = { 0.04, 0.04, 0.05, 1 } } end,
+		Accent = function() return 0.2, 0.6, 1 end,
+		Font = function() return "Fonts\\DAYLIGHT.ttf" end,
+		Skin = function(f, opts) assert(opts.window, "a window shell"); skinned = skinned + 1; f.dui = true end,
+	} }
+	BP._ResetLook()
+	assert(#BP.Looks() == #BP.LOOKS and BP.Look().key == "daylight" and BP.ChosenLook() == "daylight", "Daylight UI loaded: Daylight")
+	BiSPathDB.look = nil
+	BP._ResetLook()
+	assert(BP.Look().key == "daylight", "never chosen, with Daylight UI: Daylight by default")
+	BP.SetLook("dusk")
+	BP._ResetLook()
+	assert(BiSPathDB.look == "dusk" and BP.Look().key == "dusk", "Dusk chosen stays Dusk")
+	BiSPathDB.look = "daylight"
+	BP._ResetLook()
+	local r, g, b = BP.Color("accent")
+	assert(r == 0.2 and g == 0.6 and b == 1, "Daylight UI's accent")
+	assert(select(1, BP.Color("text")) == 0.9 and select(1, BP.Color("panelAlt")) == 0.15, "its text and control colours")
+	assert(select(1, BP.Color("npc")) and BP.Legible(0.64, 0.21, 0.93), "Dusk's for the rest; readable")
+	local fs = UIParent:CreateFontString()
+	local font
+	fs.SetFont = function(_, f) font = f end
+	BP.Font(fs, "body")
+	assert(font == "Fonts\\DAYLIGHT.ttf", "Daylight UI's font")
+	local f = CreateFrame("Frame", nil, UIParent)
+	BP.Shell(f)
+	assert(f.dui and f.bpDaylight and skinned == 1, "Daylight UI's window shell")
+	local band = BP.Band(UIParent)
+	assert(band, "no art band, but a texture to place")
+	-- Its Skin failing: the plain ground instead.
+	DaylightUI.API.Skin = function() error("boom") end
+	local f2 = CreateFrame("Frame", nil, UIParent)
+	assert(BP.Shell(f2) and not f2.bpDaylight, "a failing shell falls back")
+	_G.DaylightUI = nil
+	BiSPathDB.look = saved
+	BP._ResetLook()
+end
+print("daylight look ok")
 -- Weapons: your choice over FLBiS's Weapons box, where the spec can use it.
 do
 	local s = BP.Settings()
@@ -4307,7 +4359,39 @@ do
 	local cols = V.SwapColumns(slot)
 	local n = 0
 	for _, col in ipairs(cols) do n = n + #col.items end
-	assert(n == #slot.choices and #cols >= 1, "by source, every one")
+	assert(n >= #slot.choices and #cols >= 1, "by source, every one (and the wider list past them)")
+	for _, c in ipairs(slot.choices) do
+		local found = false
+		for _, col in ipairs(cols) do for _, x in ipairs(col.items) do if x.id == c.id and x.kind == c.kind then found = true end end end
+		assert(found, "the plan's own choices all in Swap to")
+	end
+	-- A wished random-roll item: scored as the roll on the wish list (FLBiS
+	-- keeps it as { id, suffix }), its item string with the bonus list.
+	do
+		local me = ForeverLevelingBiSDB.chars.Me
+		local oldWish = me.wish
+		me.wish = { { id = 1005, suffix = 13062 }, { 1004 } }
+		BP.WishItems()
+		assert(BP.ScoreLink(1005) == "item:1005::::::::::::1:13062", "the wished roll's item string: " .. tostring(BP.ScoreLink(1005)))
+		assert(BP.ScoreLink(1004) == 1004, "wished without a roll: its id")
+		me.wish = oldWish
+		BP.WishItems()
+		assert(BP.ScoreLink(1005) == 1005, "off the list: its id again")
+	end
+	-- A random-roll item (Polestar holds only its armor) is known as one;
+	-- one with its own stats isn't, and Forever's raid loot never rolls.
+	assert(BP.RollFree({ inv = 9, class = 4, subclass = 1, quality = 3, stats = { armor = 35 } }), "armor only: a random roll")
+	assert(not BP.RollFree({ inv = 9, class = 4, subclass = 1, quality = 3, stats = { armor = 35, int = 8 } }), "its own stats: no roll")
+	assert(not BP.RollFree({ inv = 0, class = 15, quality = 3, stats = {} }), "not gear: no roll")
+	-- The wider list: each source's best ten at most, scored, after a plan this session.
+	local wide = BP.SwapWide(slot.slot.key)
+	assert(wide, "a wider list once a plan has run")
+	local wper = {}
+	for _, c in ipairs(wide) do
+		wper[c.kind] = (wper[c.kind] or 0) + 1
+		assert(type(c.score) == "number" and c.score > 0, "scored")
+	end
+	for k, m in pairs(wper) do assert(m <= 10, "ten a source at most: " .. k) end
 	assert(V.SwapColumns(nil)[1] == nil, "no slot: nothing")
 	local want = cols[#cols].items[#cols[#cols].items].id
 	local oldRun = BP.RunOptimize
@@ -4325,6 +4409,28 @@ do
 		end
 	end
 	assert(clicked and S.pins[slot.slot.key] == want and ran, "a click pins it and optimizes")
+	-- The list itself: sources with their items, each with where it comes
+	-- from; what you wear isn't offered again. Back: your character.
+	local data = V.SwapList(slot.slot.key)
+	assert(data and #data.sections >= 1, "the list by source")
+	for _, sec in ipairs(data.sections) do
+		assert(#sec.items >= 1 and sec.total >= #sec.items, "a source's items, and how many it has")
+		for _, it in ipairs(sec.items) do
+			assert(it.id ~= (data.worn and data.worn.id), "what you wear: not offered")
+			if it.score and data.worn then assert(type(it.delta) == "number", "an upgrade over what you wear") end
+		end
+	end
+	-- From the Plan tab: a row's right-click menu opens the same list.
+	local allItem
+	for _, it in ipairs(BP.RowMenuItems(slot)) do if it.text and it.text:find("All options", 1, true) then allItem = it end end
+	assert(allItem, "the plan row's menu: All options")
+	allItem.func()
+	assert(V.ui.detail.list:IsShown(), "All options: the Gear tab's list")
+	V.HideSwap()
+	V.ShowSwap(slot.slot.key)
+	assert(V.ui.detail.list:IsShown(), "Swap to: the list in the middle")
+	V.HideSwap()
+	assert(not V.ui.detail.list:IsShown(), "Back: your character again")
 	S.pins[slot.slot.key] = nil
 	BP.RunOptimize = oldRun
 	ENV.drive(BP)

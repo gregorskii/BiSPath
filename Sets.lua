@@ -932,7 +932,8 @@ function S.BonusCredit(id, weights)
 end
 
 -- What wearing `id` in place of the worn set piece `worn` costs: { name, from,
--- to, lost = the bonus text given up (nil when no bonus sits at `from`) }, or
+-- to, lost = the bonus text given up (nil when no bonus sits at `from`),
+-- lostStats = that bonus's stats (FLBiS keys, to price) }, or
 -- nil when `worn` is in no set or `id` is in the same one.
 function S.LossOf(id, worn)
 	local sid = worn and setOf(worn)
@@ -943,11 +944,11 @@ function S.LossOf(id, worn)
 		if w and setOf(w) == sid then from = from + 1 end
 	end
 	if from == 0 then return nil end
-	local lost
+	local lost, lostStats
 	for _, b in ipairs(bonusesOf(worn, sid) or {}) do
-		if b.n == from then lost = b.text or ("the " .. b.n .. "-piece bonus") end
+		if b.n == from then lost, lostStats = b.text or ("the " .. b.n .. "-piece bonus"), b.stats end
 	end
-	return { name = setName(sid, "its set"), from = from, to = from - 1, lost = lost }
+	return { name = setName(sid, "its set"), from = from, to = from - 1, lost = lost, lostStats = lostStats }
 end
 
 ---------------------------------------------------------------------------

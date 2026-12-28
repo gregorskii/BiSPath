@@ -152,13 +152,9 @@ function AH.ForgetUnmet() unmet, unmetWhy = {}, {} end
 -- as its best roll. So the gain shown is the best roll's, not what's for sale.
 -- Known by Polestar having no stats for it (a roll's stats are all it has)
 -- and the listing's name being the bare item's.
-local ROLL_FREE = { armor = true, dps = true, speed = true, min = true, max = true }
 function AH.RollsVary(l)
 	local rec = l and itemRecord(l.id)
-	if not rec then return false end
-	for k, v in pairs(rec.stats or {}) do
-		if not ROLL_FREE[k] and type(v) == "number" and v ~= 0 then return false end
-	end
+	if not BP.RollFree(rec) then return false end
 	local base = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(l.id)
 	if base and l.name and l.name ~= base then return false end -- the listing names its roll
 	return true
@@ -766,11 +762,7 @@ local function build()
 	frame:EnableMouse(true)
 	-- A solid ground whatever the look's opacity (a see-through Polestar
 	-- look shows the Auction House through the prices otherwise).
-	local bg = frame:CreateTexture(nil, "BACKGROUND")
-	local br, bgc, bb = BP.Color("bg")
-	bg:SetColorTexture(br, bgc, bb, 0.98)
-	bg:SetAllPoints()
-	BP.Border(frame, 1, 1, 1, 0.12)
+	BP.Shell(frame)
 
 	local bar = CreateFrame("Button", nil, frame)
 	bar:SetPoint("TOPLEFT"); bar:SetPoint("TOPRIGHT"); bar:SetHeight(34)

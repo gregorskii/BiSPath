@@ -354,6 +354,22 @@ end
 -- its own armor type (the default of Forever Leveling BiS's Armor type).
 -- anyArmor: any armor the class can wear (a warrior in leather, a paladin in
 -- cloth), as BiS lists count it; else its own type only.
+-- An item whose stats come from a random roll ("of Shadow Wrath", "of the
+-- Owl"): Polestar holds none but its armor or damage, as the roll is all the
+-- rest. Forever Leveling BiS scores one asked about without its roll as only
+-- its armor; with the roll in its item string (BP.ScoreLink), as that roll.
+local ROLL_FREE = { armor = true, dps = true, speed = true, min = true, max = true }
+function BP.RollFree(rec)
+	if not (rec and (rec.class == 2 or rec.class == 4) and (rec.quality or 2) >= 2 and (rec.inv or 0) > 0) then return false end
+	for k, v in pairs(rec.stats or {}) do
+		if not ROLL_FREE[k] and type(v) == "number" and v ~= 0 then return false end
+	end
+	return true
+end
+-- Of a random-roll item's drops, how many are the roll you want: a guess
+-- (an item has a dozen or more rolls; the plan counts the wished one's gain).
+BP.ROLL_SHARE = 0.1
+
 function BP.Usable(rec, classFile, level, anyArmor)
 	if rec.allow and rec.allow > 0 and not hasBit(rec.allow, CLASS_BIT[classFile] or 0) then return false end
 	if rec.class == 4 then -- armor
@@ -386,6 +402,7 @@ end
 function BP.IsEstimate(src, secs)
 	if not src then return false end
 	if src.weeks and src.weeks > 1 then return true end
+	if src.rollLuck then return true end
 	if BP.GrindsOf and #BP.GrindsOf(src) > 0 then return true end
 	return (secs or src.seconds or 0) >= 10 * 3600
 end
@@ -465,16 +482,40 @@ local function itemOf(entry)
 	if type(entry) == "table" then return tonumber(entry.id or entry[1]) end
 end
 
+-- A wished item's roll: Forever's random suffixes ("of Shadow Wrath") are
+-- bonus lists, as FLBiS's wish list keeps them ({ id, suffix }); the item
+-- string with it, which FLBiS scores as that roll. id -> item string.
+local wishRolls = {}
+local function rollString(id, suffix)
+	suffix = tonumber(suffix)
+	return suffix and string.format("item:%d::::::::::::1:%d", id, suffix) or nil
+end
+-- What to ask FLBiS to score for an item: its wished roll's item string
+-- (a random-roll item asked about bare is only its armor), else its id.
+function BP.ScoreLink(id) return wishRolls[id] or id end
+function BP.WishRoll(id) return wishRolls[id] end
+
 -- Every item on any of the character's wish lists (and the account's).
 function BP.WishItems()
 	local out = {}
+	wishRolls = {}
 	local c = flbChar()
 	local function addList(list)
 		if type(list) ~= "table" then return end
 		for _, e in ipairs(list) do
 			local id = itemOf(e)
-			if id then out[id] = true end
+			if id then
+				out[id] = true
+				local roll = type(e) == "table" and (e.itemString or rollString(id, e.suffix))
+				if roll and not wishRolls[id] then wishRolls[id] = roll end
+			end
 		end
+	end
+	-- FLBiS's own answer first (v6): its item strings, roll and all.
+	local FLB = BP.FLB and BP.FLB()
+	if FLB and FLB.GetWishList then
+		local ok, list = pcall(FLB.GetWishList)
+		if ok then addList(list) end
 	end
 	if c then
 		addList(c.wish)
@@ -535,6 +576,40 @@ BP.LOOKS = {
 		pal = { bg = hex("0d0c0b", 0.96), panel = hex("161412", 0.97), panelAlt = hex("221f1b"), sidebar = hex("0a0908"), footer = hex("100e0d"),
 			accent = hex("ffd100"), text = hex("ffffff"), textDim = hex("d9d4c8"), textMuted = hex("9d978b") } },
 }
+-- Daylight UI's look, read from its plugin API (DaylightUI.API) when the
+-- session starts: its window and card surfaces, text colours, accent, font
+-- and window shell. Offered only when Daylight UI is loaded.
+local function daylightAPI()
+	local dui = _G.DaylightUI
+	local api = type(dui) == "table" and dui.API
+	if type(api) == "table" and type(api.Colors) == "function" and type(api.Accent) == "function" then return api end
+end
+BP.DaylightAPI = daylightAPI
+BP.LOOKS[#BP.LOOKS + 1] = { key = "daylight", label = "Daylight", daylight = true,
+	desc = "Daylight UI's colours, accent, font and window shell, as you've set them there.",
+	available = function() return daylightAPI() ~= nil end }
+local function rgba(c, a)
+	if type(c) ~= "table" or type(c[1]) ~= "number" then return nil end
+	return { c[1], c[2], c[3], a or c[4] or 1 }
+end
+-- The Daylight palette over Dusk's: anything Daylight UI doesn't say keeps Dusk's.
+local function daylightPalette(pal)
+	local api = daylightAPI()
+	if not api then return end
+	local okI, ink = pcall(api.Colors)
+	local okC, card = pcall(type(api.CardColors) == "function" and api.CardColors or function() return {} end)
+	local okA, ar, ag, ab = pcall(api.Accent)
+	ink = okI and type(ink) == "table" and ink or {}
+	card = okC and type(card) == "table" and card or {}
+	local own = {
+		bg = rgba(card.window, 0.97), panel = rgba(card.card, 0.98), panelAlt = rgba(card.control, 1),
+		sidebar = rgba(card.sidebar, 1), footer = rgba(card.sidebar, 1),
+		text = rgba(ink.TEXT, 1), textDim = rgba(ink.LABEL, 1), textMuted = rgba(ink.OFF, 1),
+		success = rgba(ink.GOOD, 1), warning = rgba(ink.WARN, 1), danger = rgba(ink.BAD, 1),
+		accent = (okA and type(ar) == "number") and { ar, ag, ab, 1 } or nil,
+	}
+	for k, v in pairs(own) do pal[k] = v end
+end
 local LOOK_BY_KEY = {}
 for _, l in ipairs(BP.LOOKS) do
 	local pal = {}
@@ -543,20 +618,60 @@ for _, l in ipairs(BP.LOOKS) do
 	l.palette = pal
 	LOOK_BY_KEY[l.key] = l
 end
+local function usable(l) return l and (not l.available or l.available()) end
 local activeLook
--- The look this session draws in (Dusk until the saved settings are read).
+-- Never chosen: Daylight with Daylight UI loaded, else Dusk.
+local function defaultLook() return usable(LOOK_BY_KEY.daylight) and "daylight" or "dusk" end
+local function savedLook()
+	local l = LOOK_BY_KEY[BiSPathDB and BiSPathDB.look or defaultLook()]
+	return usable(l) and l or LOOK_BY_KEY.dusk
+end
+-- The look this session draws in (Dusk until the saved settings are read,
+-- and Dusk when the saved one needs an add-on that isn't loaded).
 function BP.Look()
 	if activeLook then return activeLook end
 	if not BiSPathDB then return LOOK_BY_KEY.dusk end
-	activeLook = LOOK_BY_KEY[BiSPathDB.look] or LOOK_BY_KEY.dusk
+	activeLook = savedLook()
+	if activeLook.daylight then daylightPalette(activeLook.palette) end
 	return activeLook
 end
+-- The looks you can pick now (Daylight only with Daylight UI loaded).
+function BP.Looks()
+	local out = {}
+	for _, l in ipairs(BP.LOOKS) do if usable(l) then out[#out + 1] = l end end
+	return out
+end
 -- The look chosen (shown after a reload) and choosing one.
-function BP.ChosenLook() return (BiSPathDB and LOOK_BY_KEY[BiSPathDB.look or "dusk"] and BiSPathDB.look) or "dusk" end
+function BP.ChosenLook() return savedLook().key end
 function BP.SetLook(key)
 	local db = BP.Account()
-	db.look = (key ~= "dusk" and LOOK_BY_KEY[key]) and key or nil
+	db.look = LOOK_BY_KEY[key] and key or nil -- Dusk kept too: it beats the Daylight default
 end
+-- A window's ground and edge: Daylight UI's shell in the Daylight look, else
+-- a solid ground (a see-through one shows the world through rows) and a hairline.
+function BP.Shell(frame)
+	local api = BP.Look().daylight and daylightAPI()
+	if api and type(api.Skin) == "function" and pcall(api.Skin, frame, { window = true }) then
+		frame.bpDaylight = true
+		-- Its shell is laid out at the frame's size: again after each resize.
+		if frame.HookScript then
+			frame:HookScript("OnSizeChanged", function(self)
+				if self.bpReshelling then return end
+				self.bpReshelling = true
+				pcall(api.Skin, self, { window = true })
+				self.bpReshelling = nil
+			end)
+		end
+		return
+	end
+	local bg = frame:CreateTexture(nil, "BACKGROUND")
+	local r, g, b = BP.Color("bg")
+	bg:SetColorTexture(r, g, b, 0.98)
+	bg:SetAllPoints()
+	BP.Border(frame, 1, 1, 1, 0.12)
+	return bg
+end
+
 function BP._ResetLook() activeLook = nil end -- for tests
 
 function BP.Color(name)
@@ -605,7 +720,8 @@ end
 local BAND_DIR, BAND_W, BAND_H = "Interface\\AddOns\\BiSPath\\media\\ui\\", 1024, 128
 function BP.Band(parent, layer, sub)
 	local t = parent:CreateTexture(nil, layer or "BACKGROUND", nil, sub)
-	t:SetTexture(BAND_DIR .. BP.Look().band)
+	local band = BP.Look().band
+	if band then t:SetTexture(BAND_DIR .. band) else t:Hide() end -- Daylight: no art band
 	return t
 end
 function BP.BandCoords(w, h)
@@ -637,8 +753,20 @@ end
 -- The game's font, at a size for each role, with a soft shadow.
 local FONT_SIZE = { hero = 26, display = 18, title = 15, name = 15, goal = 14, cardTitle = 14, heading = 13, body = 13,
 	label = 12, note = 12, number = 12, mono = 12, small = 11, caption = 11 }
+-- The Daylight look writes in Daylight UI's font (the player's pick there).
+local function lookFont()
+	local api = BP.Look().daylight and daylightAPI()
+	if api and type(api.Font) == "function" then
+		local ok, f = pcall(api.Font)
+		if ok and type(f) == "string" and f ~= "" then return f end
+	end
+	return STANDARD_TEXT_FONT
+end
 function BP.Font(fs, role)
-	fs:SetFont(STANDARD_TEXT_FONT, FONT_SIZE[role] or 12, "")
+	local size, font = FONT_SIZE[role] or 12, lookFont()
+	-- A font the client can't load: the game's own (no text otherwise).
+	local ok, loaded = pcall(fs.SetFont, fs, font, size, "")
+	if font ~= STANDARD_TEXT_FONT and (not ok or loaded == false) then fs:SetFont(STANDARD_TEXT_FONT, size, "") end
 	if fs.SetShadowOffset then fs:SetShadowOffset(1, -1); fs:SetShadowColor(0, 0, 0, 0.6) end
 	return fs
 end

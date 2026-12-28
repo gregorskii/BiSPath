@@ -143,7 +143,8 @@ slot, a Polestar route to collect them and a shopping list for the trip.
 - **Settings and keys.** A Settings tab for the tracker, discovery, tooltips and rolls, the
   Auction House, chat (All, Important or Off) and your pace; key bindings to open BiS Path, show
   the tracker and Guide me.
-- **Polestar's look.** Its palette, type and icons, following your Polestar skin.
+- **Looks.** Dusk, Arcane, Forge, Verdant and Classic, its own art and colours; with Daylight UI
+  loaded, a Daylight look in Daylight UI's colours, accent, font and window shell.
 
 ## Screenshots
 
@@ -201,7 +202,7 @@ your bags, the groups to find and the items.
 | Which items exist, stats, who can wear them | Polestar's Codex and ItemDB |
 | Where each item comes from, how long it takes | Polestar's Lookup sources and effort estimates |
 | The route, the arrow, prices, reagents | Polestar's guide builder, Nav API and Materials |
-| Look | Polestar's Theme |
+| Look | Its own looks; the Daylight look reads Daylight UI's plugin API (`DaylightUI.API`) |
 
 What BiS Path adds is the choosing: the target level, effort and content, both specs, gain per hour,
 bundled runs, the merged route and the shopping list.
@@ -221,7 +222,7 @@ app; it brings Polestar and Forever Leveling BiS along as required dependencies.
 Or by hand: install [Polestar](https://www.curseforge.com/wow/addons/polestar) and
 [Forever Leveling BiS](https://www.curseforge.com/wow/addons/forever-leveling-bis) (both on CurseForge) first. Then one of these:
 
-**From a release**: download `BiSPath-<version>.zip` from
+**From a release**: download `BiSPath-<version>-forever.zip` from
 [Releases](https://github.com/gregorskii/BiSPath/releases) (the first is the **0.1.0 alpha**) and
 unzip it into `World of Warcraft/_forever_/Interface/AddOns/`. You get a `BiSPath` folder there with
 only the add-on's files.
@@ -335,7 +336,7 @@ protected (combat) UI and waits until you leave combat to plan. See [SECURITY.md
 tests/run.sh            # unit and end-to-end tests with stand-ins for WoW, Polestar and FLBiS (LuaJIT)
 luacheck .              # lint
 tools/install.sh        # copy into your AddOns folder
-tools/package.sh 0.1.0  # build dist/BiSPath-0.1.0.zip
+tools/package.sh 0.1.0  # build dist/BiSPath-0.1.0-forever.zip
 ```
 
 Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Releases:

@@ -24,6 +24,8 @@ local PER_GROUP_CATEGORY = 6 -- rough-ranked items kept per group and content ki
 local LIST_N = 5 -- a slot's BiS list as the BiS view fans it out: 1st to 5th
 local CHOICE_N = 5 -- the Gear tab's swap list: the best 5 of each source, as FLBiS shows them
 local CHOICE_SCAN = 30 -- items past the picks looked up for it, at most, per group
+local WIDE_PER_KIND = 40 -- Swap to's wider list: rough-ranked items kept per group and source
+local WIDE_N = 10 -- of those, the best shown per source in Swap to
 local RAID_NEXT = 3 -- pre-raid plans: a slot's best raid gear, shown as what comes next
 local QUEST_MIN_PCT = 2 -- the Quests tab leaves out rewards that gain less than this (% of what you wear)
 -- Rep grinds off (Settings' content): a reputation this long to earn, or
@@ -798,6 +800,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	local unverified -- a quest of the chain new in Forever, its gates unknown
 	local roughStep -- a quest of the chain asks for an item no data places
 	local guessChance -- a Forever raid's drop whose chance no data has (counted as 10%)
+	local rollLuck -- a random-roll item's drop: only some drops are the roll wanted
 	local chainQuests -- quests in the chain, the reward's included
 	local chainSteps -- { [questId] = seconds }: the chain's steps inside this source's time
 	local escortStep, escortId -- the chain's first escort or event step (the quest's title, id)
@@ -862,6 +865,13 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 		if src.chance and src.chance > 0 and src.chance < MIN_CHANCE then return nil end
 		kind = k or "farming"
 		local chance = (src.chance and src.chance > 0) and math.min(src.chance, 100) or 10
+		-- A random-roll item (Tearfall Bracers "of Shadow Wrath"): the plan counts
+		-- its best roll, so only that share of its drops counts.
+		local rec = BP.ItemRec and BP.ItemRec(itemId)
+		if rec and not rec.flb and BP.RollFree(rec) then -- (Forever's raid loot: no rolls)
+			chance = chance * BP.ROLL_SHARE
+			rollLuck = true
+		end
 		if inst then
 			-- A raid's drop is shared with the raid: of those you want, you can
 			-- count on 1 in LootShare (DKP, a roll; Settings' Raid loot).
@@ -951,7 +961,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	end
 	if not kind then return nil end
 	return { kind = kind, seconds = base + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds, skillNeed = skillNeed, viaCrafter = viaCrafter, unverified = unverified,
-		rough = roughStep, guessChance = guessChance, chainQuests = chainQuests, chainSteps = chainSteps, dungeonStep = dungeonStep, eliteStep = eliteStep, eliteId = eliteId,
+		rough = roughStep, guessChance = guessChance, rollLuck = rollLuck, chainQuests = chainQuests, chainSteps = chainSteps, dungeonStep = dungeonStep, eliteStep = eliteStep, eliteId = eliteId,
 		escortStep = escortStep, escortId = escortId,
 		-- A raid drop: raids lock for the week, so its runs are weeks.
 		weeks = (kind == "raids" and bundle and bundle.p and bundle.p > 0) and math.ceil(1 / bundle.p) or nil,
@@ -1553,6 +1563,9 @@ function BP.AddEstimateNotes(tt, src)
 	if src.guessChance then
 		tt:AddLine("Rough estimate: no data has this raid drop's chance, so it's counted as 10% a kill.", BP.Color("warning"))
 	end
+	if src.rollLuck then
+		tt:AddLine("Rough estimate: this item drops with a random roll, and the plan counts the one on your FLBiS wish list, so only about 1 drop in " .. math.floor(1 / BP.ROLL_SHARE + 0.5) .. " counts.", BP.Color("warning"))
+	end
 	if src.unverified then
 		tt:AddLine("Rough estimate: " .. src.unverified .. " is new in WoW: Forever, and what its NPCs ask of you (a standing, a quest first) isn't in any data yet.", BP.Color("warning"))
 	end
@@ -1667,6 +1680,54 @@ local function insertTop(list, entry, n)
 	end
 end
 
+-- Swap to's wider list for a slot: each source's best WIDE_N, scored now
+-- from the last plan's catalogue (WIDE_PER_KIND per source, rough-ranked),
+-- so you can pin more than the few the plan itself looked at. FLBiS's own
+-- score where it can give one, as the plan does. nil before a plan has run
+-- this session (Swap to then shows the plan's own list).
+-- { { id, score, kind } }, best first within a source.
+function BP.SwapWide(slotKey)
+	local scan = cache.scan
+	if not (scan and scan.wide and scan.lines and scan.slotGroups) then return nil end
+	local totals = {} -- per source: how many it has that score (shown "top 10 of 23")
+	-- (Several spec lines score as shares of each line's best: the plan's own list then.)
+	if #scan.lines ~= 1 then return nil end
+	local FLBi = BP.FLB()
+	local s = BP.Settings()
+	local line = scan.lines[1]
+	local out = {}
+	for _, g in ipairs(scan.slotGroups[slotKey] or {}) do
+		local off = g == "woh"
+		for k, list in pairs(scan.wide[g] or {}) do
+			if k == "raids" or not (s.content and s.content[k] == false) then
+				local scored = {}
+				for _, e in ipairs(list) do
+					if not s.skips[e.id] then
+						local sc
+						if scan.exact and not line.weightsOnly and FLBi and FLBi.ScoreItem then
+							local link = BP.ScoreLink(e.id)
+							local ck = tostring(link) .. (off and "o" or "") .. ":" .. tostring(line.index or 1)
+							sc = cache.scores[ck]
+							if sc == nil then
+								local ok, v, loading = pcall(FLBi.ScoreItem, link, off, line.index)
+								sc = (ok and type(v) == "number") and v or false
+								if ok and not loading then cache.scores[ck] = sc end
+							end
+						else
+							sc = e.rough
+						end
+						if type(sc) == "number" and sc > 0 then scored[#scored + 1] = { id = e.id, score = sc, kind = k } end
+					end
+				end
+				table.sort(scored, function(a, b) if a.score ~= b.score then return a.score > b.score end return a.id < b.id end)
+				for i = 1, math.min(WIDE_N, #scored) do out[#out + 1] = scored[i] end
+				totals[k] = (totals[k] or 0) + #scored
+			end
+		end
+	end
+	return out, totals
+end
+
 -- Yields when this frame's budget is spent.
 local budgetAt = 0
 local function tick()
@@ -1753,7 +1814,9 @@ local function run(progress, opts)
 	end
 	local target = BP.TargetLevel()
 	local bl = BP.Blacklist()
-	local wish = s.useWishLists and BP.WishItems() or {}
+	-- (Read either way: a wished item's roll is what it's scored as.)
+	local wishAll = BP.WishItems()
+	local wish = s.useWishLists and wishAll or {}
 	-- Each slot's effort cap: its own (BP.SetSlotEffort) else the window's.
 	local function capOf(effort) return (BP.EFFORT_HOURS[effort] or BP.EFFORT_HOURS.medium) * 3600 end
 	local lowCap = capOf("low")
@@ -1862,7 +1925,7 @@ local function run(progress, opts)
 		end
 		local ids = cache.ids
 		phase("rank gear (rough)")
-		scan = { key = key, groups = {}, byId = {} }
+		scan = { key = key, groups = {}, byId = {}, wide = {} }
 		budgetAt = debugprofilestop()
 		for i, id in ipairs(ids) do
 			local rec = PS.ItemDB.Get(id)
@@ -1889,13 +1952,27 @@ local function run(progress, opts)
 					if k then kinds[k] = true end
 				end
 				if next(kinds) then
-					local entry = { id = id, group = group, rough = rough(rec, lines[1].weights), req = rec.req or 0, unique = rec.unique, rec = rec }
+					-- A random-roll item: Polestar has no stats to rank it by, so
+					-- FLBiS's score, as the roll on your wish list (BP.ScoreLink;
+					-- not wished, FLBiS scores only its armor).
+					local rolls = BP.RollFree(rec)
+					local function roughOf(line)
+						if not rolls then return rough(rec, line.weights) end
+						if line.weightsOnly or not FLB.ScoreItem then return 0 end
+						local okS, v = pcall(FLB.ScoreItem, BP.ScoreLink(id), nil, line.index)
+						return (okS and type(v) == "number") and v or 0
+					end
+					local entry = { id = id, group = group, rough = roughOf(lines[1]), req = rec.req or 0, unique = rec.unique, rec = rec, rolls = rolls or nil }
 					scan.byId[id] = entry
 					local gk = scan.groups[group] or {}
 					scan.groups[group] = gk
+					local wk = scan.wide[group] or {}
+					scan.wide[group] = wk
 					for k in pairs(kinds) do
 						gk[k] = gk[k] or {}
 						insertTop(gk[k], entry, PER_GROUP_CATEGORY)
+						wk[k] = wk[k] or {}
+						insertTop(wk[k], entry, WIDE_PER_KIND)
 					end
 					gk.any = gk.any or {}
 					insertTop(gk.any, entry, PER_GROUP_CATEGORY)
@@ -1903,7 +1980,7 @@ local function run(progress, opts)
 					for li = 2, #lines do
 						local name = "line" .. li
 						gk[name] = gk[name] or {}
-						insertTop(gk[name], { id = id, group = group, rough = rough(rec, lines[li].weights), req = entry.req, unique = entry.unique, rec = rec }, PER_GROUP_CATEGORY)
+						insertTop(gk[name], { id = id, group = group, rough = roughOf(lines[li]), req = entry.req, unique = entry.unique, rec = rec, rolls = entry.rolls }, PER_GROUP_CATEGORY)
 					end
 				end
 			end
@@ -1934,6 +2011,10 @@ local function run(progress, opts)
 					scan.groups[group] = gk
 					gk.raids = gk.raids or {}
 					insertTop(gk.raids, entry, PER_GROUP_CATEGORY)
+					local wk = scan.wide[group] or {}
+					scan.wide[group] = wk
+					wk.raids = wk.raids or {}
+					insertTop(wk.raids, entry, WIDE_PER_KIND)
 					gk.any = gk.any or {}
 					insertTop(gk.any, entry, PER_GROUP_CATEGORY)
 					for li = 2, #lines do
@@ -1951,6 +2032,8 @@ local function run(progress, opts)
 	else
 		count("catalogue scan (cached)")
 	end
+	-- What Swap to's wider list scores by (BP.SwapWide), as this run planned.
+	scan.lines, scan.exact, scan.slotGroups = lines, exact, slotGroups
 
 	-- 2a. Pools: the rough best per group and content kind, plus wished and pinned items.
 	phase("load item data")
@@ -2000,10 +2083,12 @@ local function run(progress, opts)
 			local rec = e.rec or (scan.byId[e.id] and scan.byId[e.id].rec)
 			return rec and rough(rec, line.weights) or false
 		end
-		local k = e.id .. (off and "o" or "") .. ":" .. tostring(line.index or 1)
+		-- (A wished random-roll item: as that roll, BP.ScoreLink.)
+		local link = BP.ScoreLink(e.id)
+		local k = tostring(link) .. (off and "o" or "") .. ":" .. tostring(line.index or 1)
 		local v = cache.scores[k]
 		if v ~= nil then return v end
-		local sc, loading = FLB.ScoreItem(e.id, off, line.index)
+		local sc, loading = FLB.ScoreItem(link, off, line.index)
 		if loading then return nil, true end
 		cache.scores[k] = sc or false
 		return sc or false
@@ -2345,7 +2430,7 @@ local function run(progress, opts)
 		if lookup then return end -- another class: nothing worn to gain over
 		local known, up = false, false
 		for li, line in ipairs(lines) do
-			local gk = id .. ":" .. line.key
+			local gk = tostring(BP.ScoreLink(id)) .. ":" .. line.key
 			local gc = cache.gains[gk]
 			if not gc and line.weightsOnly then
 				-- By its weights: the item over what you wear in the slot.
@@ -2361,11 +2446,12 @@ local function run(progress, opts)
 				cache.gains[gk] = gc
 			end
 			if not gc then
-				local gn = FLB.GetGain(id, line.index)
-				if gn == nil then gn = FLB.GetGain(id, line.index, { later = true }) end
+				local link = BP.ScoreLink(id)
+				local gn = FLB.GetGain(link, line.index)
+				if gn == nil then gn = FLB.GetGain(link, line.index, { later = true }) end
 				local sc
 				if FLB.ScoreItem then
-					local okS, v = pcall(FLB.ScoreItem, id, nil, line.index)
+					local okS, v = pcall(FLB.ScoreItem, link, nil, line.index)
 					if okS and type(v) == "number" then sc = v end
 				end
 				gc = { gn = gn, sc = sc }
@@ -2404,10 +2490,10 @@ local function run(progress, opts)
 		local sum, n, empty = 0, 0, false
 		for li, line in ipairs(lines) do
 			local gn = en.gains[li]
-			local gc = cache.gains[id .. ":" .. line.key]
+			local gc = cache.gains[tostring(BP.ScoreLink(id)) .. ":" .. line.key]
 			local sc = gc and gc.sc
 			if not gc and gn and gn > 0 and FLB.ScoreItem and not line.weightsOnly then
-				local okS, v = pcall(FLB.ScoreItem, id, nil, line.index)
+				local okS, v = pcall(FLB.ScoreItem, BP.ScoreLink(id), nil, line.index)
 				if okS and type(v) == "number" then sc = v end
 			end
 			if gn and gn > 0 then
@@ -2881,7 +2967,7 @@ local function srcData(j)
 	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, honor = j.honor, rankNeed = BP.DataCopy(j.rankNeed), skillNeed = BP.DataCopy(j.skillNeed), keyNeed = BP.DataCopy(j.keyNeed), summonNeed = BP.DataCopy(j.summonNeed), viaCrafter = j.viaCrafter, noGuide = j.noGuide,
 		groupSeconds = j.groupSeconds, pace = j.pace, paceN = j.paceN,
 		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds),
-		unverified = j.unverified, rough = j.rough, guessChance = j.guessChance, chainQuests = j.chainQuests, chainSteps = BP.DataCopy(j.chainSteps), weeks = j.weeks }
+		unverified = j.unverified, rough = j.rough, guessChance = j.guessChance, rollLuck = j.rollLuck, chainQuests = j.chainQuests, chainSteps = BP.DataCopy(j.chainSteps), weeks = j.weeks }
 end
 
 local function candData(c)

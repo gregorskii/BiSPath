@@ -4,6 +4,7 @@
 ## Author: gregorskii
 ## Version: @project-version@
 ## Dependencies: Polestar, ForeverLevelingBiS
+## OptionalDeps: DaylightUI
 ## SavedVariables: BiSPathDB
 ## SavedVariablesPerCharacter: BiSPathChar
 ## IconTexture: Interface\AddOns\BiSPath\media\icon

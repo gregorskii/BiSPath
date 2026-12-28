@@ -260,10 +260,7 @@ local function build()
 		if save().point ~= "TOPLEFT" and C_Timer and C_Timer.After then C_Timer.After(0, T.PinTop) end
 	end)
 
-	local bg = K.tex(frame, "BACKGROUND", "bg")
-	bg:SetAllPoints()
-	bg:SetAlpha(1) -- solid: the quest tracker under it showed through
-	BP.Border(frame, 1, 1, 1, 0.12)
+	BP.Shell(frame) -- solid: the quest tracker under it showed through
 
 	-- The bar: star, the current pick, progress, collapse, close.
 	frame.band = BP.Band(frame, "BACKGROUND", 1)

@@ -587,7 +587,8 @@ local function tierItems(entry)
 end
 BP._tierItems = tierItems
 
-local function rowMenu(entry)
+-- A plan row's right-click menu: its items (BP.RowMenuItems), then shown.
+local function rowMenu(entry, only)
 	local s = BP.Settings()
 	local key = entry.slot.key
 	local items = { { text = (entry.keep and itemName(entry.keep)) or (entry.pick and itemName(entry.pick.id)) or entry.slot.label, header = true } }
@@ -598,13 +599,20 @@ local function rowMenu(entry)
 	elseif entry.have or entry.small or not entry.pick then
 		items[#items + 1] = { text = "Look for a " .. entry.slot.label .. " upgrade (any effort)", color = "accent", func = function() BP.SetChase(key, true); BP.RunOptimize() end }
 	end
-	if not entry.pick then showMenu(nil, items) return end
+	-- Every option for the slot, by source: the Gear tab's Swap to list.
+	local function allOptions()
+		if BP.BisView and BP.BisView.ShowSwap then
+			items[#items + 1] = { text = "All options for " .. entry.slot.label .. "…", color = "accent", func = function() BP.BisView.ShowSwap(key) end }
+		end
+	end
+	if not entry.pick then allOptions(); if only then return items end showMenu(nil, items) return end
 	if s.pins[entry.slot.key] == entry.pick.id then
 		items[#items + 1] = { text = "Unpin from " .. entry.slot.label, func = function() s.pins[entry.slot.key] = nil; BP.RunOptimize() end }
 	else
 		items[#items + 1] = { text = "Pin to " .. entry.slot.label, func = function() s.pins[entry.slot.key] = entry.pick.id; s.skips[entry.pick.id] = nil; BP.RunOptimize() end }
 	end
 	items[#items + 1] = { text = "Skip this item", color = "danger", func = function() s.skips[entry.pick.id] = true; s.pins[entry.slot.key] = nil; BP.RunOptimize() end }
+	allOptions()
 	if entry.alts and #entry.alts > 0 then
 		items[#items + 1] = { text = "Pick instead", header = true }
 		for _, alt in ipairs(entry.alts) do
@@ -618,8 +626,10 @@ local function rowMenu(entry)
 	if entry.tiers then
 		for _, it in ipairs(tierItems(entry)) do items[#items + 1] = it end
 	end
+	if only then return items end
 	showMenu(nil, items)
 end
+function BP.RowMenuItems(entry) return rowMenu(entry, true) end
 
 local function chip(parent)
 	local f = CreateFrame("Frame", nil, parent)
@@ -3839,12 +3849,12 @@ local function askReload()
 end
 local function lookChoices()
 	local out = {}
-	for _, l in ipairs(BP.LOOKS) do out[#out + 1] = { l.key, l.label } end
+	for _, l in ipairs(BP.Looks()) do out[#out + 1] = { l.key, l.label } end
 	return out
 end
 local function lookDesc()
 	local bits = {}
-	for _, l in ipairs(BP.LOOKS) do bits[#bits + 1] = l.label .. ": " .. (l.desc:gsub("%.$", "")) end
+	for _, l in ipairs(BP.Looks()) do bits[#bits + 1] = l.label .. ": " .. (l.desc:gsub("%.$", "")) end
 	return table.concat(bits, ". ") .. ". Shows after a reload."
 end
 local SETTINGS = {
@@ -4062,11 +4072,7 @@ local function build()
 
 	-- Solid: the theme's ground is see-through, and the world and the quest
 	-- tracker behind showed through the rows.
-	local bg = frame:CreateTexture(nil, "BACKGROUND")
-	local br, bgc, bb = BP.Color("bg")
-	bg:SetColorTexture(br, bgc, bb, 0.98)
-	bg:SetAllPoints()
-	BP.Border(frame, 1, 1, 1, 0.12)
+	BP.Shell(frame) -- (after OnSizeChanged is set: the Daylight shell hooks it)
 
 	-- Header band.
 	local header = CreateFrame("Frame", nil, frame)

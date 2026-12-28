@@ -6,6 +6,42 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+### Added
+- A Daylight look, for players with Daylight UI: BiS Path's window, tracker
+  and Auction House panel take Daylight UI's colours, accent, font and window
+  shell, as you've set them there. With Daylight UI installed it's the look
+  unless you've picked another under Settings > Look; without Daylight UI it
+  isn't offered, and BiS Path draws in Dusk.
+
+### Fixed
+- In the Gear tab, a slot's BiS line could spill out under the words' box,
+  over the weapon slots, when an enchant or raid line sat above it. The box
+  now grows to fit.
+- Random-roll gear ("of Shadow Wrath", "of the Owl") was scored as only its
+  armor: Forever Leveling BiS scores an item asked about without its roll
+  that way, so Tearfall Bracers on your wish list "of Shadow Wrath" counted
+  for almost nothing and never made the plan or Swap to. A wish-listed item
+  is now scored as the roll on your wish list, everywhere (the plan, Swap
+  to, gains), and the list shows that roll's name. Only some drops are that
+  roll, so the plan counts about 1 drop in 10, marked as an estimate. A
+  random-roll item not on your wish list still counts only its armor: FLBiS
+  has no way to ask for its best roll.
+
+### Changed
+- Swap to is a list in the Gear tab's middle, in place of your character:
+  what you wear, then each source's best ten (quests, dungeons, crafted,
+  raids...), each with where it comes from, its upgrade over what you wear
+  and its score. Click one to pin it; Back returns to your character. The
+  options are scored by Forever Leveling BiS when you open it, from up to 40
+  an item slot and source, not only the few the plan itself looked at.
+  (With two spec lines planned at once, it lists the plan's own options.)
+- The Plan tab's right-click menu has "All options for <slot>…", which
+  opens that list.
+- Swapping out a worn set piece (your Tier 0.5) names the set bonus you'd
+  lose, and its upgrade counts that bonus as lost.
+- Release zips are named `BiSPath-<version>-forever.zip`, as other Forever
+  add-ons name theirs. The folder inside is still `BiSPath`.
+
 ## [0.2.39-alpha] - 2026-12-22
 
 ### Changed
