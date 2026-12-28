@@ -6,6 +6,8 @@ All notable changes to BiS Path. The format follows
 
 ## [Unreleased]
 
+## [0.2.40-alpha] - 2026-12-27
+
 ### Added
 - A Daylight look, for players with Daylight UI: BiS Path's window, tracker
   and Auction House panel take Daylight UI's colours, accent, font and window
