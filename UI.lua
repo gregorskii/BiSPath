@@ -613,12 +613,18 @@ local function rowMenu(entry, only)
 	end
 	items[#items + 1] = { text = "Skip this item", color = "danger", func = function() s.skips[entry.pick.id] = true; s.pins[entry.slot.key] = nil; BP.RunOptimize() end }
 	allOptions()
-	if entry.alts and #entry.alts > 0 then
-		items[#items + 1] = { text = "Pick instead", header = true }
-		for _, alt in ipairs(entry.alts) do
-			local pct = entry.ref > 0 and math.floor(alt.score / entry.ref * 100 + 0.5) or 100
+	-- Every better item, whatever it takes, best gain first: choosing one pins it.
+	if entry.more and #entry.more > 0 then
+		local base = entry.moreBase or entry.pick.score or 0
+		items[#items + 1] = { text = "Better options", header = true }
+		for _, alt in ipairs(entry.more) do
+			local gain = base > 0 and math.floor((alt.score / base - 1) * 100 + 0.5) or 0
+			local src = alt.src or alt.anySrc or {}
+			local where = src.row and (src.row.zone or src.row.detail)
+			local have = BP.Sets and BP.Sets.Have and BP.Sets.Have(alt.id)
+			local takes = have and "you have it" or BP.LuckText(src) or BP.EffortText(src.seconds)
 			items[#items + 1] = {
-				text = string.format("%s  (%d%%, %s)", itemName(alt.id), pct, BP.EffortText(alt.src and alt.src.seconds)),
+				text = string.format("%s  (+%d%%, %s%s)", itemName(alt.id), gain, takes, (where and not have) and ("  ·  " .. where) or ""),
 				func = function() s.pins[entry.slot.key] = alt.id; s.skips[alt.id] = nil; BP.RunOptimize() end,
 			}
 		end
@@ -777,9 +783,10 @@ local function makeRow(parent, i)
 			local est = BP.IsEstimate(e.src, secs) and " (estimated)" or ""
 			GameTooltip:AddDoubleLine("Time", BP.EFFORT_LABEL[BP.EffortTier(secs)] .. "  " .. BP.EffortText(secs) .. est, 0.7, 0.7, 0.7, 1, 1, 1)
 			for _, line in ipairs(BP.TimeParts(e)) do GameTooltip:AddLine("   " .. line, 0.6, 0.6, 0.6, true) end
-			if e.src.weeks and e.src.weeks > 1 then
-				GameTooltip:AddDoubleLine("Raid", "about " .. e.src.weeks .. " weeks (estimated)", 0.7, 0.7, 0.7, 1, 0.82, 0.4)
-				GameTooltip:AddLine("   Raids lock for the week: one run a week at the drop's chance, before others in the raid who want it too.", 0.6, 0.6, 0.6, true)
+			local luck = BP.LuckLines(e.src)
+			if luck then
+				GameTooltip:AddDoubleLine("Raid", BP.LuckText(e.src), 0.7, 0.7, 0.7, 1, 0.82, 0.4)
+				for _, l in ipairs(luck) do GameTooltip:AddLine("   " .. l, 0.6, 0.6, 0.6, true) end
 			end
 		end
 		if e.src and (e.src.gold or 0) > 0 then
@@ -957,8 +964,9 @@ local function fillRow(r, e)
 			label = BP.EffortText(secs) .. " est."
 		end
 		-- A raid drop: raids lock for the week, so its time is weeks of runs.
+		-- A raid drop: luck, shared with the raid (the tooltip says how).
 		if e.src.weeks and e.src.weeks > 1 then
-			r.effort:Set("~" .. e.src.weeks .. " weeks est.", e.src.weeks <= 4 and "warning" or "danger", 0.08)
+			r.effort:Set("raid drop · luck", "warning", 0.08)
 		else
 			-- Calm: quick in green, the rest plain, long in amber (red read as an error).
 			r.effort:Set(label, tier == "low" and "success" or tier == "medium" and "textDim" or "warning", 0.06)
@@ -3514,20 +3522,20 @@ local function compareStrip(list, y)
 	y = y + COMPARE_H
 	-- The switch between the plan and every slot side by side.
 	if not c.toggle then
-		c.toggle = CreateFrame("Button", nil, list)
-		c.toggle:SetHeight(22)
-		c.toggle.label = text(c.toggle, "small", "accent")
-		c.toggle.label:SetPoint("LEFT", 10, 0)
-		c.toggle:SetScript("OnClick", function() local st = BP.Settings(); st.compareView = not st.compareView or nil; Refresh() end)
-		c.toggle:SetScript("OnEnter", function(self) self.label:SetTextColor(BP.Color("text")) end)
-		c.toggle:SetScript("OnLeave", function(self) self.label:SetTextColor(BP.Color("accent")) end)
+		c.toggle = pill(list, "", function() local st = BP.Settings(); st.compareView = not st.compareView or nil; Refresh() end)
+		c.toggle:SetHeight(28)
+		-- Above anything else in the list, so it's always there to click back.
+		local lv = list.GetFrameLevel and list:GetFrameLevel()
+		if lv and c.toggle.SetFrameLevel then c.toggle:SetFrameLevel(lv + 20) end
+		BP.Font(c.toggle.label, "label")
 	end
-	c.toggle.label:SetText(inlineIcon(grid and "chevron-left" or "chevron-right", 9, "accent") .. "  "
-		.. (grid and "Back to the plan" or "Every slot at each effort"))
+	c.toggle.label:SetText(grid and (inlineIcon("chevron-left", 10, "accent") .. "  Back to the plan")
+		or ("Every slot at each effort  " .. inlineIcon("chevron-right", 10, "accent")))
+	c.toggle:SetOn(grid and true or false)
 	c.toggle:ClearAllPoints()
-	c.toggle:SetPoint("TOPLEFT", 0, -y); c.toggle:SetPoint("TOPRIGHT", 0, -y)
+	c.toggle:SetPoint("TOPLEFT", 0, -(y + 2)); c.toggle:SetWidth(c.toggle.label:GetStringWidth() + 32)
 	c.toggle:Show()
-	return y + 24
+	return y + 38
 end
 
 -- By-slot view: a row per slot, its Low, Medium and High picks in the
@@ -3736,7 +3744,7 @@ function BP.RaidWeeksText(p)
 		if w and w > 1 then n = n + 1; if w > most then most = w end end
 	end
 	if n == 0 then return "" end
-	return "  ·  |c" .. BP.Hex("warning") .. n .. (n == 1 and " raid drop" or " raid drops") .. " over ~" .. most .. " weeks|r"
+	return "  ·  |c" .. BP.Hex("warning") .. n .. (n == 1 and " raid drop" or " raid drops") .. " (luck)|r"
 end
 
 local rerun = false
@@ -3868,7 +3876,7 @@ local SETTINGS = {
 		bind = { function() return BP.SixtyFrom() or false end,
 			function(v) if v == 57 then BP.Settings().sixtyFrom = nil else BP.Settings().sixtyFrom = v end end },
 		after = function() if BP.SyncControls then BP.SyncControls() end end },
-	{ label = "Raid loot", desc = "How a raid shares its drops. Of the drops you want, you can count on all of them (Mine), about 1 in 2 (Roll) or about 1 in 3 (DKP): raid picks' weeks count that many more kills.",
+	{ label = "Raid loot", desc = "How your raid shares its drops: yours whenever it drops (Mine), a roll, about 1 in 2 of those you want (Roll), or about 1 in 3 (DKP). It weighs raid picks against quicker gear in the plan.",
 		choices = { { "mine", "Mine" }, { "roll", "Roll" }, { "dkp", "DKP" } }, default = "dkp",
 		bind = { function() return BP.Settings().raidLoot or "dkp" end, function(v) BP.Settings().raidLoot = (v ~= "dkp") and v or nil end },
 		after = function() if BP.ClearCache then BP.ClearCache() end end },
@@ -4816,6 +4824,34 @@ SlashCmdList.BISPATH = function(msg)
 	elseif msg == "raids" then
 		if BP.Journal and BP.Journal.state then BP.Journal.state.sel = nil end
 		BP.Toggle("raids")
+	elseif msg == "why" or msg:match("^why%s") then
+		-- /bpath why: every slot's candidates, best first: score, the set bonus
+		-- share in it, where from (/bpath why <slot> for one). Kept whole as
+		-- BiSPathChar.whyCheck (after a /reload) for a bug report; chat gets
+		-- each slot's top three.
+		local want = msg:match("^why%s+(.+)$")
+		if want == "all" then want = nil end
+		local p, lines = BP.LastPlan, {}
+		local function P(m, quiet) lines[#lines + 1] = m; if not quiet then BP.Print(m) end end
+		local found = false
+		for _, e in ipairs(p and p.slots or {}) do
+			local k, l = e.slot.key, (e.slot.label or ""):lower()
+			if not want or k == want or l == want or k:find("^" .. want) then
+				found = true
+				P(string.format("%s: pick %s (%s)", e.slot.label, e.pick and itemName(e.pick.id) or "none", tostring(e.why)))
+				for i, c in ipairs(e.whyTop or {}) do
+					P(string.format("  %d. %s  %.1f (set bonus %.1f)  %s%s", i, itemName(c.id), c.score or 0, c.bonus or 0,
+						c.kind and tostring(c.kind) or "no source", c.over and " (over effort)" or ""), want == nil and i > 3)
+				end
+				if not e.whyTop then P("  (Optimize once for the list.)") end
+				if want then break end
+			end
+		end
+		if not found then P(p and ("No slot '" .. tostring(want) .. "' in the plan (head, shoulder, chest, legs, mainhand...).") or "No plan yet: Optimize first.") end
+		if p then P(string.format("(%s, %s effort; the whole list is kept with your settings after a /reload)", tostring(p.targetMode), tostring(p.effort))) end
+		if type(BiSPathChar) == "table" then BiSPathChar.whyCheck = { at = time and time() or 0, lines = lines } end
+	elseif msg:match("^sets why") then
+		if BP.Sets then BP.Sets.Explain() end
 	elseif msg == "sets" then BP.Toggle("sets")
 	elseif msg == "dungeons" or msg == "journal" then BP.Toggle("dungeons")
 	elseif msg == "log" then BP.PrintLog()

@@ -27,6 +27,7 @@ Events.lua
 Journal.lua
 Quests.lua
 Sets.lua
+Tier1.lua
 Enchants.lua
 Journey.lua
 Export.lua

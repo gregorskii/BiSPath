@@ -197,3 +197,16 @@ Each entry lists what the player asked, what the answer was and where it came fr
   - With every bonus line active, the top bonus sits at the worn count.
   - "You're here" is the highest stage 40% of worn gear has reached.
   - A chain step before a finished one counts as done, and owning a set piece in every slot finishes the chain.
+
+## 20. "Raid 60 doesn't show the Tier 1 sets"
+
+- **Asked:** with Raid BiS 60, the Tier 1 sets (a priest's Vestments and Raiments of Conviction) don't show.
+- **Found:**
+  - Forever's Tier 1 comes in two forms. Four pieces are crafted (Tailoring 300, Malleable Essence from raid loot). Six drop in Hyjal Summit, the Barrow Deeps and Onyxia's Lair.
+  - The Sets tab builds its list once. A raid piece the game hadn't loaded yet had no record and was left out for good, never retried.
+  - Not confirmed in game yet: whether the game gives these pieces a set id. The Sets tab needs one to group them.
+- **Shipped (unreleased):**
+  - A late-loading raid piece joins its set when the game loads it.
+  - `/bpath sets why` reports what the Sets tab sees (records, loaded, set ids, raid sets shown). It's saved as BiSPathChar.setsCheck.
+- **Asked next:** a planner for Tier 1: the item it needs first, the materials and the all-in cost.
+- **Shipped (unreleased):** the Craft Tier 1 card in the Sets tab (Tier1.lua). It covers the pattern and its vendor (from Polestar), Malleable Essence of Nature and the materials (read from the pattern's tooltip), your counts, Auction House prices, the all-in gold and each piece's share. Not checked in game yet: whether the pattern tooltip on Forever has the "Requires A (n), B (n)" line the reagents are read from.

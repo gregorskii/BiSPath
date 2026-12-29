@@ -222,7 +222,14 @@ ForeverLevelingBiSDB = { chars = { Me = { wish = { { 1005 } }, blacklist = { ite
 local ENV = {}
 function ENV.load()
 	local ns = {}
-	for _, f in ipairs({ "Core.lua", "Pace.lua", "RepGates.lua", "Forever.lua", "Optimizer.lua", "Route.lua", "Checklist.lua", "Zone.lua", "Moments.lua", "Events.lua", "Journal.lua", "Quests.lua", "Sets.lua", "Enchants.lua", "Journey.lua", "Export.lua", "RaidLoot.lua", "Bis.lua", "Alts.lua", "AuctionUpgrades.lua", "UI.lua", "Tracker.lua" }) do
+	-- The add-on's files as the TOC lists them (a new file is tested once it's in the TOC).
+	local files = {}
+	for line in io.lines(root .. "/BiSPath.toc") do
+		local f = line:match("^([%w_]+%.lua)%s*$")
+		if f then files[#files + 1] = f end
+	end
+	assert(#files > 10, "the TOC's files")
+	for _, f in ipairs(files) do
 		local chunk = assert(loadfile(root .. "/" .. f))
 		chunk("BiSPath", ns)
 	end

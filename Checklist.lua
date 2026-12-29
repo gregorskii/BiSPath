@@ -68,7 +68,15 @@ local function reagentsFor(item, spell)
 	return (spell and reagentIndex.bySpell[spell]) or reagentIndex.byItem[item]
 end
 
-BP.Reagents = function(item, spell) return reagentsFor(item, spell) end
+-- Forever's crafted Tier 1 isn't in Polestar's guides: its pattern's reagents (Tier1.lua).
+local function tier1(item)
+	local list = BP.Tier1 and BP.Tier1.Reagents and BP.Forever and BP.Forever.RAID_ITEMS[item] and BP.Tier1.Reagents(item)
+	if not list then return nil end
+	local out = {}
+	for _, r in ipairs(list) do out[#out + 1] = { item = r.id, count = r.count, name = r.name } end
+	return out
+end
+BP.Reagents = function(item, spell) return reagentsFor(item, spell) or tier1(item) end
 
 ---------------------------------------------------------------------------
 -- Prices and counts

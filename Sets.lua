@@ -146,6 +146,11 @@ function S.Build(done)
 				local sid = setOf(d.id)
 				if sid then add(idx, d, sid)
 				elseif sid == nil then pending[d.id] = d; idx.missing = idx.missing + 1 end
+			elseif not it and BP.RaidLoot and BP.RaidLoot.Has and BP.RaidLoot.Has(d.id) then
+				-- Forever's raid loot (Tier 1...) has no record until the game
+				-- loads the item: in its set once it has (it's been asked for).
+				setOf(d.id)
+				pending[d.id] = d; idx.missing = idx.missing + 1
 			end
 			i = i + 1
 			if clock and C_Timer and C_Timer.After and clock() - t0 > BUDGET and i <= #list then
@@ -174,6 +179,8 @@ ev:SetScript("OnEvent", function(_, _, id, ok)
 	if not (d and idx) then return end
 	pending[id] = nil
 	if ok == false then return end
+	local it = itemDB(id)
+	if not (it and BP.INV_GROUP[it.inv] and (it.quality or 3) >= 2) then return end
 	local sid = setOf(id)
 	if sid then
 		add(idx, d, sid)
@@ -186,6 +193,50 @@ ev:SetScript("OnEvent", function(_, _, id, ok)
 		end
 	end
 end)
+
+-- /bpath sets why: what the Sets view knows of Forever's raid sets (Tier 1),
+-- in chat and kept with your character's settings (BiSPathChar.setsCheck)
+-- for a bug report.
+function S.Explain()
+	local lines = {}
+	local function P(m) lines[#lines + 1] = m; BP.Print(m) end
+	local RL = BP.RaidLoot
+	local n, recs, loaded, withSet, noSet, unknown, bySet = 0, 0, 0, 0, 0, 0, {}
+	for _, id in ipairs(RL and RL.Ids() or {}) do
+		n = n + 1
+		if itemDB(id) then recs = recs + 1 end
+		local Info = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+		local ok, name = pcall(Info or function() end, id)
+		if ok and name then loaded = loaded + 1 end
+		local sid = setOf(id)
+		if sid then withSet = withSet + 1; bySet[sid] = (bySet[sid] or 0) + 1
+		elseif sid == false then noSet = noSet + 1 else unknown = unknown + 1 end
+	end
+	local pend = 0
+	for _ in pairs(pending) do pend = pend + 1 end
+	local nIdx, nRaid = 0, 0
+	for _, set in pairs(index and index.sets or {}) do
+		nIdx = nIdx + 1
+		if set.kind == "raid" then nRaid = nRaid + 1 end
+	end
+	P(string.format("Sets: index %s, %d sets (%d raid), %d pieces waiting on the game.",
+		index and "built" or (building and "building" or "not built"), nIdx, nRaid, pend))
+	P(string.format("  Raid loot: %d items (probe %s), %d with a record, %d loaded by the game, %d in a set, %d in none, %d not known yet.",
+		n, (RL and RL.Done()) and "done" or "not done", recs, loaded, withSet, noSet, unknown))
+	local sids = {}
+	for sid, c in pairs(bySet) do sids[#sids + 1] = string.format("%s %d (%d)", setName(sid, "?"), sid, c) end
+	table.sort(sids)
+	P("  Their sets: " .. (#sids > 0 and table.concat(sids, ", ") or "none"))
+	local mine = {}
+	for _, e in ipairs(S.List()) do if e.kind == "raid" then mine[#mine + 1] = e.name .. " " .. #e.items end end
+	P("  Raid sets shown for you: " .. (#mine > 0 and table.concat(mine, ", ") or "none"))
+	local all = {}
+	for _, e in ipairs(S.List(true)) do if e.kind == "raid" and #all < 25 then all[#all + 1] = e.name .. " " .. #e.items end end
+	P("  Raid sets for any class: " .. (#all > 0 and table.concat(all, ", ") or "none"))
+	local c = BiSPathChar
+	if type(c) == "table" then c.setsCheck = { at = time and time() or 0, lines = lines } end
+	return lines
+end
 
 ---------------------------------------------------------------------------
 -- What a set is for you
@@ -800,10 +851,17 @@ local BONUS_STATS = {
 	{ "^Increases damage done by Holy spells and effects by up to (%d+)", "holsplpwr" },
 	{ "^%+(%d+) Attack Power", "atkpwr" },
 	{ "^%+(%d+) ranged Attack Power", "rgdatkpwr" },
-	{ "^Improves your chance to hit with spells by (%d+)%%", "hitPct" },
-	{ "^Improves your chance to hit by (%d+)%%", "hitPct" },
-	{ "^Improves your chance to get a critical strike with spells by (%d+)%%", "critPct" },
-	{ "^Improves your chance to get a critical strike by (%d+)%%", "critPct" },
+	{ "^Improves your chance to hit with spells by ([%d%.]+)%%", "hitPct" },
+	{ "^Improves your chance to hit by ([%d%.]+)%%", "hitPct" },
+	{ "^Improves your chance to get a critical strike with spells by ([%d%.]+)%%", "critPct" },
+	{ "^Improves your chance to get a critical strike by ([%d%.]+)%%", "critPct" },
+	-- Forever's Tier 1 words some bonuses so (Vestments of Conviction: "Increases Spirit by 10.").
+	{ "^Increases Spirit by (%d+)", "spi" },
+	{ "^Increases Stamina by (%d+)", "sta" },
+	{ "^Increases Intellect by (%d+)", "int" },
+	{ "^Increases Strength by (%d+)", "str" },
+	{ "^Increases Agility by (%d+)", "agi" },
+	{ "^Increases Attack Power by (%d+)", "atkpwr" },
 	{ "^%+(%d+) Armor", "armor" },
 	{ "^%+(%d+) Strength", "str" },
 	{ "^%+(%d+) Agility", "agi" },
@@ -821,6 +879,9 @@ local function bonusStats(text)
 		local v = text:match(p[1])
 		if v then return { [p[2]] = tonumber(v) } end
 	end
+	-- "Increases healing done by up to 26 and damage done by up to 9 for all magical spells and effects."
+	local heal, dmg = text:match("^Increases healing done by up to (%d+) and damage done by up to (%d+)")
+	if heal then return { splheal = tonumber(heal), spldmg = tonumber(dmg) } end
 	local chance, mana = text:match("^Your spellcasts have a (%d+)%% chance to energize you for (%d+) mana")
 	if chance then return { manargn = tonumber(chance) / 100 * tonumber(mana) * 5 / CAST_SECONDS } end
 	return nil -- resistances, a shield proc: not in a spec's weights
@@ -828,11 +889,25 @@ end
 S._bonusStats = bonusStats
 
 local bonusCache = {}
+function S._ForgetBonuses() bonusCache = {} end -- for tests
 local function bonusesOf(id, sid)
 	if bonusCache[sid] then return bonusCache[sid] end
 	local db = BP.Account and BP.Account()
 	local kept = db and db.setBonuses and db.setBonuses[sid]
-	if kept then bonusCache[sid] = kept; return kept end
+	-- A kept read with a line missing its text (an older version's, or the
+	-- piece half loaded: Vestments of Conviction kept as a bare "(2)") is
+	-- read again: a set without its bonuses lost every slot to one with them.
+	if kept then
+		local whole = #kept > 0
+		for _, b in ipairs(kept) do if type(b.text) ~= "string" or b.text == "" then whole = false end end
+		if whole then
+			-- Its stats from the text again: a wording learned since counts.
+			for _, b in ipairs(kept) do b.stats = bonusStats(b.text) or {} end
+			bonusCache[sid] = kept
+			return kept
+		end
+		db.setBonuses[sid] = nil
+	end
 	local TT = C_TooltipInfo and C_TooltipInfo.GetItemByID
 	if not TT then return nil end
 	local ok, data = pcall(TT, id)
@@ -903,7 +978,12 @@ function S.ForgetHeld() held = nil end
 -- it, counting the pieces you hold in other slots. Three Virtuous pieces give
 -- +8 mana every 5 seconds: with one held, each of the next two carries half
 -- of that. 0 for an item in no set, or with no bonus the weights price.
-function S.BonusCredit(id, weights)
+-- `fresh` (Raid BiS: the gear you'd end up in, not a swap from what you
+-- wear): the pieces you hold don't count, so every set is credited the same
+-- way, its bonuses shared by the pieces they take. Otherwise a worn 7 of 8
+-- credited each of its pieces the whole 8-piece bonus, and kept beating
+-- better raid gear slot by slot.
+function S.BonusCredit(id, weights, fresh)
 	if not (id and weights) then return 0 end
 	local sid = setOf(id)
 	if not sid then return 0 end
@@ -912,7 +992,9 @@ function S.BonusCredit(id, weights)
 	local it = itemDB(id)
 	local g = it and BP.INV_GROUP[it.inv]
 	local own = 0
-	for slot in pairs(heldSets()[sid] or {}) do if slot ~= g then own = own + 1 end end
+	if not fresh then
+		for slot in pairs(heldSets()[sid] or {}) do if slot ~= g then own = own + 1 end end
+	end
 	local function worth(stats)
 		local t = 0
 		for k, v in pairs(stats) do t = t + v * (weights[k] or 0) end

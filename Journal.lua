@@ -1505,6 +1505,164 @@ function J.DrawUpgradeLink(set, up, y)
 	return y + 64 + 14
 end
 
+-- Forever's Tier 1, crafted (Tier1.lua): the all-in gold at the right; the
+-- materials as chips (yours of what's needed, what's left to buy); the
+-- patterns; then each piece with a crafted copy, yours or its share.
+local CHIP_W, CHIP_H, PIECE_H = 100, 54, 30
+local function itemTip(self)
+	if not self.item then return end
+	GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+	GameTooltip:SetItemByID(self.item)
+	if self.tip then self.tip(GameTooltip) end
+	GameTooltip:Show()
+end
+local function iconFrame(parent, size)
+	local f = CreateFrame("Button", nil, parent)
+	f:SetSize(size, size)
+	f.icon = f:CreateTexture(nil, "ARTWORK"); f.icon:SetPoint("TOPLEFT", 1, -1); f.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+	f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	f:SetScript("OnEnter", itemTip)
+	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	return f
+end
+local function setIcon(f, id)
+	f.item = id
+	f.icon:SetTexture(K.itemIcon(id))
+	local r, g, b = K.itemColor(id)
+	BP.Border(f, r, g, b, 0.85)
+end
+local function makeChip(parent)
+	local c = CreateFrame("Frame", nil, parent)
+	c:SetSize(CHIP_W, CHIP_H)
+	c.bg = K.tex(c, "BACKGROUND", "panel"); c.bg:SetAllPoints()
+	c.ic = iconFrame(c, 28); c.ic:SetPoint("TOPLEFT", 6, -6)
+	c.n = K.text(c, "number", "text"); c.n:SetPoint("TOPLEFT", c.ic, "TOPRIGHT", 6, -1)
+	c.of = K.text(c, "small", "textMuted"); c.of:SetPoint("TOPLEFT", c.n, "BOTTOMLEFT", 0, -2)
+	c.gold = K.text(c, "small", "textDim"); c.gold:SetPoint("BOTTOMLEFT", 6, 5); c.gold:SetPoint("RIGHT", -4, 0)
+	return c
+end
+local function makePiece(parent)
+	local r = CreateFrame("Frame", nil, parent)
+	r:SetHeight(PIECE_H)
+	r.ic = iconFrame(r, 24); r.ic:SetPoint("LEFT", 0, 0)
+	r.name = K.text(r, "label", "text"); r.name:SetPoint("LEFT", r.ic, "RIGHT", 8, 0)
+	r.state = K.text(r, "small", "textMuted", "RIGHT"); r.state:SetPoint("RIGHT", 0, 0)
+	r.mats = K.text(r, "small", "textMuted"); r.mats:SetPoint("LEFT", r.name, "RIGHT", 10, 0); r.mats:SetPoint("RIGHT", r.state, "LEFT", -10, 0)
+	return r
+end
+local function money(c) return BP.Money(c) end
+function J.DrawCraftPlan(plan, y)
+	local body = ui.rscroll.child
+	local c = ui.craft
+	if not c then
+		c = CreateFrame("Frame", nil, body)
+		c.bg = K.tex(c, "BACKGROUND", "panelAlt"); c.bg:SetAllPoints()
+		c.edge = K.tex(c, "ARTWORK", "accent"); c.edge:SetWidth(2); c.edge:SetPoint("TOPLEFT"); c.edge:SetPoint("BOTTOMLEFT")
+		c.title = K.text(c, "label", "text"); c.title:SetPoint("TOPLEFT", 16, -12); c.title:SetPoint("RIGHT", c, "RIGHT", -220, 0)
+		c.sub = K.text(c, "small", "textMuted"); c.sub:SetPoint("TOPLEFT", c.title, "BOTTOMLEFT", 0, -4); c.sub:SetPoint("RIGHT", c, "RIGHT", -220, 0)
+		c.total = K.text(c, "title", "accent", "RIGHT"); c.total:SetPoint("TOPRIGHT", -16, -10)
+		c.totalSub = K.text(c, "small", "textMuted", "RIGHT"); c.totalSub:SetPoint("TOPRIGHT", c.total, "BOTTOMRIGHT", 0, -3)
+		c.chips, c.pieces = {}, {}
+		c.matsHead = K.text(c, "small", "textMuted")
+		c.piecesHead = K.text(c, "small", "textMuted")
+		ui.craft = c
+	end
+	local w = math.max(300, (ui.rscroll:GetWidth() or 0) - 2 * INSET)
+	c:ClearAllPoints(); c:SetPoint("TOPLEFT", INSET, -y); c:SetWidth(w)
+	local craftable, left = 0, 0
+	for _, p in ipairs(plan.pieces) do craftable = craftable + 1; if not p.have then left = left + 1 end end
+	c.title:SetText("Craft Tier 1  " .. K.colored("textMuted", craftable .. " pieces have a crafted copy"))
+	local prof = plan.profession or "a profession"
+	local skillText = (plan.rank or 0) >= (plan.skill or 300) and K.colored("success", prof .. " " .. plan.rank .. ": yours to craft")
+		or K.colored("warning", prof .. " " .. (plan.skill or 300) .. ((plan.rank or 0) > 0 and (" (you're " .. plan.rank .. ")") or ": a crafter, your materials"))
+	c.sub:SetText("Item level 60 (the drop: 70)  ·  " .. skillText)
+	if left == 0 then
+		c.total:SetText(K.colored("success", "All yours"))
+		c.totalSub:SetText("")
+	else
+		local open = plan.unpriced + plan.unread
+		c.total:SetText(plan.gold > 0 and (money(plan.gold) .. (open > 0 and K.colored("warning", " +") or "")) or K.colored("warning", "Not priced yet"))
+		c.totalSub:SetText("all in, for " .. left .. (left == 1 and " piece" or " pieces")
+			.. (open > 0 and K.colored("warning", "  ·  " .. open .. " without a price") or ""))
+	end
+	local yy = 58
+	-- The materials, then the patterns, as chips: a row, wrapping.
+	local chips = {}
+	for _, m in ipairs(plan.mats) do chips[#chips + 1] = { mat = m } end
+	local pats, patGold, patHave, patNote = 0, 0, 0, nil
+	for _, p in ipairs(plan.patterns) do
+		pats = pats + 1
+		if p.have then patHave = patHave + 1 elseif p.gold then patGold = patGold + p.gold end
+		patNote = patNote or p.note
+	end
+	if pats > 0 then chips[#chips + 1] = { pattern = plan.patterns[1], n = pats, have = patHave, gold = patGold, note = patNote } end
+	for _, ch in ipairs(c.chips) do ch:Hide() end
+	if #chips > 0 then
+		c.matsHead:ClearAllPoints(); c.matsHead:SetPoint("TOPLEFT", 16, -yy)
+		c.matsHead:SetText("WHAT IT TAKES  " .. K.colored("textMuted", "yours / needed, and what's left to buy"))
+		c.matsHead:Show()
+		yy = yy + 18
+	else
+		c.matsHead:Hide()
+	end
+	local perRow = math.max(1, math.floor((w - 32 + 6) / (CHIP_W + 6)))
+	for i, ch in ipairs(chips) do
+		local chip = c.chips[i] or makeChip(c)
+		c.chips[i] = chip
+		local col, row = (i - 1) % perRow, math.floor((i - 1) / perRow)
+		chip:ClearAllPoints(); chip:SetPoint("TOPLEFT", 16 + col * (CHIP_W + 6), -(yy + row * (CHIP_H + 6)))
+		if ch.mat then
+			local m = ch.mat
+			setIcon(chip.ic, m.id)
+			chip.n:SetText(K.colored(m.have >= m.need and "success" or "text", m.have .. " / " .. m.need))
+			chip.of:SetText(m.buy > 0 and ("buy " .. m.buy) or "enough")
+			chip.gold:SetText(m.buy == 0 and "" or (m.gold and money(m.gold) or K.colored("warning", "no AH price")))
+			chip.ic.tip = function(tt)
+				tt:AddLine(" ")
+				if m.id == BP.Tier1.ESSENCE then
+					tt:AddLine("From disenchanting Hyjal Summit or Barrow Deeps loot, or the Auction House.", 1, 1, 1, true)
+				end
+				tt:AddLine(m.buy > 0 and ("Buy " .. m.buy .. (m.gold and (": " .. money(m.gold)) or ": search it once at the Auction House for a price")) or "You have enough.", 1, 1, 1, true)
+			end
+		else
+			setIcon(chip.ic, ch.pattern.id)
+			chip.n:SetText(K.colored(ch.have >= ch.n and "success" or "text", ch.have .. " / " .. ch.n))
+			chip.of:SetText(ch.pattern.vendorName and ("from " .. ch.pattern.vendorName:match("^(%S+)")) or "patterns")
+			chip.gold:SetText(ch.have >= ch.n and "" or (ch.gold > 0 and money(ch.gold) or K.colored("warning", "open vendor")))
+			chip.ic.tip = function(tt)
+				tt:AddLine(" ")
+				tt:AddLine("Sold by " .. (ch.pattern.vendorName or "a vendor") .. ". " .. (ch.note or "Open the vendor's window once and BiS Path reads its price."), 1, 1, 1, true)
+			end
+		end
+		chip:Show()
+	end
+	if #chips > 0 then yy = yy + math.ceil(#chips / perRow) * (CHIP_H + 6) + 6 end
+	-- Each piece.
+	c.piecesHead:ClearAllPoints(); c.piecesHead:SetPoint("TOPLEFT", 16, -yy)
+	c.piecesHead:SetText("THE PIECES")
+	yy = yy + 18
+	for _, r in ipairs(c.pieces) do r:Hide() end
+	for i, p in ipairs(plan.pieces) do
+		local r = c.pieces[i] or makePiece(c)
+		c.pieces[i] = r
+		r:ClearAllPoints(); r:SetPoint("TOPLEFT", 16, -yy); r:SetPoint("RIGHT", c, "RIGHT", -16, 0)
+		setIcon(r.ic, p.craft)
+		r.name:SetText(BP.ItemName(p.craft))
+		r.name:SetTextColor(K.itemColor(p.craft))
+		local bits = {}
+		for _, m in ipairs(p.reagents or {}) do bits[#bits + 1] = m.count .. " " .. (BP.ItemName(m.id) or m.name) end
+		r.mats:SetText(p.have and "" or (#bits > 0 and table.concat(bits, ", ") or "reagents: hover its pattern in game once"))
+		if p.have then r.state:SetText(K.colored("success", "yours"))
+		else r.state:SetText(p.gold and p.gold > 0 and money(p.gold) or K.colored("warning", "not priced")) end
+		r:Show()
+		yy = yy + PIECE_H
+	end
+	yy = yy + 8
+	c:SetHeight(yy)
+	c:Show()
+	return y + yy + 14
+end
+
 -- A key or attunement an instance needs (Forever.lua's F.KEYS): the key's
 -- icon, who needs one, and whether you have it; open, why and the steps to
 -- it (Polestar's chain progress), as a Tier 0.5 stage's.
@@ -1789,6 +1947,7 @@ local function renderSets(keepScroll)
 	ui.pinAll:Hide()
 	if ui.pathIntro then ui.pathIntro:Hide(); ui.stages:Reset() end
 	if ui.upLink then ui.upLink:Hide() end
+	if ui.craft then ui.craft:Hide() end
 	if not (Sets and Sets.Ready()) then
 		ui.title:SetText("Sets")
 		ui.sub:SetText("")
@@ -1902,6 +2061,9 @@ local function renderSets(keepScroll)
 			-- A Dungeon Set 1: what it turns into, one click from its guide.
 			local up = Sets.UpgradeOf and Sets.UpgradeOf(sel)
 			if up then y = J.DrawUpgradeLink(sel, up, y) end
+			-- Forever's Tier 1: what crafting its pieces takes and costs.
+			local craft = sel.kind == "raid" and BP.Tier1 and BP.Tier1.Plan(sel)
+			if craft then y = J.DrawCraftPlan(craft, y) end
 		end
 		local h = ui.heads:Next()
 		h:ClearAllPoints(); h:SetPoint("TOPLEFT", 0, -y); h:SetPoint("RIGHT", body, "RIGHT", 0, 0)
@@ -1953,6 +2115,7 @@ function J.Render(keepScroll)
 	-- The Sets view's path (its intro, stages and upgrade link) off this view.
 	if ui.pathIntro then ui.pathIntro:Hide(); ui.stages:Reset() end
 	if ui.upLink then ui.upLink:Hide() end
+	if ui.craft then ui.craft:Hide() end
 	local raids = state.kind == "raids"
 	local list = raids and J.RaidList() or J.PlanInstances()
 	local sel = chosen(list)

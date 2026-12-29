@@ -4,7 +4,77 @@ All notable changes to BiS Path. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.2.41-alpha] - 2026-12-28
+
+### Fixed
+- A plan row's right-click menu listed nothing better when the row showed an
+  item you keep (your Royal Seal) while the plan's pick was another you own
+  (Serenity Field from your other trinket slot). Better options are now
+  measured against what the row shows, with the gain as a percent over it,
+  and include that pick when it beats it.
+- The Gear tab's Swap to list wasn't sorted by gain. It now opens with Best
+  upgrades: the biggest gains over what you wear from every source, each
+  with its source. Each source lists its best gain first, and gains show as
+  a percent.
+- Raid BiS 60 kept your Tier 0.5 (Virtuous) over better raid gear (Vestments
+  of Conviction). Wearing 7 of 8, each Virtuous piece was credited the whole
+  8-piece bonus, as if it were the only piece swapped, so every slot kept
+  it. Raid BiS now credits every set the same way, its bonuses shared by its
+  pieces, whatever you wear. Other plans still count what you'd lose by
+  swapping one piece.
+- A set's bonuses kept without their text (Vestments of Conviction kept as
+  a bare "(2)", read while its pieces were half loaded, or by an older
+  version) are read again. Until then the set counted no bonus at all, so a
+  set with its bonuses (your Virtuous) won its slots.
+- Swapping to an item didn't swap it. A pinned item you don't have showed
+  as what you wear when FLBiS's gain said there was no gain (losing a worn
+  set piece). It's what you chose, so it now shows as the pick to go and
+  get. A pin is also planned when none of the item's sources are ones BiS
+  Path uses; before, the pin was dropped without a word.
+- Raid BiS marked raid picks "You have it" (Legion Commander Mantle over
+  your Virtuous Mantle) because FLBiS's gain for one swap counts breaking
+  your worn set. Raid BiS now compares the pick's score with your worn
+  piece's, set bonuses counted the same way for both.
+- Forever's Tier 1 set bonuses counted for nothing: their wording ("Increases
+  Spirit by 10.", "Increases healing done by up to 26 and damage done by up
+  to 9") and decimal percents ("by 1.0%") weren't read as stats. They are
+  now, and bonuses kept from before are read again from their text.
+- Forever's raid sets (Tier 1: Vestments of Conviction and the rest) could
+  be missing from the Sets tab: a raid piece the game hadn't loaded yet when
+  the list was made was left out for good. It now joins its set when the
+  game loads it.
+
+### Changed
+- A Plan row's right-click menu lists every item better than the pick, up
+  to six, whatever it takes (a Hyjal Summit drop weeks of runs away too),
+  each with its score, how long and where. Choosing one pins it, and a pin
+  is planned whatever your effort. Before, it offered only options within
+  your effort, so a strong raid weapon never showed.
+- A raid drop no longer reads as "~30 weeks": it's luck, shared with the
+  raid. Plan rows say "raid drop · luck". The right-click menu says
+  "raid drop · 12% a kill", or "chance unknown" when no data has the chance
+  (most of Hyjal Summit and the Barrow Deeps). The tooltip says how the raid
+  shares it (Settings > Raid loot: Mine, Roll or DKP) and the average number
+  of weekly runs, noting it could drop on the first.
+- "Back to the plan" in the Plan tab's view of every slot at each effort is
+  a proper button now, not small text that was easy to miss.
+
+### Added
+- Craft Tier 1: a Tier 1 set in the Sets tab shows what crafting its pieces
+  takes. Four pieces of each set have a crafted copy (item level 60, the
+  drop is 70). The card lists the Malleable Essence of Nature and the
+  profession's materials, how many you have and how many to buy, the
+  patterns and their vendor, and the all-in gold from Auction House prices.
+  It also shows each piece's share and whether your profession can craft
+  them. The reagents are read from the pattern's tooltip in game and kept.
+  The pattern's price shows once you've opened its vendor's window. The
+  plan and the shopping list price crafted Tier 1 the same way.
+- `/bpath why`: every slot's best candidates in the plan, each with its
+  score, the set bonus share in it and where it comes from. Chat shows each
+  slot's top three, and the whole list is kept with your settings for a bug
+  report. `/bpath why <slot>` shows one slot.
+- `/bpath sets why`: what the Sets tab knows of Forever's raid sets, in chat
+  and kept with your settings, for a bug report.
 
 ## [0.2.40-alpha] - 2026-12-27
 

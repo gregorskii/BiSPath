@@ -379,9 +379,10 @@ end
 -- "Swap to": every item the plan's list has for a slot, the best few of
 -- each source side by side (as FLBiS lists them), and a click pins one.
 local SWAP_KINDS = { "owned", "quests", "dungeons", "crafting", "vendors", "auction", "farming", "faire", "raids", "pvp" }
-local SWAP_NAME = { skipped = "Skipped", owned = "Yours", quests = "Quests", dungeons = "Dungeons", crafting = "Crafted", vendors = "Vendors",
+local SWAP_NAME = { best = "Best upgrades", skipped = "Skipped", owned = "Yours", quests = "Quests", dungeons = "Dungeons", crafting = "Crafted", vendors = "Vendors",
 	auction = "Auction House", farming = "Farming", faire = "Darkmoon Faire", raids = "Raids", pvp = "PvP" }
 local SWAP_ROW_H, SWAP_HEAD_H = 34, 26
+local SWAP_BEST = 8 -- the Best upgrades section's rows
 
 -- The slot's choices by source, in SWAP_KINDS order: { { kind, items } }.
 function V.SwapColumns(e)
@@ -477,13 +478,37 @@ function V.SwapList(key)
 					if ok and l and l.lost then loss = { text = l.lost, name = l.name, n = l.from, worth = bonusWorth(l.lostStats, plan) } end
 				end
 				local delta = c.score and (c.score - wornScore - (loss and loss.worth or 0)) or nil
-				sec.items[#sec.items + 1] = { id = c.id, score = c.score, kind = c.kind, roll = roll, loss = loss, delta = delta,
+				local gainPct = (delta and wornScore > 0) and (delta / wornScore * 100) or nil
+				sec.items[#sec.items + 1] = { id = c.id, score = c.score, kind = c.kind, roll = roll, loss = loss, delta = delta, gainPct = gainPct,
 					where = whereText(c.id, 1)[1], pinned = c.id == pinned, pick = c.id == pick,
 					have = (Sets and Sets.Have and Sets.Have(c.id)) or false, skipped = c.kind == "skipped" }
 			end
 		end
+		-- Best gain first within a source too (a set bonus given up counts).
+		table.sort(sec.items, function(a, b)
+			if (a.delta or -1e9) ~= (b.delta or -1e9) then return (a.delta or -1e9) > (b.delta or -1e9) end
+			return a.id < b.id
+		end)
 		if #sec.items > 0 then out.sections[#out.sections + 1] = sec end
 	end
+	-- On top: the biggest gains over what you wear, from any source.
+	local best, seen = {}, {}
+	for _, sec in ipairs(out.sections) do
+		if sec.kind ~= "skipped" then
+			for _, it in ipairs(sec.items) do
+				if (it.delta or 0) > 0 and not seen[it.id] then
+					seen[it.id] = true
+					local copy = {}
+					for k, v in pairs(it) do copy[k] = v end
+					copy.from = SWAP_NAME[it.kind] or it.kind
+					best[#best + 1] = copy
+				end
+			end
+		end
+	end
+	table.sort(best, function(a, b) if a.delta ~= b.delta then return a.delta > b.delta end return a.id < b.id end)
+	for i = #best, SWAP_BEST + 1, -1 do best[i] = nil end
+	if #best > 0 then table.insert(out.sections, 1, { kind = "best", total = #best, items = best }) end
 	return out
 end
 
@@ -572,9 +597,10 @@ local function drawSwap(d, key)
 			.. ((it.have and not wornRow) and (" " .. BP.InlineIcon("check", 11, "success")) or "")
 			.. (it.pinned and (" " .. K.colored("accent", "pinned")) or (it.pick and (" " .. K.colored("textMuted", "your pick")) or "")))
 		r.name:SetTextColor(cr, cg, cb)
-		r.where:SetText((it.where or "") .. (it.loss and K.colored("danger", "  ·  loses " .. it.loss.name .. " " .. it.loss.n .. "-piece") or ""))
+		r.where:SetText((it.from and (it.from .. "  ·  ") or "") .. (it.where or "") .. (it.loss and K.colored("danger", "  ·  loses " .. it.loss.name .. " " .. it.loss.n .. "-piece") or ""))
 		if it.delta and not wornRow then
-			r.delta:SetText(string.format("%s%.1f", it.delta >= 0 and "+" or "", it.delta))
+			r.delta:SetText(it.gainPct and string.format("%s%d%%", it.gainPct >= 0 and "+" or "", math.floor(it.gainPct + (it.gainPct >= 0 and 0.5 or -0.5)))
+				or string.format("%s%.1f", it.delta >= 0 and "+" or "", it.delta))
 			r.delta:SetTextColor(BP.Color(it.delta > 0 and "success" or "textMuted"))
 		else
 			r.delta:SetText("")

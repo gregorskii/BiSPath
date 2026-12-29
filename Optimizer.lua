@@ -801,6 +801,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	local roughStep -- a quest of the chain asks for an item no data places
 	local guessChance -- a Forever raid's drop whose chance no data has (counted as 10%)
 	local rollLuck -- a random-roll item's drop: only some drops are the roll wanted
+	local dropPct -- a raid drop's chance a kill, in % (10 when no data has it: guessChance)
 	local chainQuests -- quests in the chain, the reward's included
 	local chainSteps -- { [questId] = seconds }: the chain's steps inside this source's time
 	local escortStep, escortId -- the chain's first escort or event step (the quest's title, id)
@@ -877,6 +878,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 			-- count on 1 in LootShare (DKP, a roll; Settings' Raid loot).
 			local share = (inst.kind == "raid" and BP.RaidLoot) and BP.RaidLoot.LootShare() or 1
 			bundle = { key = "i:" .. tostring(inst.key), name = inst.name, runSec = (inst.kind == "raid") and RAID_RUN or DUNGEON_RUN, p = chance / 100 / share, base = 0 }
+			if inst.kind == "raid" then dropPct = chance end
 			if not (src.chance and src.chance > 0) and src.flb then guessChance = true end
 		elseif src.npc then
 			local perKill = (row.effort or 0) * chance / 100
@@ -961,7 +963,7 @@ local function judgeRowRaw(row, target, bl, itemId, p)
 	end
 	if not kind then return nil end
 	return { kind = kind, seconds = base + extra, group = group, row = row, bundle = bundle, repNeeds = repNeeds, skillNeed = skillNeed, viaCrafter = viaCrafter, unverified = unverified,
-		rough = roughStep, guessChance = guessChance, rollLuck = rollLuck, chainQuests = chainQuests, chainSteps = chainSteps, dungeonStep = dungeonStep, eliteStep = eliteStep, eliteId = eliteId,
+		rough = roughStep, guessChance = guessChance, rollLuck = rollLuck, dropPct = dropPct, chainQuests = chainQuests, chainSteps = chainSteps, dungeonStep = dungeonStep, eliteStep = eliteStep, eliteId = eliteId,
 		escortStep = escortStep, escortId = escortId,
 		-- A raid drop: raids lock for the week, so its runs are weeks.
 		weeks = (kind == "raids" and bundle and bundle.p and bundle.p > 0) and math.ceil(1 / bundle.p) or nil,
@@ -2061,12 +2063,15 @@ local function run(progress, opts)
 	-- A set piece's share of the bonus it helps complete (Sets.lua), on top
 	-- of its own stats: FLBiS's score has the piece alone.
 	local bonusCache = {}
+	-- Raid BiS (or a look-up, which isn't your gear): sets on equal terms.
+	local raidBis = (lookup and true) or BP.TargetMode() == "bis"
 	local function setBonus(id, line)
 		local k = id .. ":" .. tostring(line.key or line.index or 1)
 		local v = bonusCache[k]
 		if v == nil then
 			local SB = BP.Sets and BP.Sets.BonusCredit
-			local ok, c = pcall(SB or function() return 0 end, id, line.weights)
+			-- Raid BiS: the end state, every set on equal terms (not what you wear).
+			local ok, c = pcall(SB or function() return 0 end, id, line.weights, raidBis)
 			v = (ok and type(c) == "number") and c or 0
 			bonusCache[k] = v
 		end
@@ -2370,6 +2375,15 @@ local function run(progress, opts)
 			addRaidNext(g, e.id, x.score, rows, rj or bestAny)
 			-- Yours already (worn, bags, bank, your spec's gear set): nothing to
 			-- go and get, so it fits any effort, and needs no source to be picked.
+			-- Pinned, but no source judged usable (a pattern Forever can't teach,
+			-- a drop BiS Path leaves out): a pin is planned anyway, from where
+			-- the game says it comes from, unguided.
+			if not bestAny and pinned[e.id] and not mine then
+				local row = rows and rows[1]
+				local src = row and (row.src or row) or {}
+				bestAny = { kind = sourceKind(src) or "vendors", seconds = 0, gold = 0, row = row, noGuide = true, pinOnly = true }
+				open = bestAny
+			end
 			if mine then
 				local base = open or bestAny
 				local o = {}
@@ -2463,9 +2477,27 @@ local function run(progress, opts)
 				local cand, ref = ownedRef(id, line)
 				if ref and ref > (gc.sc - gn) + 0.05 then gn = cand - ref end
 			end
-			-- The set bonuses each side carries (FLBiS's gain has none for a
-			-- set you'd only complete): this piece's share less the worn one's.
-			if gn ~= nil then
+			-- Raid BiS (the end state): the pick's score against the worn piece's,
+			-- set bonuses on equal terms, not FLBiS's gain for one swap (which
+			-- counts breaking your worn set, so a worn Tier 0.5 piece always won).
+			local wornSc
+			if raidBis and type(gc.sc) == "number" then
+				local inv = en.slot and en.slot.inv
+				local wid = inv and GetInventoryItemID and GetInventoryItemID("player", inv)
+				if wid and wid ~= id then
+					local okW, w = pcall(FLB.ScoreItem, BP.ScoreLink(wid), nil, line.index)
+					if okW and type(w) == "number" then wornSc = w end
+				elseif wid == id then
+					wornSc = gc.sc
+				end
+			end
+			if wornSc then
+				local inv = en.slot and en.slot.inv
+				local wid = inv and GetInventoryItemID and GetInventoryItemID("player", inv)
+				gn = (gc.sc + setBonus(id, line)) - (wornSc + (wid and setBonus(wid, line) or 0))
+			elseif gn ~= nil then
+				-- The set bonuses each side carries (FLBiS's gain has none for a
+				-- set you'd only complete): this piece's share less the worn one's.
 				local inv = en.slot and en.slot.inv
 				local wid = inv and GetInventoryItemID and GetInventoryItemID("player", inv)
 				gn = gn + setBonus(id, line) - (wid and wid ~= id and setBonus(wid, line) or 0)
@@ -2655,18 +2687,43 @@ local function run(progress, opts)
 			end
 			-- Nothing here beats what you have: the row shows yours (worn, or the
 			-- better one you own), never the plan's lesser pick.
+			-- Pinned and not yours: it's what you chose to go and get, shown as
+			-- that, never swapped back for what you wear.
+			if why == "pinned" and entry.have and not entry.inBags and not (BP.Sets and BP.Sets.Have(pick.id)) then
+				entry.have = false
+				if (entry.value or 0) <= 0 then entry.value = 0.5 end
+			end
 			if entry.have and not entry.inBags then
 				local inv = slot.inv
 				local worn = inv and GetInventoryItemID and GetInventoryItemID("player", inv)
 				local _, best, bestId = ownedRef(pick.id, lines[1])
 				local wornSc = worn and ownedRef(worn, lines[1])
 				local keep = (bestId and best and (not wornSc or best > wornSc)) and bestId or worn
-				if keep and keep ~= pick.id then entry.keep = keep end
+				if keep and keep ~= pick.id then
+					entry.keep = keep
+					entry.moreBase = (keep == bestId and best) or wornSc or nil
+				end
 			end
 			entry.alts = {}
 			for _, c in ipairs(pool) do
 				if c ~= pick and c.src and free(c) then entry.alts[#entry.alts + 1] = c end
 				if #entry.alts >= 4 then break end
+			end
+			-- Everything better than the pick, whatever it takes (a raid drop
+			-- weeks away too): the right-click menu's options, each one pinned
+			-- when chosen (a pin wins whatever the effort).
+			-- Better than what the row shows: the item you keep when that's
+			-- yours (the pick itself too, when it beats it: your other
+			-- trinket moved over), else the pick.
+			local base = entry.moreBase or pick.score
+			entry.moreBase = base
+			entry.more = {}
+			for _, c in ipairs(pool) do
+				if c.score <= base then break end
+				if c.id ~= entry.keep and (c == pick and entry.keep or (c ~= pick and (c.src or c.anySrc) and free(c) and upgrade(c))) then
+					entry.more[#entry.more + 1] = c
+				end
+				if #entry.more >= 8 then break end
 			end
 		end
 		entry.pool = pool
@@ -2875,7 +2932,17 @@ local function run(progress, opts)
 			en.bestWhy = why
 		end
 	end
-	for _, en in ipairs(plan.slots) do en.pool = nil end
+	-- (The pools go; the top of each stays for /bpath why: score, set bonus share, source.)
+	for _, en in ipairs(plan.slots) do
+		local top = {}
+		for i, c in ipairs(en.pool or {}) do
+			if i > 8 then break end
+			local src = c.src or c.anySrc
+			top[i] = { id = c.id, score = c.score, bonus = setBonus(c.id, lines[1]), kind = src and src.kind, over = not c.src or nil }
+		end
+		en.whyTop = top
+		en.pool = nil
+	end
 
 	-- Value order: greedily the pick with the most gain per hour it adds
 	-- (bundled runs counted once), within the session's time when one is set.
@@ -2962,12 +3029,32 @@ local function rowData(row)
 	return BP.DataCopy(row) -- with its trainer place, recipe source and the rest, for the route
 end
 
+-- A raid drop is luck, shared with the raid: say so, not a count of weeks.
+-- "raid drop · 12% a kill" or "raid drop · chance unknown"; nil for anything else.
+function BP.LuckText(src)
+	if not (src and src.weeks) then return nil end
+	if src.guessChance or not src.dropPct then return "raid drop · chance unknown" end
+	return string.format("raid drop · %s%% a kill", (src.dropPct >= 10 or src.dropPct == math.floor(src.dropPct)) and string.format("%d", math.floor(src.dropPct + 0.5)) or string.format("%.1f", src.dropPct))
+end
+local LOOT_WORDS = { mine = "yours whenever it drops", roll = "a roll: about 1 in 2 of those you want", dkp = "DKP: about 1 in 3 of those you want" }
+-- The tooltip's lines for a raid drop: its luck, the raid's share, the average.
+function BP.LuckLines(src)
+	if not (src and src.weeks) then return nil end
+	local mode = BP.Settings().raidLoot or "dkp"
+	local chance = (src.guessChance or not src.dropPct) and "No drop chance is known (counted as 10% a kill)."
+		or string.format("%s a kill.", (BP.LuckText(src):match("· (.+) a kill") or "?") .. "%")
+	return {
+		"Luck: " .. chance .. " Others in the raid may want it too (Raid loot: " .. (LOOT_WORDS[mode] or mode) .. ").",
+		"It could drop your first run; on average it takes about " .. src.weeks .. " weekly runs.",
+	}
+end
+
 local function srcData(j)
 	if not j then return nil end
 	return { kind = j.kind, seconds = j.seconds, gold = j.gold, goldNote = j.goldNote, group = j.group, rank = j.rank, honor = j.honor, rankNeed = BP.DataCopy(j.rankNeed), skillNeed = BP.DataCopy(j.skillNeed), keyNeed = BP.DataCopy(j.keyNeed), summonNeed = BP.DataCopy(j.summonNeed), viaCrafter = j.viaCrafter, noGuide = j.noGuide,
 		groupSeconds = j.groupSeconds, pace = j.pace, paceN = j.paceN,
 		bundle = j.bundle and BP.DataCopy(j.bundle) or nil, row = rowData(j.row), repNeeds = BP.DataCopy(j.repNeeds),
-		unverified = j.unverified, rough = j.rough, guessChance = j.guessChance, rollLuck = j.rollLuck, chainQuests = j.chainQuests, chainSteps = BP.DataCopy(j.chainSteps), weeks = j.weeks }
+		unverified = j.unverified, rough = j.rough, guessChance = j.guessChance, rollLuck = j.rollLuck, dropPct = j.dropPct, chainQuests = j.chainQuests, chainSteps = BP.DataCopy(j.chainSteps), weeks = j.weeks }
 end
 
 local function candData(c)
@@ -2997,11 +3084,13 @@ local function planData(plan)
 	for _, e in ipairs(plan.slots) do
 		local alts = {}
 		for _, a in ipairs(e.alts or {}) do alts[#alts + 1] = candData(a) end
+		local more = {}
+		for _, a in ipairs(e.more or {}) do more[#more + 1] = candData(a) end
 		out.slots[#out.slots + 1] = {
 			slot = e.slot.key, ref = e.ref, top = BP.DataCopy(e.top), topScore = BP.DataCopy(e.topScore), empty = e.empty, why = e.why, pct = e.pct, gain = e.gain, gains = BP.DataCopy(e.gains),
-			value = e.value, have = e.have, inBags = e.inBags, keep = e.keep, setLoss = BP.DataCopy(e.setLoss), order = e.order, marginal = e.marginal, perHour = e.perHour, inSession = e.inSession,
+			value = e.value, have = e.have, inBags = e.inBags, keep = e.keep, moreBase = e.moreBase, setLoss = BP.DataCopy(e.setLoss), order = e.order, marginal = e.marginal, perHour = e.perHour, inSession = e.inSession,
 			overGold = e.overGold, added = e.added, conflict = e.conflict, trip = e.trip,
-			gainPct = e.gainPct, newSlot = e.newSlot, small = e.small, passedBy = e.passedBy, bestWhy = e.bestWhy, pick = candData(e.pick), src = srcData(e.src), alts = alts,
+			gainPct = e.gainPct, newSlot = e.newSlot, small = e.small, passedBy = e.passedBy, bestWhy = e.bestWhy, pick = candData(e.pick), src = srcData(e.src), alts = alts, more = more,
 			bundle = e.bundle and e.bundle.key or nil,
 			effort = e.effort, custom = e.custom, chase = e.chase, tiers = tierData(e.tiers), choices = BP.DataCopy(e.choices), raidNext = BP.DataCopy(e.raidNext),
 		}

@@ -1900,7 +1900,13 @@ end
 print("targets ok")
 do
 	local p = { slots = { { pick = { id = 1 }, src = { weeks = 7 } }, { pick = { id = 2 }, src = { weeks = 10 } }, { pick = { id = 3 }, src = {} } } }
-	assert(BP.RaidWeeksText(p):find("2 raid drops over ~10 weeks", 1, true), "raid drops in weeks")
+	assert(BP.RaidWeeksText(p):find("2 raid drops (luck)", 1, true), "raid drops: luck, not weeks")
+	assert(BP.LuckText({ weeks = 30, guessChance = true }) == "raid drop · chance unknown", "no chance known: said so")
+	assert(BP.LuckText({ weeks = 9, dropPct = 12 }) == "raid drop · 12% a kill", "a known chance")
+	assert(BP.LuckText({ weeks = 90, dropPct = 3.5 }) == "raid drop · 3.5% a kill", "a small chance")
+	assert(BP.LuckText({ seconds = 60 }) == nil, "not a raid drop: nil")
+	local ll = BP.LuckLines({ weeks = 30, guessChance = true })
+	assert(ll and ll[1]:find("DKP", 1, true) and ll[2]:find("first run", 1, true) and ll[2]:find("30", 1, true), "the tooltip: luck, the share, the average")
 	assert(BP.RaidWeeksText({ slots = { { pick = { id = 3 }, src = {} } } }) == "", "no raids: nothing")
 end
 print("raid weeks ok")
@@ -3027,6 +3033,10 @@ do
 	assert(S._bonusStats("Increases damage and healing done by magical spells and effects by up to 23.").splpwr == 23, "spell power")
 	assert(math.abs(S._bonusStats("Your spellcasts have a 5% chance to energize you for 200 mana.").manargn - 20) < 1e-9, "a mana proc, as mana per 5")
 	assert(S._bonusStats("+8 All Resistances.") == nil, "resistances: not in any weights")
+	assert(S._bonusStats("Increases Spirit by 10.").spi == 10, "Tier 1's Spirit")
+	local hd = S._bonusStats("Increases healing done by up to 26 and damage done by up to 9 for all magical spells and effects.")
+	assert(hd.splheal == 26 and hd.spldmg == 9, "Tier 1's healing and damage")
+	assert(S._bonusStats("Improves your chance to hit by 1.0%.").hitPct == 1, "a decimal percent")
 	local oldGet, oldInfo, oldCInfo, oldTT, oldInv = Polestar.ItemDB.Get, GetItemInfo, C_Item and C_Item.GetItemInfo, C_TooltipInfo, GetInventoryItemID
 	local VIRT = { [8001] = 10, [8002] = 9, [8003] = 6 } -- Mitts (hands), Bracers (wrist), Belt (waist)
 	Polestar.ItemDB.Get = function(id) if VIRT[id] then return { id = id, inv = VIRT[id], quality = 4 } end return oldGet(id) end
@@ -3056,6 +3066,20 @@ do
 	-- other piece held, a quarter of the four-piece bonus.
 	assert(math.abs(S.BonusCredit(8002, w) - (8 + 20) * 1.28 / 4) < 1e-6, "the worn piece's own slot left out")
 	assert(S.BonusCredit(1004, w) == 0, "an item in no set")
+	-- A kept read without its lines' text (half loaded, or an older version's): read again.
+	local acct = BP.Account()
+	acct.setBonuses = acct.setBonuses or {}
+	local keptOld = acct.setBonuses[1675]
+	acct.setBonuses[1675] = { { n = 2, stats = {} } }
+	S._ForgetBonuses()
+	assert(math.abs(S.BonusCredit(8001, w) - (8 + 20) * 1.28 / 3) < 1e-6, "a bare kept read is read again from the tooltip")
+	assert(acct.setBonuses[1675] == nil or (acct.setBonuses[1675][1] and acct.setBonuses[1675][1].text), "the bare one isn't kept")
+	-- A kept read's stats come from its text again (a wording learned since counts).
+	acct.setBonuses[1675] = { { n = 3, text = "Restores 8 mana per 5 sec.", stats = {} } }
+	S._ForgetBonuses()
+	assert(math.abs(S.BonusCredit(8001, w, true) - 8 * 1.28 / 3) < 1e-6, "stats read from the kept text")
+	acct.setBonuses[1675] = keptOld
+	S._ForgetBonuses()
 	-- Wearing three pieces, a non-set wrist in place of the Bracers: 3 to 2, the (3) bonus lost.
 	GetInventoryItemID = function(_, inv) return (inv == 9 and 8002) or (inv == 10 and 8001) or (inv == 6 and 8003) or nil end
 	S.ForgetHeld()
@@ -3063,6 +3087,10 @@ do
 	assert(loss and loss.from == 3 and loss.to == 2 and loss.lost == "Restores 8 mana per 5 sec.", "the bonus given up: " .. tostring(loss and loss.lost))
 	assert(S.LossOf(8001, 8002) == nil, "another piece of the same set: nothing lost")
 	assert(S.LossOf(8001, 1004) == nil, "nothing worn from a set: nothing lost")
+	-- Three worn: the Mitts carry half the four-piece bonus for a swap; for
+	-- Raid BiS (fresh) what you wear doesn't count, a quarter as any set's piece.
+	assert(math.abs(S.BonusCredit(8001, w) - 28 * 1.28 / 2) < 1e-6, "a swap: half the four-piece bonus")
+	assert(math.abs(S.BonusCredit(8001, w, true) - 28 * 1.28 / 4) < 1e-6, "Raid BiS: a quarter, worn or not")
 	-- Every bonus line active (no counts shown): the top one sits at the
 	-- pieces you wear. Four worn, two lines: (3) and (4), not (2) and (3), so
 	-- taking one off loses the top bonus (Virtuous at 7 of 8: its +23).
@@ -3621,6 +3649,123 @@ do
 	BP._ResetLook()
 end
 print("daylight look ok")
+-- Forever's Tier 1, crafted (Tier1.lua): a set piece's crafted copy by
+-- name, its pattern and vendor from Polestar, the reagents off the pattern's
+-- tooltip, and the all-in gold for what you lack.
+do
+	local T = BP.Tier1
+	local C, M = Polestar.Codex, Polestar.Materials
+	local oldItem, oldRec, oldNpc, oldEach, oldPrice = C.Item, C.RecipeItems, C.Npc, C.Each, M.Price
+	local oldTT, oldName, oldCount = C_TooltipInfo, C_Item.GetItemNameByID, GetItemCount
+	local NAMES = { [273924] = "Leggings of Conviction", [280915] = "Leggings of Conviction", [280918] = "Halo of Conviction",
+		[274030] = "Malleable Essence of Nature", [14342] = "Mooncloth", [14048] = "Bolt of Runecloth", [14341] = "Rune Thread", [273992] = "Pattern: Leggings of Conviction" }
+	C.Item = function(id)
+		if id == 273924 then return { id = id, name = NAMES[id], quality = 4, sources = { { type = "craft", spell = 1292961, profession = "Tailoring", skill = 300 } } } end
+		if id == 273992 then return { id = id, name = NAMES[id], sources = { { type = "vendor", npc = 264797 } } } end
+		return oldItem(id)
+	end
+	C.RecipeItems = function(spell) return spell == 1292961 and { 273992 } or nil end
+	C.Npc = function(id) if id == 264797 then return { id = id, name = "Aisarra Nightmeadow" } end return oldNpc(id) end
+	C.Each = function(kind, fn) for id, n in pairs(NAMES) do if fn(id, n) == false then return end end end
+	C_Item.GetItemNameByID = function(id) return NAMES[id] end
+	M.Price = function(id, n) local u = ({ [274030] = 100000, [14342] = 20000, [14048] = 5000 })[id]; return u and u * n or nil end
+	GetItemCount = function(id) return ({ [274030] = 2, [14341] = 10 })[id] or 0 end
+	local tipAsked = 0
+	C_TooltipInfo = { GetItemByID = function(id)
+		if id ~= 273992 then return nil end
+		tipAsked = tipAsked + 1
+		return { lines = { { leftText = "Pattern: Leggings of Conviction" }, { leftText = "Requires Tailoring (300)" },
+			{ leftText = "Leggings of Conviction" }, { leftText = "Requires Level 60" },
+			{ leftText = "Requires Malleable Essence of Nature (5), Mooncloth (3), Bolt of Runecloth (22), Rune Thread (8)" } } }
+	end }
+	T._Forget()
+	local savedReag = BiSPathDB.reagents
+	BiSPathDB.reagents = nil
+	assert(T.CraftOf(280915) == 273924 and T.CraftOf(273924) == 273924 and T.CraftOf(280918) == nil, "the crafted copy by name; the head has none")
+	local rc = T.Recipe(273924)
+	assert(rc.pattern == 273992 and rc.vendor == 264797 and rc.vendorName == "Aisarra Nightmeadow" and rc.profession == "Tailoring", "pattern and vendor from Polestar")
+	assert(T._parse({ { leftText = "Requires Tailoring (300)" } }, "Tailoring") == nil, "the skill line isn't reagents")
+	local reag = T.Reagents(273924)
+	assert(reag and #reag == 4 and reag[1].id == 274030 and reag[1].count == 5 and reag[3].id == 14048 and reag[3].count == 22, "reagents off the pattern's tooltip")
+	assert(BiSPathDB.reagents[1292961] == reag, "kept for next session")
+	local asked = tipAsked
+	T.Reagents(273924)
+	assert(tipAsked == asked, "kept: the tooltip isn't read again")
+	local oldHave = BP.Sets.Have
+	BP.Sets.Have = function() return false end
+	local plan = T.Plan({ items = { 280915, 280918 }, kind = "raid" })
+	assert(#plan.pieces == 1 and plan.pieces[1].craft == 273924 and not plan.pieces[1].have, "one piece to craft")
+	assert(plan.mats[1].id == 274030 and plan.mats[1].need == 5 and plan.mats[1].have == 2 and plan.mats[1].buy == 3 and plan.mats[1].gold == 300000, "the essence first: 3 to buy")
+	local thread
+	for _, m in ipairs(plan.mats) do if m.id == 14341 then thread = m end end
+	assert(thread.buy == 0 and thread.gold == 0, "enough Rune Thread")
+	-- Essence 3 x 10g, Mooncloth 3 x 2g, Bolts 22 x 50s; the pattern unpriced (its vendor not opened).
+	assert(plan.gold == 300000 + 60000 + 110000 and plan.unpriced == 1 and #plan.patterns == 1, "all in: " .. plan.gold)
+	assert(plan.profession == "Tailoring" and plan.skill == 300, "Tailoring 300")
+	-- The pattern's price once its vendor's window was read.
+	local acct = BP.Account()
+	acct.merchants = acct.merchants or {}
+	local oldShop = acct.merchants[264797]
+	acct.merchants[264797] = { [273992] = { gold = 500000 } }
+	plan = T.Plan({ items = { 280915, 280918 }, kind = "raid" })
+	assert(plan.gold == 470000 + 500000 and plan.unpriced == 0, "with the pattern's 50g")
+	-- The Sets view draws it: chips for the materials and pattern, a row a piece.
+	BP.Toggle("sets")
+	local okD, yEnd = pcall(BP.Journal.DrawCraftPlan, plan, 0)
+	assert(okD and type(yEnd) == "number" and yEnd > 100, "the craft card draws: " .. tostring(yEnd))
+	BP.Journal.state.kind = "plan"
+	-- The plan's own cost for the crafted piece uses the same reagents.
+	local r = BP.Reagents(273924)
+	assert(r and #r == 4 and r[1].item == 274030 and r[1].count == 5, "BP.Reagents knows Tier 1")
+	-- Yours already: nothing to buy.
+	BP.Sets.Have = function(id) return id == 280915 end
+	plan = T.Plan({ items = { 280915, 280918 }, kind = "raid" })
+	assert(plan.pieces[1].have and #plan.mats == 0 and plan.gold == 0, "yours: nothing to buy")
+	BP.Sets.Have = oldHave
+	acct.merchants[264797] = oldShop
+	BiSPathDB.reagents = savedReag
+	C.Item, C.RecipeItems, C.Npc, C.Each, M.Price = oldItem, oldRec, oldNpc, oldEach, oldPrice
+	C_TooltipInfo, C_Item.GetItemNameByID, GetItemCount = oldTT, oldName, oldCount
+	T._Forget()
+end
+print("tier 1 crafting ok")
+-- /bpath why <slot>: the slot's candidates with their set bonus share.
+do
+	BP.ClearCache()
+	ENV.drive(BP)
+	SlashCmdList.BISPATH("why head")
+	local w = BiSPathChar.whyCheck
+	assert(w and #w.lines >= 2 and w.lines[1]:find("^Head", 1) and w.lines[2]:find("set bonus", 1, true), "why head: " .. tostring(w and w.lines[1]))
+	SlashCmdList.BISPATH("why")
+	local all, heads = BiSPathChar.whyCheck.lines, 0
+	for _, l in ipairs(all) do if l:find("^%S.-: pick") then heads = heads + 1 end end
+	assert(heads >= 10, "why: every slot (" .. heads .. ")")
+	SlashCmdList.BISPATH("why nothing")
+	assert(BiSPathChar.whyCheck.lines[1]:find("No slot", 1, true), "an unknown slot: said so")
+end
+print("why ok")
+-- A pin is what you chose: shown as the pick even when FLBiS's gain says
+-- what you wear is as good, and planned even when no source of it is usable.
+do
+	local S = BP.Settings()
+	local oldPins = {}
+	for k, v in pairs(S.pins) do oldPins[k] = v end
+	S.pins.finger1 = 1005 -- FLBiS's gain: -1
+	S.pins.back = 1016    -- a 0.3% world drop: no source BiS Path uses
+	BP.ClearCache()
+	local p = ENV.drive(BP)
+	local ring, back
+	for _, e in ipairs(p.slots) do
+		if e.slot.key == "finger1" then ring = e elseif e.slot.key == "back" then back = e end
+	end
+	assert(ring.pick and ring.pick.id == 1005 and ring.why == "pinned", "the pinned ring is the pick")
+	assert(not ring.have and not ring.keep, "pinned, not yours: shown to get, not swapped back")
+	assert(back.pick and back.pick.id == 1016 and back.why == "pinned", "a pin with no usable source is still planned")
+	for k in pairs(S.pins) do S.pins[k] = nil end
+	for k, v in pairs(oldPins) do S.pins[k] = v end
+	BP.ClearCache(); ENV.drive(BP)
+end
+print("pins win ok")
 -- Weapons: your choice over FLBiS's Weapons box, where the spec can use it.
 do
 	local s = BP.Settings()
@@ -4122,16 +4267,19 @@ do
 	-- Forever's raid sets in the Sets view: two Hyjal pieces of one set.
 	do
 		local oldS, oldI, oldInfo = FLB.GetSources, GetItemInfoInstant, GetItemInfo
+		loaded13 = false
 		FLB.GetSources = function(item)
-			if item == "item:280011" or item == "item:280012" then
+			if item == "item:280011" or item == "item:280012" or item == "item:280013" then
 				return { { type = "drop", npc = "Archimonde", npcId = 99999, zone = "Hyjal Summit", zoneId = 1, raid = true } }
 			end
 		end
 		GetItemInfoInstant = function(id)
 			if id == 280011 then return id, "Armor", "Cloth", "INVTYPE_HEAD", 0, 4, 1 end
 			if id == 280012 then return id, "Armor", "Cloth", "INVTYPE_SHOULDER", 0, 4, 1 end
+			if id == 280013 and loaded13 then return id, "Armor", "Cloth", "INVTYPE_LEGS", 0, 4, 1 end
 		end
 		GetItemInfo = function(id)
+			if id == 280013 and loaded13 then return "Piece " .. id, "item:" .. id, 4, 70, 60, "Armor", "Cloth", 1, "INVTYPE_LEGS", 0, 0, 4, 1, 0, 0, 7777 end
 			if id == 280011 or id == 280012 then return "Piece " .. id, "item:" .. id, 4, 70, 60, "Armor", "Cloth", 1, "INVTYPE_HEAD", 0, 0, 4, 1, 0, 0, 7777 end
 			if oldInfo then return oldInfo(id) end
 		end
@@ -4146,6 +4294,20 @@ do
 			for _, id in ipairs(set.items) do if id == 280011 then found = set end end
 		end
 		assert(found and found.kind == "raid" and #found.items == 2, "Hyjal's set in the Sets view, a raid set of two")
+		-- A piece the game hadn't loaded yet (no record then): in the set once it arrives.
+		loaded13 = true
+		for _, f in ipairs(frames) do
+			local h = f._scripts.OnEvent
+			if h then pcall(h, f, "GET_ITEM_INFO_RECEIVED", 280013, true) end
+		end
+		found = nil
+		for _, set in ipairs(BP.Sets.List(true)) do
+			for _, id in ipairs(set.items) do if id == 280011 then found = set end end
+		end
+		assert(found and #found.items == 3, "the late piece joins its set: " .. tostring(found and #found.items))
+		local why = BP.Sets.Explain()
+		assert(#why == 5 and why[1]:find("index built", 1, true) and why[3]:find("7777", 1, true) and BiSPathChar.setsCheck.lines == why,
+			"/bpath sets why: what the Sets view knows, kept")
 		FLB.GetSources, GetItemInfoInstant, GetItemInfo = oldS, oldI, oldInfo
 		BP.Sets.Forget()
 	end
@@ -4177,6 +4339,41 @@ do
 	S.content.raids = true
 	BP.ClearCache()
 	for _, e in ipairs(ENV.drive(BP).slots) do assert(not e.raidNext, "Raids on: raid gear is planned, not next") end
+	-- Raids on at Low effort: the raid head is better but weeks away. The
+	-- right-click menu offers it under "Better options", to pin.
+	local oldEffort = S.effort
+	S.effort = "low"
+	BP.ClearCache()
+	local pl = ENV.drive(BP)
+	local h2
+	for _, e in ipairs(pl.slots) do if e.slot.key == "head" then h2 = e end end
+	if h2.pick and h2.pick.id ~= 1002 then
+		local found
+		for _, c in ipairs(h2.more or {}) do if c.id == 1002 then found = true end end
+		assert(found, "the raid head: a better option")
+		local items = BP.RowMenuItems(h2)
+		local head2, pinIt
+		for _, it in ipairs(items) do
+			if it.header then
+				if head2 then break end
+				head2 = it.text == "Better options" or nil
+			elseif head2 and it.text:find("1002", 1, true) then
+				pinIt = it
+				break
+			end
+		end
+		assert(head2, "the menu has Better options")
+		assert(pinIt, "the raid head in it")
+		local oldRun = BP.RunOptimize
+		BP.RunOptimize = function() end
+		pinIt.func()
+		BP.RunOptimize = oldRun
+		assert(S.pins.head == 1002, "picking it pins it")
+		S.pins.head = nil
+	else
+		print("(the raid head fits Low effort here: nothing over it)")
+	end
+	S.effort = oldEffort
 	S.content.raids = oldRaids
 	BP.ClearCache(); ENV.drive(BP)
 	print("raid next ok")
@@ -4420,6 +4617,24 @@ do
 			if it.score and data.worn then assert(type(it.delta) == "number", "an upgrade over what you wear") end
 		end
 	end
+	-- Best gain first: the top section is every source's biggest gains over
+	-- what you wear, and each source lists its best gain first too.
+	for _, sec in ipairs(data.sections) do
+		for i = 2, #sec.items do
+			local a, b = sec.items[i - 1].delta, sec.items[i].delta
+			if a and b then assert(a >= b, "best gain first in " .. sec.kind) end
+		end
+	end
+	local anyGain = false
+	for _, sec in ipairs(data.sections) do
+		for _, it in ipairs(sec.items) do if (it.delta or 0) > 0 and sec.kind ~= "skipped" then anyGain = true end end
+	end
+	if anyGain then
+		local top = data.sections[1]
+		assert(top.kind == "best" and #top.items >= 1 and #top.items <= 8, "Best upgrades on top")
+		for _, it in ipairs(top.items) do assert(it.delta > 0 and it.from, "a gain, with its source named") end
+		if data.worn and data.worn.score > 0 then assert(type(top.items[1].gainPct) == "number", "the gain as a percent") end
+	end
 	-- From the Plan tab: a row's right-click menu opens the same list.
 	local allItem
 	for _, it in ipairs(BP.RowMenuItems(slot)) do if it.text and it.text:find("All options", 1, true) then allItem = it end end
@@ -4448,6 +4663,17 @@ do
 	assert(got.pick and got.pick.id == alt, "pinned beats skipped")
 	S.pins[slot.slot.key], S.skips[alt] = nil, nil
 	BP.ClearCache(); ENV.drive(BP)
+	-- The right-click menu's Better options: measured against what the row
+	-- shows (the item you keep), best gain first, the plan's own pick among
+	-- them when it beats it (your other trinket moved over).
+	local fake = { slot = slot.slot, ref = 30, keep = 18469, have = true, moreBase = 22,
+		pick = { id = 272439, score = 22.89 }, more = { { id = 249473, score = 30, src = { seconds = 600 } }, { id = 272439, score = 22.89, src = { seconds = 300 } } } }
+	local lines, inBetter = {}, false
+	for _, it in ipairs(BP.RowMenuItems(fake)) do
+		if it.header then inBetter = it.text == "Better options"
+		elseif inBetter then lines[#lines + 1] = it.text end
+	end
+	assert(#lines == 2 and lines[1]:find("+36%", 1, true) and lines[2]:find("+4%", 1, true), "gains over the kept item: " .. table.concat(lines, " | "))
 	print("swap list ok")
 end
 
